@@ -1,0 +1,120 @@
+import React, { useState, useEffect } from 'react';
+import { matchesDB } from '../utils/db';
+import { Card, Button, EmptyState } from '../components/Common';
+
+export const History = ({ onSelectMatch }) => {
+    const [matches, setMatches] = useState([]);
+    const [loading, setLoading] = useState(true);
+
+    useEffect(() => {
+        fetchMatches();
+    }, []);
+
+    const fetchMatches = async () => {
+        try {
+            const allMatches = await matchesDB.getAll();
+            const completedMatches = allMatches
+                .filter(m => m.status === 'COMPLETED')
+                .sort((a, b) => new Date(b.date) - new Date(a.date));
+            setMatches(completedMatches);
+        } catch (error) {
+            console.error("Failed to fetch matches:", error);
+        } finally {
+            setLoading(false);
+        }
+    };
+
+    const handleDeleteMatch = async (e, matchId) => {
+        e.stopPropagation(); // Prevent card click
+        if (window.confirm("Are you sure you want to permanently delete this match and its scorecard?")) {
+            try {
+                await matchesDB.delete(matchId);
+                await fetchMatches();
+            } catch (error) {
+                console.error("Failed to delete match:", error);
+                alert("Failed to delete the match. Please try again.");
+            }
+        }
+    };
+
+
+    if (loading) {
+        return <div style={{ textAlign: 'center', padding: '2rem' }}>Loading Match History...</div>;
+    }
+
+    if (matches.length === 0) {
+        return (
+            <EmptyState
+                icon="🏟️"
+                title="No completed matches yet."
+                description="Once you finish a match, it will appear here."
+            />
+        );
+    }
+
+    return (
+        <div className="history-screen" style={{ animation: 'fadeIn 0.5s ease-out' }}>
+            <h2 style={{ marginBottom: '1.5rem' }}>Match History</h2>
+            <div style={{ display: 'grid', gap: '1rem' }}>
+                {matches.map(match => (
+                    <Card key={match.id} className="history-item" style={{ cursor: 'pointer', transition: 'transform 0.2s' }}>
+                        <div onClick={() => onSelectMatch(match)} style={{ position: 'relative' }}>
+                            <button
+                                onClick={(e) => handleDeleteMatch(e, match.id)}
+                                style={{
+                                    position: 'absolute',
+                                    top: '-5px',
+                                    right: '-5px',
+                                    background: 'rgba(239, 68, 68, 0.1)',
+                                    border: '1px solid rgba(239, 68, 68, 0.2)',
+                                    color: 'var(--error)',
+                                    borderRadius: '50%',
+                                    width: '30px',
+                                    height: '30px',
+                                    display: 'flex',
+                                    alignItems: 'center',
+                                    justifyContent: 'center',
+                                    fontSize: '0.9rem',
+                                    zIndex: 2,
+                                    cursor: 'pointer'
+                                }}
+                                title="Delete Match"
+                            >
+                                🗑️
+                            </button>
+                            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.5rem', paddingRight: '25px' }}>
+                                <span style={{ fontSize: '0.75rem', color: 'var(--text-secondary)', textTransform: 'uppercase', letterSpacing: '1px' }}>
+                                    {new Date(match.date).toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' })}
+                                </span>
+                                <span style={{ fontSize: '0.7rem', background: 'rgba(255,255,255,0.05)', padding: '2px 8px', borderRadius: '12px', border: '1px solid var(--glass-border)' }}>
+                                    {match.oversPerInnings} Overs
+                                </span>
+                            </div>
+                            <div style={{ display: 'flex', alignItems: 'center', gap: '1rem', marginBottom: '0.8rem' }}>
+                                <div style={{ flex: 1, textAlign: 'right' }}>
+                                    <h4 style={{ margin: 0, fontSize: '1.1rem' }}>{match.teamA?.name || 'Unknown'}</h4>
+                                </div>
+                                <div style={{ color: 'var(--text-secondary)', fontSize: '0.8rem', fontWeight: 'bold' }}>vs</div>
+                                <div style={{ flex: 1 }}>
+                                    <h4 style={{ margin: 0, fontSize: '1.1rem' }}>{match.teamB?.name || 'Unknown'}</h4>
+                                </div>
+                            </div>
+                            <div style={{
+                                textAlign: 'center',
+                                padding: '8px',
+                                background: 'rgba(var(--primary-rgb), 0.1)',
+                                borderRadius: '8px',
+                                color: 'var(--primary)',
+                                fontWeight: 'bold',
+                                fontSize: '0.9rem'
+                            }}>
+                                {match.result}
+                            </div>
+                        </div>
+
+                    </Card>
+                ))}
+            </div>
+        </div>
+    );
+};

@@ -1,0 +1,471 @@
+import React, { useState, useEffect } from 'react';
+import { teamsDB } from '../utils/db';
+import { Button, Card, Input, EmptyState, TeamAvatar } from '../components/Common';
+import { generateId } from '../utils/utils';
+
+
+export const TeamList = ({ onSelectTeam, onAddTeam, onSelectPlayer }) => {
+    const [teams, setTeams] = useState([]);
+
+    const [playerMap, setPlayerMap] = useState({});
+
+    useEffect(() => {
+        loadTeams();
+    }, []);
+
+    const loadTeams = async () => {
+        try {
+            const { playersDB } = await import('../utils/db');
+            const [allTeams, allPlayers] = await Promise.all([
+                teamsDB.getAll(),
+                playersDB.getAll()
+            ]);
+
+            // Create a map for quick lookup
+            const pMap = allPlayers.reduce((acc, p) => {
+                acc[p.id] = p;
+                return acc;
+            }, {});
+            setPlayerMap(pMap);
+
+            let needsMigrationUpdate = false;
+            const migratedTeams = await Promise.all(allTeams.map(async team => {
+                let teamModified = false;
+                const updatedPlayers = await Promise.all(team.players.map(async p => {
+                    // Check if player is just a string (old format) or object (new format before this change)
+                    if (typeof p === 'string' || (p && typeof p === 'object' && p.id && (p.name || p.role))) {
+                        const { generateId } = await import('../utils/utils');
+                        const pId = typeof p === 'string' ? generateId() : p.id;
+                        const pName = typeof p === 'string' ? p.trim() : (p.name || 'Unknown');
+
+                        // Ensure player exists in registry if they were in a team but not in registry
+                        if (!pMap[pId]) {
+                            const newPlayer = {
+                                id: pId,
+                                name: pName,
+                                ownerUid: team.ownerUid || null,
+                                createdAt: team.createdAt || Date.now(),
+                                stats: {
+                                    batting: { innings: 0, runs: 0, balls: 0, fours: 0, sixes: 0, notOuts: 0 },
+                                    bowling: { innings: 0, wickets: 0, runsConceded: 0, ballsBowled: 0, maidens: 0 }
+                                },
+                                badges: []
+                            };
+                            await playersDB.save(newPlayer);
+                            pMap[pId] = newPlayer;
+                        }
+                        teamModified = true;
+                        needsMigrationUpdate = true;
+                        return pId; // Store only ID
+                    }
+                    return p; // Already an ID
+                }));
+
+                if (teamModified) {
+                    const updatedTeam = { ...team, players: updatedPlayers };
+                    await teamsDB.update(updatedTeam);
+                    return updatedTeam;
+                }
+                return team;
+            }));
+
+            if (needsMigrationUpdate) setPlayerMap({ ...pMap });
+            setTeams(migratedTeams || []);
+        } catch (error) {
+            console.error("Failed to load/migrate teams:", error);
+        }
+    };
+
+    return (
+        <div className="team-list">
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1.5rem' }}>
+                <h2>My Teams</h2>
+                <Button onClick={onAddTeam}>+ New Team</Button>
+            </div>
+
+            {teams.length === 0 ? (
+                <EmptyState
+                    icon="👥"
+                    title="No teams created yet"
+                    description="Create teams to start scoring matches."
+                >
+                    <Button onClick={onAddTeam}>+ Create My First Team</Button>
+                </EmptyState>
+            ) : (
+                <div style={{ display: 'grid', gap: '1rem' }}>
+                    {teams.map(team => (
+                        <Card key={team.id} className="team-card">
+                            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1rem', borderBottom: '1px solid var(--glass-border)', paddingBottom: '0.5rem' }}>
+                                <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
+                                    <TeamAvatar name={team.name} logoUrl={team.logoUrl} color={team.color} />
+                                    <h3 style={{ margin: 0 }}>{team.name}</h3>
+                                </div>
+                                <div style={{ fontSize: '0.8rem', color: 'var(--text-secondary)' }}>{team.players.length} Players</div>
+                            </div>
+                            <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px' }}>
+                                {team.players.map(pId => {
+                                    const p = playerMap[pId] || { name: 'Loading...' };
+                                    return (
+                                        <div
+                                            key={pId}
+                                            onClick={() => onSelectPlayer && onSelectPlayer(pId)}
+                                            style={{
+                                                background: 'var(--glass)',
+                                                padding: '4px 10px',
+                                                borderRadius: '6px',
+                                                fontSize: '0.8rem',
+                                                cursor: 'pointer',
+                                                border: '1px solid var(--glass-border)',
+                                                transition: 'all 0.2s'
+                                            }}
+                                            className="player-chip-hover"
+                                        >
+                                            👤 {p.name}
+                                        </div>
+                                    );
+                                })}
+                            </div>
+                        </Card>
+                    ))}
+                </div>
+            )
+            }
+        </div >
+    );
+};
+
+export const TeamForm = ({ onSave, onCancel }) => {
+    const [name, setName] = useState('');
+    const [logoUrl, setLogoUrl] = useState('');
+    const [isProcessingImage, setIsProcessingImage] = useState(false);
+    // players: array of { id, name, phone, verified, method, tempName, tempPhone, resolvedPlayer }
+    const [players, setPlayers] = useState([{ method: 'phone', tempPhone: '', tempName: '' }]);
+    const fileInputRef = React.useRef(null);
+    const [isSaving, setIsSaving] = useState(false);
+    const [dbReady, setDbReady] = useState(false);
+    const [error, setError] = useState(null);
+    const [success, setSuccess] = useState(false);
+
+    useEffect(() => {
+        const checkDB = async () => {
+            try {
+                const { initDB } = await import('../utils/db');
+                await initDB();
+                setDbReady(true);
+                setError(null);
+            } catch (e) {
+                console.error("DB Readiness Check Failed:", e);
+                setDbReady(false);
+                setError("Database not ready. Please refresh the page.");
+            }
+        };
+        checkDB();
+    }, []);
+
+    const handleFileChange = (e) => {
+        const file = e.target.files[0];
+        if (!file) return;
+
+        if (file.size > 2 * 1024 * 1024) {
+            alert("File is too large. Please select an image under 2MB.");
+            return;
+        }
+
+        setIsProcessingImage(true);
+        const reader = new FileReader();
+        reader.onload = (event) => {
+            const img = new Image();
+            img.onload = () => {
+                const canvas = document.createElement('canvas');
+                const MAX_WIDTH = 120;
+                const MAX_HEIGHT = 120;
+                let width = img.width;
+                let height = img.height;
+
+                if (width > height) {
+                    if (width > MAX_WIDTH) {
+                        height *= MAX_WIDTH / width;
+                        width = MAX_WIDTH;
+                    }
+                } else {
+                    if (height > MAX_HEIGHT) {
+                        width *= MAX_HEIGHT / height;
+                        height = MAX_HEIGHT;
+                    }
+                }
+
+                canvas.width = width;
+                canvas.height = height;
+                const ctx = canvas.getContext('2d');
+                ctx.drawImage(img, 0, 0, width, height);
+                const dataUrl = canvas.toDataURL('image/jpeg', 0.6);
+                setLogoUrl(dataUrl);
+                setIsProcessingImage(false);
+            };
+            img.src = event.target.result;
+        };
+        reader.readAsDataURL(file);
+    };
+
+    const handleAddPlayer = () => setPlayers(prev => [...prev, { method: 'phone', tempPhone: '', tempName: '' }]);
+
+    const updatePlayer = (index, updates) => {
+        setPlayers(prev => {
+            const newPlayers = [...prev];
+            if (newPlayers[index]) {
+                newPlayers[index] = { ...newPlayers[index], ...updates };
+            }
+            return newPlayers;
+        });
+        setError(null);
+    };
+
+    const handlePhoneLookup = async (index, phone) => {
+        // 1. Immediate sync update for smooth typing
+        updatePlayer(index, { tempPhone: phone });
+
+        const normalized = phone.replace(/\D/g, '').slice(-10);
+
+        // 2. Async lookup
+        if (normalized.length === 10) {
+            try {
+                const { playersDB } = await import('../utils/db');
+                const existing = await playersDB.getByPhoneNumber(normalized);
+                if (existing) {
+                    updatePlayer(index, { resolvedPlayer: existing, tempName: existing.name });
+                } else {
+                    updatePlayer(index, { resolvedPlayer: null });
+                }
+            } catch (err) {
+                console.warn("Lookup failed:", err);
+            }
+        } else {
+            updatePlayer(index, { resolvedPlayer: null });
+        }
+    };
+
+    const handleSubmit = async (e) => {
+        e.preventDefault();
+        setError(null);
+
+        if (!dbReady) {
+            setError("Database is still initializing...");
+            return;
+        }
+
+        const trimmedName = name.trim();
+        if (!trimmedName) {
+            setError("Team name is required.");
+            return;
+        }
+
+        // Validate players
+        const validPlayersInput = players.filter(p => {
+            if (p.method === 'phone') {
+                const normalized = p.tempPhone.replace(/\D/g, '').slice(-10);
+                return normalized.length === 10 && p.tempName.trim();
+            }
+            return p.tempName.trim();
+        });
+
+        if (validPlayersInput.length < 2) {
+            setError("At least 2 valid players are required.");
+            return;
+        }
+
+        setIsSaving(true);
+        try {
+            const { playersDB, teamsDB } = await import('../utils/db');
+            const playerIds = [];
+
+            for (const pInput of validPlayersInput) {
+                if (pInput.method === 'phone') {
+                    const normalized = pInput.tempPhone.replace(/\D/g, '').slice(-10);
+                    const existing = await playersDB.getByPhoneNumber(normalized);
+
+                    if (existing) {
+                        playerIds.push(existing.id);
+                    } else {
+                        const newId = generateId();
+                        const newPlayer = {
+                            id: newId,
+                            name: pInput.tempName.trim(),
+                            phoneNumber: normalized,
+                            isVerified: false,
+                            ownerUid: null,
+                            createdAt: Date.now(),
+                            stats: {
+                                batting: { innings: 0, runs: 0, balls: 0, fours: 0, sixes: 0, notOuts: 0 },
+                                bowling: { innings: 0, wickets: 0, runsConceded: 0, ballsBowled: 0, maidens: 0 }
+                            },
+                            badges: []
+                        };
+                        await playersDB.save(newPlayer);
+                        playerIds.push(newId);
+                    }
+                } else {
+                    // Manual entry - always new ID for now as per "Never silently reuse IDs"
+                    const newId = generateId();
+                    const newPlayer = {
+                        id: newId,
+                        name: pInput.tempName.trim(),
+                        // Omit phoneNumber to allow multiple nulls in unique index
+                        isVerified: false,
+                        ownerUid: null,
+                        createdAt: Date.now(),
+                        stats: {
+                            batting: { innings: 0, runs: 0, balls: 0, fours: 0, sixes: 0, notOuts: 0 },
+                            bowling: { innings: 0, wickets: 0, runsConceded: 0, ballsBowled: 0, maidens: 0 }
+                        },
+                        badges: []
+                    };
+                    await playersDB.save(newPlayer);
+                    playerIds.push(newId);
+                }
+            }
+
+            const team = {
+                id: generateId(),
+                name: trimmedName,
+                logoUrl: logoUrl.trim(),
+                color: 'var(--primary)',
+                ownerUid: null,
+                players: playerIds, // ID references only
+                createdAt: Date.now()
+            };
+
+            await teamsDB.add(team);
+            setSuccess(true);
+            setTimeout(() => onSave(), 1000);
+
+        } catch (err) {
+            console.error("Save error:", err);
+            setError("Failed to save team. Please check your data.");
+            setIsSaving(false);
+        }
+    };
+
+    return (
+        <div className="team-form" style={{ paddingBottom: '2rem' }}>
+            <h2 style={{ marginBottom: '1.5rem' }}>Create New Team</h2>
+
+            {error && <div className="error-banner" style={{ background: 'rgba(244, 67, 54, 0.1)', color: 'var(--error)', padding: '12px', borderRadius: '8px', marginBottom: '1rem', border: '1px solid var(--error)' }}>{error}</div>}
+            {success && <div className="success-banner" style={{ background: 'rgba(16, 185, 129, 0.1)', color: 'var(--success)', padding: '12px', borderRadius: '8px', marginBottom: '1rem', border: '1px solid var(--success)', textAlign: 'center' }}>Team saved successfully!</div>}
+
+            <form onSubmit={handleSubmit}>
+                <Input label="Team Name" value={name} onChange={(e) => { setName(e.target.value); setError(null); }} placeholder="e.g. Street Warriors" required disabled={isSaving || success} />
+
+                <div style={{ marginBottom: '2rem' }}>
+                    <label style={{ display: 'block', marginBottom: '0.8rem', fontSize: '0.9rem', color: 'var(--text-secondary)' }}>Team Logo</label>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '15px' }}>
+                        <TeamAvatar name={name || 'Team'} logoUrl={logoUrl} size="64px" fontSize="1.5rem" />
+                        <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
+                            <Button type="button" variant="secondary" onClick={() => fileInputRef.current.click()} disabled={isSaving || isProcessingImage} style={{ fontSize: '0.85rem', padding: '8px 16px' }}>
+                                {isProcessingImage ? 'Processing...' : logoUrl ? 'Change Photo' : 'Upload Logo'}
+                            </Button>
+                        </div>
+                        <input type="file" ref={fileInputRef} onChange={handleFileChange} accept="image/*" style={{ display: 'none' }} />
+                    </div>
+                </div>
+
+                <div style={{ marginTop: '2rem' }}>
+                    <h3 style={{ marginBottom: '0.5rem' }}>Players</h3>
+                    <p style={{ fontSize: '0.85rem', color: 'var(--text-secondary)', marginBottom: '1.5rem' }}>Add at least 2 players to the team.</p>
+
+                    {players.map((p, index) => (
+                        <Card key={index} style={{ marginBottom: '1.5rem', padding: '15px' }}>
+                            <div style={{ display: 'flex', gap: '8px', marginBottom: '1rem' }}>
+                                <button
+                                    type="button"
+                                    onClick={() => updatePlayer(index, { method: 'phone' })}
+                                    style={{ flex: 1, padding: '8px', borderRadius: '6px', border: '1px solid var(--glass-border)', background: p.method === 'phone' ? 'var(--primary)' : 'var(--surface-light)', color: p.method === 'phone' ? 'white' : 'var(--text-secondary)', cursor: 'pointer', fontSize: '0.8rem' }}
+                                >
+                                    Add by Phone
+                                </button>
+                                <button
+                                    type="button"
+                                    onClick={() => updatePlayer(index, { method: 'manual' })}
+                                    style={{ flex: 1, padding: '8px', borderRadius: '6px', border: '1px solid var(--glass-border)', background: p.method === 'manual' ? 'var(--primary)' : 'var(--surface-light)', color: p.method === 'manual' ? 'white' : 'var(--text-secondary)', cursor: 'pointer', fontSize: '0.8rem' }}
+                                >
+                                    Add Manually
+                                </button>
+                                <button
+                                    type="button"
+                                    disabled
+                                    style={{ flex: 1, padding: '8px', borderRadius: '6px', border: '1px solid var(--glass-border)', background: 'var(--surface-light)', color: 'var(--text-secondary)', opacity: 0.5, cursor: 'not-allowed', fontSize: '0.8rem' }}
+                                >
+                                    By Link (Soon)
+                                </button>
+                            </div>
+
+                            {p.method === 'phone' ? (
+                                <div>
+                                    <Input
+                                        type="tel"
+                                        placeholder="Enter Phone Number (10 digits)"
+                                        value={p.tempPhone}
+                                        onChange={(e) => handlePhoneLookup(index, e.target.value)}
+                                        disabled={isSaving || success}
+                                    />
+                                    {p.resolvedPlayer ? (
+                                        <div style={{ display: 'flex', alignItems: 'center', gap: '10px', padding: '10px', background: 'rgba(34, 197, 94, 0.1)', borderRadius: '8px', border: '1px solid rgba(34, 197, 94, 0.2)' }}>
+                                            <span style={{ fontSize: '1.2rem' }}>👤</span>
+                                            <div>
+                                                <div style={{ fontWeight: 'bold' }}>{p.resolvedPlayer.name}</div>
+                                                <div style={{ fontSize: '0.7rem', color: '#22c55e' }}>{p.resolvedPlayer.isVerified ? '✓ Verified Player' : 'Already in System'}</div>
+                                            </div>
+                                        </div>
+                                    ) : (
+                                        p.tempPhone.replace(/\D/g, '').length === 10 && (
+                                            <Input
+                                                placeholder="Enter Player Name"
+                                                value={p.tempName}
+                                                onChange={(e) => updatePlayer(index, { tempName: e.target.value })}
+                                                disabled={isSaving || success}
+                                            />
+                                        )
+                                    )}
+                                </div>
+                            ) : (
+                                <div>
+                                    <Input
+                                        placeholder="Enter Player Name"
+                                        value={p.tempName}
+                                        onChange={(e) => updatePlayer(index, { tempName: e.target.value })}
+                                        disabled={isSaving || success}
+                                    />
+                                    <p style={{ fontSize: '0.7rem', color: 'var(--text-secondary)', marginTop: '-0.5rem' }}>
+                                        💡 This player can be linked to a phone number later to sync stats.
+                                    </p>
+                                </div>
+                            )}
+
+                            {players.length > 2 && (
+                                <button
+                                    type="button"
+                                    onClick={() => setPlayers(players.filter((_, i) => i !== index))}
+                                    style={{ background: 'none', border: 'none', color: 'var(--error)', fontSize: '0.75rem', marginTop: '10px', cursor: 'pointer' }}
+                                >
+                                    Remove Player
+                                </button>
+                            )}
+                        </Card>
+                    ))}
+
+                    {!isSaving && !success && (
+                        <Button type="button" variant="secondary" onClick={handleAddPlayer} style={{ width: '100%', marginBottom: '2rem' }}>
+                            + Add Another Player
+                        </Button>
+                    )}
+                </div>
+
+                <div style={{ display: 'flex', gap: '1rem' }}>
+                    <Button type="button" variant="secondary" onClick={onCancel} style={{ flex: 1 }} disabled={isSaving || success}>Cancel</Button>
+                    <Button type="submit" style={{ flex: 1 }} disabled={isSaving || success || !dbReady}>
+                        {isSaving ? 'Saving...' : 'Save Team'}
+                    </Button>
+                </div>
+            </form>
+        </div>
+    );
+};

@@ -1,0 +1,718 @@
+import React, { useState, useEffect } from 'react';
+import { matchesDB, tournamentsDB } from '../utils/db';
+import { syncTournament, syncMatch } from '../utils/syncService';
+import { calculatePointsTable, generateKnockoutFixtures, generateRoundRobinFixtures, calculateTournamentLeaderboards, buildBracketData } from '../utils/tournamentUtils';
+import { Button, Card, EmptyState, TeamAvatar } from '../components/Common';
+import { TournamentBracket } from '../components/Tournament/TournamentBracket';
+import './Tournaments.css';
+
+export const TournamentDetail = ({ tournamentId, user, onBack, onStartMatch }) => {
+    const [tournament, setTournament] = useState(null);
+    const [matches, setMatches] = useState([]);
+    const [activeTab, setActiveTab] = useState('fixtures');
+    const [showScheduleMenu, setShowScheduleMenu] = useState(false);
+    const [showTieResolver, setShowTieResolver] = useState(false);
+    const [selectedFixtureForTie, setSelectedFixtureForTie] = useState(null);
+    const [showAddFixture, setShowAddFixture] = useState(false);
+    const [manualFixture, setManualFixture] = useState({ team1Id: '', team2Id: '', stage: 'GROUP_STAGE', groupName: '' });
+    const [leaderboards, setLeaderboards] = useState({ topScorers: [], topWicketTakers: [], mvp: [] });
+    const [loading, setLoading] = useState(true);
+
+    useEffect(() => {
+        loadData();
+    }, [tournamentId]);
+
+    const loadData = async () => {
+        setLoading(true);
+        const tour = await tournamentsDB.getById(tournamentId);
+        const allMatches = await matchesDB.getAll();
+        const tournamentMatches = allMatches.filter(m => m.tournamentId === tournamentId);
+
+        // Fetch all players to resolve IDs in leaderboards
+        const { playersDB } = await import('../utils/db');
+        const allPlayers = await playersDB.getAll();
+        const playerMap = allPlayers.reduce((acc, p) => {
+            acc[p.id] = p;
+            return acc;
+        }, {});
+
+        const stats = calculateTournamentLeaderboards(tournamentMatches, tour.teams, playerMap);
+
+        setTournament(tour);
+        setMatches(tournamentMatches);
+        setLeaderboards(stats);
+        setLoading(false);
+
+        // Mirror/Ownership Logic
+        if (tour) {
+            // If user is logged in but tournament has no owner, assign it now (Implicit Migration)
+            if (user && !tour.ownerUid) {
+                console.log(`[Sync] Assigning ownership to tournament: ${tour.id}`);
+                tour.ownerUid = user.uid;
+                await tournamentsDB.save(tour); // This triggers syncTournament internally
+            } else if (tour.ownerUid) {
+                // Regular sync for already owned tournaments
+                syncTournament(tour).catch(() => { });
+            }
+
+            // Also sync associated matches if owned
+            if (tour.ownerUid) {
+                tournamentMatches.forEach(m => {
+                    if (!m.ownerUid) m.ownerUid = tour.ownerUid;
+                    syncMatch(m).catch(() => { });
+                });
+            }
+        }
+    };
+
+    if (loading) return <div className="loading">Loading tournament details...</div>;
+    if (!tournament) return <div className="error">Tournament not found.</div>;
+
+    const isGroupFormat = tournament.format === 'GROUPS_KNOCKOUT';
+
+    // Calculate standings (either global or per group)
+    const getStandingsForTeams = (teamList) => {
+        const stageFilter = isGroupFormat ? 'GROUP_STAGE' : 'LEAGUE';
+        const relevantMatches = matches.filter(m =>
+            m.stage === stageFilter &&
+            teamList.some(t => t.id === m.teamA.id)
+        );
+        return calculatePointsTable(relevantMatches, teamList);
+    };
+
+    const groupStandings = isGroupFormat
+        ? tournament.groups.reduce((acc, group) => {
+            acc[group.name] = getStandingsForTeams(group.teams);
+            return acc;
+        }, {})
+        : { 'Standings': getStandingsForTeams(tournament.teams) };
+
+    const getTeamName = (id) => tournament.teams.find(t => t.id === id)?.name || 'Unknown Team';
+
+    const handleGenerateKnockouts = async () => {
+        // Check if all group or league matches are done
+        const initialStage = isGroupFormat ? 'GROUP_STAGE' : 'LEAGUE';
+        const initialFixtures = tournament.fixtures.filter(f => f.stage === initialStage);
+        const completedInitialMatches = matches.filter(m => m.stage === initialStage && m.status === 'COMPLETED');
+
+        if (completedInitialMatches.length < initialFixtures.length || initialFixtures.length === 0) {
+            alert(`Please complete all ${initialStage === 'LEAGUE' ? 'league' : 'group'} matches before generating knockouts.`);
+            return;
+        }
+
+        const knockouts = generateKnockoutFixtures(groupStandings, tournament.format);
+        if (knockouts.length === 0) {
+            alert("Error generating knockouts. Minimum 4 teams required for League, or 2 groups for Groups format.");
+            return;
+        }
+
+        const updatedTournament = {
+            ...tournament,
+            fixtures: [...tournament.fixtures, ...knockouts],
+            currentStage: 'KNOCKOUT_STAGE'
+        };
+
+        await tournamentsDB.save(updatedTournament);
+        setTournament(updatedTournament);
+        setActiveTab('fixtures');
+    };
+
+    const handleGenerateFinal = async () => {
+        const knockoutMatches = matches.filter(m => m.stage === 'SEMI_FINAL' && m.status === 'COMPLETED');
+        if (knockoutMatches.length < 2) {
+            alert("Wait for both Semi-Finals to complete!");
+            return;
+        }
+
+        // Check if final already exists
+        if (tournament.fixtures.some(f => f.stage === 'FINAL')) return;
+
+        const finalists = knockoutMatches.map(m => {
+            const team = tournament.teams.find(t => t.id === m.winnerId);
+            if (!team && m.winnerId === 'TIE') {
+                return null; // Handle this below
+            }
+            return team;
+        });
+
+        if (finalists.some(f => !f)) {
+            alert("One or more Semi-Finals resulted in a Tie. Please 'Resolve Tie' before generating the Grand Final.");
+            return;
+        }
+
+        const finalFixture = {
+            id: `final-${Date.now()}`,
+            team1Id: finalists[0].id,
+            team2Id: finalists[1].id,
+            status: 'SCHEDULED',
+            matchId: null,
+            stage: 'FINAL',
+            label: 'The GRAND FINAL'
+        };
+
+        const updatedTournament = {
+            ...tournament,
+            fixtures: [...tournament.fixtures, finalFixture]
+        };
+
+        await tournamentsDB.save(updatedTournament);
+        setTournament(updatedTournament);
+    };
+
+    const handleResolveTie = async (fixtureId, winnerId) => {
+        const match = matches.find(m => m.fixtureId === fixtureId);
+        if (!match) return;
+
+        const winner = tournament.teams.find(t => t.id === winnerId);
+        const updatedMatch = {
+            ...match,
+            winnerId: winnerId,
+            result: `${winner.name} won via Tie-Break (Super Over/NRR)`
+        };
+
+        await matchesDB.save(updatedMatch);
+        await loadData();
+        setShowTieResolver(false);
+        setSelectedFixtureForTie(null);
+    };
+
+    const renderStandingsTable = (title, data) => (
+        <div key={title} style={{ marginBottom: '2rem' }}>
+            {isGroupFormat && <h3 style={{ color: tournament.themeColor || 'var(--primary)', marginBottom: '1rem' }}>{title}</h3>}
+            <div className="standings-view" style={{ overflowX: 'auto' }}>
+                <table className="points-table sticky-header">
+                    <thead>
+                        <tr>
+                            <th style={{ textAlign: 'left' }}>Team</th>
+                            <th>M</th>
+                            <th>W</th>
+                            <th>L</th>
+                            <th>T</th>
+                            <th>NRR</th>
+                            <th>Pts</th>
+                            <th>Form</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        {data.map(row => (
+                            <tr key={row.id}>
+                                <td style={{ textAlign: 'left', fontWeight: 'bold' }}>{row.name}</td>
+                                <td>{row.played}</td>
+                                <td>{row.won}</td>
+                                <td>{row.lost}</td>
+                                <td>{row.tied + row.noResult}</td>
+                                <td style={{ color: row.nrr >= 0 ? 'var(--success)' : 'var(--error)' }}>
+                                    {row.nrr > 0 ? '+' : ''}{row.nrr.toFixed(3)}
+                                </td>
+                                <td className="points-cell">{row.points}</td>
+                                <td>
+                                    <div className="form-dots">
+                                        {row.form.map((res, i) => (
+                                            <span key={i} className={`form-dot form-${res.toLowerCase()}`} title={res === 'W' ? 'Win' : res === 'L' ? 'Loss' : 'Tie/NR'}>
+                                                {res}
+                                            </span>
+                                        ))}
+                                    </div>
+                                </td>
+                            </tr>
+                        ))}
+                    </tbody>
+                </table>
+            </div>
+        </div>
+    );
+
+    const renderLeaderboardTable = (title, items, type) => (
+        <div key={title} style={{ marginBottom: '2.5rem' }}>
+            <h3 style={{
+                fontSize: '0.9rem',
+                color: 'var(--primary)',
+                marginBottom: '1rem',
+                textTransform: 'uppercase',
+                letterSpacing: '1px',
+                display: 'flex',
+                alignItems: 'center',
+                gap: '8px'
+            }}>
+                {type === 'scorer' ? '🏏' : type === 'wicket' ? '☝️' : '🌟'} {title}
+            </h3>
+            <div style={{ background: 'rgba(255,255,255,0.02)', borderRadius: '16px', border: '1px solid var(--glass-border)', borderTop: `4px solid ${tournament.themeColor || 'var(--primary)'}`, overflow: 'hidden' }}>
+                <table className="points-table" style={{ width: '100%' }}>
+                    <thead>
+                        <tr>
+                            <th style={{ textAlign: 'center', width: '40px' }}>#</th>
+                            <th style={{ textAlign: 'left' }}>Player</th>
+                            <th style={{ textAlign: 'left' }}>Team</th>
+                            <th style={{ textAlign: 'center' }}>{type === 'scorer' ? 'Runs' : type === 'wicket' ? 'Wkts' : 'MVP'}</th>
+                            {type === 'scorer' && <th style={{ textAlign: 'center' }}>M</th>}
+                        </tr>
+                    </thead>
+                    <tbody>
+                        {items.length === 0 ? (
+                            <tr>
+                                <td colSpan={5} style={{ textAlign: 'center', padding: '2rem', color: 'var(--text-secondary)', fontSize: '0.85rem' }}>
+                                    No data available yet
+                                </td>
+                            </tr>
+                        ) : (
+                            items.map((p, idx) => (
+                                <tr key={p.id}>
+                                    <td style={{ textAlign: 'center' }}>
+                                        <div style={{
+                                            width: '24px',
+                                            height: '24px',
+                                            borderRadius: '50%',
+                                            background: idx === 0 ? 'var(--primary)' : (idx === 1 ? 'silver' : (idx === 2 ? '#cd7f32' : 'rgba(255,255,255,0.05)')),
+                                            color: idx < 3 ? 'black' : 'white',
+                                            fontSize: '0.75rem',
+                                            fontWeight: '900',
+                                            display: 'flex',
+                                            alignItems: 'center',
+                                            justifyContent: 'center',
+                                            margin: '0 auto'
+                                        }}>
+                                            {idx + 1}
+                                        </div>
+                                    </td>
+                                    <td style={{ textAlign: 'left', fontWeight: 'bold' }}>{p.name}</td>
+                                    <td style={{ textAlign: 'left', fontSize: '0.75rem', color: 'var(--text-secondary)' }}>{p.teamName}</td>
+                                    <td style={{ textAlign: 'center', fontWeight: '800', color: idx === 0 ? (tournament.themeColor || 'var(--primary)') : 'white' }}>
+                                        {type === 'scorer' ? p.runs : type === 'wicket' ? p.wickets : p.mvpScore.toFixed(0)}
+                                    </td>
+                                    {type === 'scorer' && <td style={{ textAlign: 'center', fontSize: '0.75rem', opacity: 0.6 }}>{p.matches}</td>}
+                                </tr>
+                            ))
+                        )}
+                    </tbody>
+                </table>
+            </div>
+        </div>
+    );
+
+    const isCompleted = tournament.fixtures.length > 0 && matches.length === tournament.fixtures.length && matches.every(m => m.status === 'COMPLETED');
+
+    const renderFixturesList = (stageFilter) => {
+        const filteredFixtures = tournament.fixtures.filter(f => f.stage === stageFilter);
+
+        // Logic to hide irrelevant stages based on format
+        const isApplicable = (stageFilter === 'LEAGUE' && !isGroupFormat) ||
+            (stageFilter === 'GROUP_STAGE' && isGroupFormat) ||
+            ['SEMI_FINAL', 'FINAL', 'QUARTER_FINAL'].includes(stageFilter);
+
+        // If it's not applicable and empty, hide it completely
+        if (!isApplicable && filteredFixtures.length === 0) return null;
+
+        // If it IS applicable but empty, show the "No matches" placeholder (only for initial stages)
+        const canSchedule = (stageFilter === 'GROUP_STAGE' || stageFilter === 'LEAGUE') && !isCompleted;
+        if (filteredFixtures.length === 0 && !canSchedule) return null;
+
+        // Group fixtures by groupName if available
+        const grouped = filteredFixtures.reduce((acc, f) => {
+            const key = f.groupName || (isGroupFormat ? 'General' : 'League');
+            if (!acc[key]) acc[key] = [];
+            acc[key].push(f);
+            return acc;
+        }, {});
+
+        return (
+            <div key={stageFilter} style={{ marginBottom: '2rem' }}>
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1.5rem', borderBottom: '1px solid rgba(255,255,255,0.05)', paddingBottom: '12px' }}>
+                    <h3 style={{ textTransform: 'uppercase', fontSize: '0.85rem', color: tournament.themeColor || 'var(--primary)', margin: 0, letterSpacing: '1px' }}>
+                        {stageFilter.replace('_', ' ')}
+                    </h3>
+                    {canSchedule && (
+                        <Button
+                            variant="secondary"
+                            style={{ fontSize: '0.75rem', padding: '6px 14px', borderColor: tournament.themeColor }}
+                            onClick={() => setShowScheduleMenu(true)}
+                        >
+                            Schedule Matches
+                        </Button>
+                    )}
+                </div>
+
+                {filteredFixtures.length === 0 && canSchedule && (
+                    <div style={{ padding: '40px 20px', textAlign: 'center', background: 'rgba(255,255,255,0.02)', borderRadius: '16px', border: '1px dashed var(--glass-border)', marginBottom: '2rem' }}>
+                        <p style={{ color: 'var(--text-secondary)', marginBottom: '1.5rem', fontSize: '0.9rem' }}>No matches scheduled yet.</p>
+                        <Button onClick={() => setShowScheduleMenu(true)} style={{ minWidth: '200px', margin: '0 auto' }}>Schedule Matches</Button>
+                    </div>
+                )}
+
+                {Object.entries(grouped).map(([groupTitle, groupFixtures]) => (
+                    <div key={groupTitle} style={{ marginBottom: '2rem' }}>
+                        {isGroupFormat && groupTitle !== 'General' && groupTitle !== 'League' && <h4 style={{ fontSize: '0.8rem', color: 'var(--text-secondary)', marginBottom: '1rem' }}>{groupTitle}</h4>}
+                        {groupFixtures.map((fixture, index) => {
+                            // Robust match finding
+                            const completedMatch = matches.find(m =>
+                                m.fixtureId === fixture.id &&
+                                m.stage === fixture.stage &&
+                                (m.teamA.id === fixture.team1Id || m.teamA.id === fixture.team2Id ||
+                                    m.teamB.id === fixture.team1Id || m.teamB.id === fixture.team2Id)
+                            );
+                            return (
+                                <Card key={fixture.id} className={completedMatch ? 'fixture-item completed' : 'fixture-item'} style={{ marginBottom: '1rem' }}>
+                                    <div style={{ width: '100%' }}>
+                                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '8px' }}>
+                                            <div className="fixture-number">{fixture.label || `Match ${index + 1}`}</div>
+                                            {fixture.stage !== 'LEAGUE' && fixture.stage !== 'GROUP_STAGE' && (
+                                                <span className="badge" style={{ background: 'var(--accent)' }}>{fixture.stage}</span>
+                                            )}
+                                        </div>
+                                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                                            <div className="fixture-teams" style={{ display: 'flex', alignItems: 'center', gap: '15px', fontWeight: 'bold' }}>
+                                                <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                                                    {(() => {
+                                                        const team = tournament.teams.find(t => t.id === fixture.team1Id);
+                                                        return <TeamAvatar name={team?.name} logoUrl={team?.logoUrl} color={team?.color} size="24px" fontSize="0.6rem" />;
+                                                    })()}
+                                                    <span style={{ fontSize: '1.1rem' }}>{getTeamName(fixture.team1Id)}</span>
+                                                </div>
+                                                <span className="vs">VS</span>
+                                                <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                                                    <span style={{ fontSize: '1.1rem' }}>{getTeamName(fixture.team2Id)}</span>
+                                                    {(() => {
+                                                        const team = tournament.teams.find(t => t.id === fixture.team2Id);
+                                                        return <TeamAvatar name={team?.name} logoUrl={team?.logoUrl} color={team?.color} size="24px" fontSize="0.6rem" />;
+                                                    })()}
+                                                </div>
+                                            </div>
+                                            <div style={{ textAlign: 'right' }}>
+                                                {completedMatch ? (
+                                                    <div className="fixture-result">
+                                                        <span className="winner-label">{completedMatch.result}</span>
+                                                        <div className="score-summary">
+                                                            {completedMatch.innings[0]?.totalRuns}/{completedMatch.innings[0]?.totalWickets} •
+                                                            {completedMatch.innings[1]?.totalRuns}/{completedMatch.innings[1]?.totalWickets}
+                                                        </div>
+                                                        {completedMatch.winnerId === 'TIE' && (
+                                                            <Button
+                                                                variant="secondary"
+                                                                size="small"
+                                                                onClick={() => { setSelectedFixtureForTie(fixture); setShowTieResolver(true); }}
+                                                                style={{ marginTop: '8px', fontSize: '0.7rem', padding: '4px 8px' }}
+                                                            >
+                                                                Resolve Tie
+                                                            </Button>
+                                                        )}
+                                                    </div>
+                                                ) : (
+                                                    <div style={{ display: 'flex', gap: '8px', alignItems: 'center' }}>
+                                                        <Button
+                                                            variant="secondary"
+                                                            onClick={() => handleDeleteFixture(fixture.id)}
+                                                            style={{
+                                                                padding: '6px',
+                                                                minWidth: 'auto',
+                                                                background: 'rgba(239, 68, 68, 0.1)',
+                                                                color: '#ef4444',
+                                                                borderColor: 'rgba(239, 68, 68, 0.2)'
+                                                            }}
+                                                            title="Remove Fixture"
+                                                        >
+                                                            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M3 6h18"></path><path d="M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6"></path><path d="M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2"></path></svg>
+                                                        </Button>
+                                                        <Button
+                                                            variant="primary"
+                                                            onClick={() => onStartMatch({
+                                                                team1: tournament.teams.find(t => t.id === fixture.team1Id),
+                                                                team2: tournament.teams.find(t => t.id === fixture.team2Id),
+                                                                tournamentId: tournament.id,
+                                                                fixtureId: fixture.id,
+                                                                stage: fixture.stage
+                                                            })}
+                                                            style={{ padding: '6px 15px', fontSize: '0.85rem', background: tournament.themeColor }}
+                                                        >
+                                                            Start
+                                                        </Button>
+                                                    </div>
+                                                )}
+                                            </div>
+                                        </div>
+                                    </div>
+                                </Card>
+                            );
+                        })}
+                    </div>
+                ))}
+            </div>
+        );
+    };
+
+    const handleAddManualFixture = async () => {
+        if (!manualFixture.team1Id || !manualFixture.team2Id || manualFixture.team1Id === manualFixture.team2Id) {
+            alert("Select two different teams.");
+            return;
+        }
+
+        const newFix = {
+            id: `manual-${Date.now()}-${Math.floor(Math.random() * 1000)}`,
+            team1Id: manualFixture.team1Id,
+            team2Id: manualFixture.team2Id,
+            status: 'SCHEDULED',
+            matchId: null,
+            stage: isGroupFormat ? 'GROUP_STAGE' : 'LEAGUE',
+            groupName: manualFixture.groupName || (isGroupFormat ? tournament.groups[0]?.name : ''),
+            label: 'Manual Match'
+        };
+
+        const updatedTour = { ...tournament, fixtures: [...tournament.fixtures, newFix] };
+        await tournamentsDB.save(updatedTour);
+        setTournament(updatedTour);
+        setShowAddFixture(false);
+        setManualFixture({ team1Id: '', team2Id: '', stage: 'GROUP_STAGE', groupName: '' });
+    };
+
+    const handleAutoSchedule = async () => {
+        let newFixtures = [];
+        if (tournament.format === 'LEAGUE') {
+            newFixtures = generateRoundRobinFixtures(tournament.teams, 'LEAGUE');
+        } else {
+            tournament.groups.forEach(group => {
+                const groupFixtures = generateRoundRobinFixtures(group.teams, 'GROUP_STAGE', group.name);
+                newFixtures = [...newFixtures, ...groupFixtures];
+            });
+        }
+
+        const updatedTour = { ...tournament, fixtures: [...tournament.fixtures, ...newFixtures] };
+        await tournamentsDB.save(updatedTour);
+        setTournament(updatedTour);
+    };
+
+    const handleShare = async () => {
+        if (!user && !tournament.ownerUid) {
+            alert("⚠️ Sign In Required: Live sharing requires you to be signed in so the dashboard can be mirrored to the cloud. Please sign in from Settings first!");
+            return;
+        }
+
+        const shareLink = `${window.location.origin}/v/${tournament.id}`;
+        const title = `🏆 ${tournament.name} - Live Dashboard`;
+        const text = `🏏 StreetScorer Live Tournament\n\nFollow scores, teams & stats here:`;
+
+        if (navigator.share) {
+            try {
+                await navigator.share({
+                    title: title,
+                    text: `${text}\n${shareLink}`,
+                    url: shareLink
+                });
+            } catch (err) {
+                if (err.name !== 'AbortError') handleFallbackShare(shareLink, text);
+            }
+        } else {
+            handleFallbackShare(shareLink, text);
+        }
+    };
+
+    const handleFallbackShare = (link, text) => {
+        const message = `${text}\n${link}`;
+        window.open(`https://wa.me/?text=${encodeURIComponent(message)}`, '_blank');
+    };
+
+    const handleDeleteTournament = async () => {
+        if (window.confirm("Are you sure you want to delete this tournament? All fixtures and stats for this tournament will be lost.")) {
+            await tournamentsDB.delete(tournament.id);
+            onBack();
+        }
+    };
+
+    const handleDeleteFixture = async (fixtureId) => {
+        if (!window.confirm("Remove this scheduled match?")) return;
+
+        const updatedFixtures = tournament.fixtures.filter(f => f.id !== fixtureId);
+        const updatedTournament = {
+            ...tournament,
+            fixtures: updatedFixtures
+        };
+
+        await tournamentsDB.save(updatedTournament);
+        setTournament(updatedTournament);
+        // Also refresh matches just in case
+        await loadData();
+    };
+
+    return (
+        <div className="tournament-detail">
+            <div className="section-header" style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '1.5rem' }}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: '15px' }}>
+                    <Button variant="secondary" onClick={onBack} style={{ padding: '8px', minWidth: '40px', height: '40px', borderRadius: '50%' }}>←</Button>
+                    <div>
+                        <h2 style={{ margin: 0 }}>{tournament.name}</h2>
+                        <span style={{ fontSize: '0.75rem', color: 'var(--text-secondary)' }}>{tournament.format.replace('_', ' + ')}</span>
+                    </div>
+                </div>
+                <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                    <Button
+                        variant="primary"
+                        onClick={handleShare}
+                        style={{ padding: '0 16px', height: '40px', borderRadius: '20px', display: 'flex', alignItems: 'center', gap: '8px', fontSize: '0.85rem', background: tournament.themeColor }}
+                        title="Share Live Link"
+                    >
+                        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"><path d="M4 12v8a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-8"></path><polyline points="16 6 12 2 8 6"></polyline><line x1="12" y1="2" x2="12" y2="15"></line></svg>
+                        <span>Share Live</span>
+                    </Button>
+                    <Button
+                        variant="secondary"
+                        onClick={handleDeleteTournament}
+                        style={{ padding: '8px', minWidth: '40px', height: '40px', borderRadius: '50%', color: 'var(--error)', background: 'rgba(239, 68, 68, 0.1)', border: '1px solid rgba(239, 68, 68, 0.2)' }}
+                        title="Delete Tournament"
+                    >
+                        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M3 6h18"></path><path d="M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6"></path><path d="M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2"></path></svg>
+                    </Button>
+                </div>
+            </div>
+
+            <div className="tabs">
+                <button className={`tab-item ${activeTab === 'fixtures' ? 'active' : ''}`} onClick={() => setActiveTab('fixtures')}>Fixtures</button>
+                <button className={`tab-item ${activeTab === 'brackets' ? 'active' : ''}`} onClick={() => setActiveTab('brackets')}>Brackets</button>
+                <button className={`tab-item ${activeTab === 'standings' ? 'active' : ''}`} onClick={() => setActiveTab('standings')}>Standings</button>
+                <button className={`tab-item ${activeTab === 'leaderboards' ? 'active' : ''}`} onClick={() => setActiveTab('leaderboards')}>Leaderboards</button>
+            </div>
+
+            <div className="tab-content">
+                {activeTab === 'brackets' && (
+                    <TournamentBracket
+                        rounds={buildBracketData(tournament.fixtures, matches)}
+                        teams={tournament.teams}
+                        onStartMatch={onStartMatch}
+                        tournament={tournament}
+                        onGenerateKnockouts={handleGenerateKnockouts}
+                        onGenerateFinal={handleGenerateFinal}
+                        onDeleteFixture={handleDeleteFixture}
+                    />
+                )}
+                {activeTab === 'standings' && (
+                    <>
+                        {Object.entries(groupStandings).map(([name, data]) => renderStandingsTable(name, data))}
+
+                        {/* Promotion buttons moved to Bracket tab for better UX, but kept here as fallback */}
+                        {tournament.currentStage !== 'KNOCKOUT_STAGE' && (
+                            <div style={{ textAlign: 'center', marginTop: '2rem' }}>
+                                <Button onClick={handleGenerateKnockouts}>Generate Semi-Finals</Button>
+                                <p style={{ fontSize: '0.75rem', color: 'var(--text-secondary)', marginTop: '8px' }}>
+                                    Available after all initial matches are completed.
+                                </p>
+                            </div>
+                        )}
+
+                        {tournament.currentStage === 'KNOCKOUT_STAGE' && !tournament.fixtures.some(f => f.stage === 'FINAL') && (
+                            <div style={{ textAlign: 'center', marginTop: '2rem' }}>
+                                <Button onClick={handleGenerateFinal}>Generate Grand Final</Button>
+                                <p style={{ fontSize: '0.75rem', color: 'var(--text-secondary)', marginTop: '8px' }}>
+                                    Available after both Semi-Finals are completed.
+                                </p>
+                            </div>
+                        )}
+                    </>
+                )}
+
+                {activeTab === 'leaderboards' && (
+                    <div style={{ animation: 'fadeIn 0.5s ease-out' }}>
+                        {renderLeaderboardTable('Top Run Scorers', leaderboards.topScorers, 'scorer')}
+                        {renderLeaderboardTable('Top Wicket Takers', leaderboards.topWicketTakers, 'wicket')}
+                        {renderLeaderboardTable('Tournament MVP', leaderboards.mvp, 'mvp')}
+                        <p style={{ fontSize: '0.7rem', color: 'var(--text-secondary)', textAlign: 'center', opacity: 0.5, marginTop: '1rem' }}>
+                            MVP Score = Runs + (Wickets × 20). Only completed matches included.
+                        </p>
+                    </div>
+                )}
+
+                {activeTab === 'fixtures' && (
+                    <>
+                        {renderFixturesList('GROUP_STAGE')}
+                        {renderFixturesList('LEAGUE')}
+                        {renderFixturesList('SEMI_FINAL')}
+                        {renderFixturesList('FINAL')}
+                    </>
+                )}
+            </div>
+
+            {showScheduleMenu && (
+                <div className="modal-overlay" onClick={() => setShowScheduleMenu(false)}>
+                    <Card className="modal-content" style={{ maxWidth: '360px' }} onClick={e => e.stopPropagation()}>
+                        <h3 style={{ textAlign: 'center', marginBottom: '1.5rem' }}>Schedule Options</h3>
+                        <div style={{ display: 'grid', gap: '12px' }}>
+                            <Button className="btn-block" onClick={() => { setShowScheduleMenu(false); setShowAddFixture(true); }}>
+                                ✍️ Manual Selection
+                            </Button>
+                            <Button variant="secondary" className="btn-block" onClick={() => { handleAutoSchedule(); setShowScheduleMenu(false); }}>
+                                ⚡ Auto-Generate All
+                            </Button>
+                            <Button variant="secondary" style={{ marginTop: '8px', background: 'transparent', border: 'none', boxShadow: 'none', minWidth: 'auto' }} onClick={() => setShowScheduleMenu(false)}>
+                                Cancel
+                            </Button>
+                        </div>
+                    </Card>
+                </div>
+            )}
+
+            {showAddFixture && (
+                <div className="modal-overlay" onClick={() => setShowAddFixture(false)}>
+                    <Card className="modal-content" style={{ maxWidth: '400px' }} onClick={e => e.stopPropagation()}>
+                        <h3 style={{ marginBottom: '1.5rem' }}>Add Match Manually</h3>
+                        <div style={{ marginBottom: '1.2rem' }}>
+                            <label style={{ display: 'block', fontSize: '0.85rem', marginBottom: '0.6rem', color: 'var(--text-secondary)' }}>Team 1</label>
+                            <select
+                                className="custom-textarea"
+                                style={{ padding: '12px' }}
+                                value={manualFixture.team1Id}
+                                onChange={(e) => setManualFixture({ ...manualFixture, team1Id: e.target.value })}
+                            >
+                                <option value="">Select Team...</option>
+                                {tournament.teams.map(t => <option key={t.id} value={t.id}>{t.name}</option>)}
+                            </select>
+                        </div>
+                        <div style={{ marginBottom: '1.2rem' }}>
+                            <label style={{ display: 'block', fontSize: '0.85rem', marginBottom: '0.6rem', color: 'var(--text-secondary)' }}>Team 2</label>
+                            <select
+                                className="custom-textarea"
+                                style={{ padding: '12px' }}
+                                value={manualFixture.team2Id}
+                                onChange={(e) => setManualFixture({ ...manualFixture, team2Id: e.target.value })}
+                            >
+                                <option value="">Select Team...</option>
+                                {tournament.teams.map(t => <option key={t.id} value={t.id}>{t.name}</option>)}
+                            </select>
+                        </div>
+                        {isGroupFormat && (
+                            <div style={{ marginBottom: '1.5rem' }}>
+                                <label style={{ display: 'block', fontSize: '0.85rem', marginBottom: '0.6rem', color: 'var(--text-secondary)' }}>Group</label>
+                                <select
+                                    className="custom-textarea"
+                                    style={{ padding: '12px' }}
+                                    value={manualFixture.groupName}
+                                    onChange={(e) => setManualFixture({ ...manualFixture, groupName: e.target.value })}
+                                >
+                                    <option value="">Select Group...</option>
+                                    {tournament.groups.map(g => <option key={g.name} value={g.name}>{g.name}</option>)}
+                                </select>
+                            </div>
+                        )}
+                        <div style={{ display: 'flex', gap: '12px', marginTop: '1rem' }}>
+                            <Button variant="secondary" style={{ flex: 1 }} onClick={() => setShowAddFixture(false)}>Cancel</Button>
+                            <Button style={{ flex: 1 }} onClick={handleAddManualFixture}>Add Match</Button>
+                        </div>
+                    </Card>
+                </div>
+            )}
+            {showTieResolver && selectedFixtureForTie && (
+                <div className="modal-overlay" onClick={() => setShowTieResolver(false)}>
+                    <Card className="modal-content" style={{ maxWidth: '360px' }} onClick={e => e.stopPropagation()}>
+                        <h3 style={{ textAlign: 'center', marginBottom: '1rem' }}>Resolve Tie</h3>
+                        <p style={{ color: 'var(--text-secondary)', fontSize: '0.85rem', textAlign: 'center', marginBottom: '1.5rem' }}>
+                            {selectedFixtureForTie.stage.replace('_', ' ')} ended in a draw. Please select which team advances.
+                        </p>
+                        <div style={{ display: 'grid', gap: '12px' }}>
+                            <Button className="btn-block" onClick={() => handleResolveTie(selectedFixtureForTie.id, selectedFixtureForTie.team1Id)}>
+                                {getTeamName(selectedFixtureForTie.team1Id)} Wins
+                            </Button>
+                            <Button className="btn-block" onClick={() => handleResolveTie(selectedFixtureForTie.id, selectedFixtureForTie.team2Id)}>
+                                {getTeamName(selectedFixtureForTie.team2Id)} Wins
+                            </Button>
+                            <Button variant="secondary" onClick={() => setShowTieResolver(false)}>Cancel</Button>
+                        </div>
+                    </Card>
+                </div>
+            )}
+        </div>
+    );
+};
