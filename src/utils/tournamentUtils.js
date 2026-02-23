@@ -362,10 +362,8 @@ export const calculateTournamentLeaderboards = (matches, teams, playerMap = {}) 
     teams.forEach(team => {
         if (!team.players) return;
         team.players.forEach(pRef => {
-            // Support both old object format and new ID string format
-            const player = (typeof pRef === 'string')
-                ? (playerMap[pRef] || { id: pRef, name: 'Unknown' })
-                : pRef;
+            const pId = typeof pRef === 'string' ? pRef : pRef.id;
+            const player = playerMap[pId] || { id: pId, name: 'Unknown' };
 
             if (!player || !player.id) return;
 

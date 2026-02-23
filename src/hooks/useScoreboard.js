@@ -58,11 +58,13 @@ export const useScoreboard = (initialMatch, onUpdate) => {
                 totalWickets: 0,
                 totalBalls: 0,
                 balls: [],
-                battingStats: nextBattingTeam.players.map(pId => {
+                battingStats: nextBattingTeam.players.map(pRef => {
+                    const pId = typeof pRef === 'string' ? pRef : pRef.id;
                     const p = pMap[pId] || { id: pId, name: 'Unknown' };
                     return { id: p.id, name: p.name, runs: 0, balls: 0, fours: 0, sixes: 0, dismissed: false };
                 }),
-                bowlingStats: nextBowlingTeam.players.map(pId => {
+                bowlingStats: nextBowlingTeam.players.map(pRef => {
+                    const pId = typeof pRef === 'string' ? pRef : pRef.id;
                     const p = pMap[pId] || { id: pId, name: 'Unknown' };
                     return { id: p.id, name: p.name, overs: 0, maidens: 0, runs: 0, wickets: 0 };
                 }),
@@ -88,7 +90,7 @@ export const useScoreboard = (initialMatch, onUpdate) => {
 
             const newMatch = JSON.parse(JSON.stringify(prev));
             const innings = newMatch.innings[newMatch.currentInningsIndex];
-            const battingTeam = innings.battingTeamId === newMatch.teamA.id ? newMatch.teamA : newMatch.teamB;
+            const battingTeam = innings.battingTeamId === newMatch.teamA?.id ? newMatch.teamA : newMatch.teamB;
 
             const isIllegal = extraType === 'WD' || extraType === 'NB';
 

@@ -39,25 +39,47 @@ export const Scorecard = ({ match, onBack, downloadOnMount, onDownloadComplete, 
         const fow = [];
         let currentRuns = 0;
         let currentWickets = 0;
+        let totalBalls = 0;
 
-        if (!innings || !innings.battingTeamId) return { batting: [], bowling: [], extras, fow };
+        if (!innings || !innings.battingTeamId) return { batting: [], bowling: [], extras, fow, totalRuns: 0, totalWickets: 0, totalBalls: 0 };
 
+        // Initialize from template but RESET ALL STATS
         if (innings.battingStats) {
             innings.battingStats.forEach(p => {
-                battingStats[p.id] = { ...p, dismissed: false, isBatting: false, outDesc: '' };
+                battingStats[p.id] = {
+                    id: p.id,
+                    name: p.name,
+                    runs: 0,
+                    balls: 0,
+                    fours: 0,
+                    sixes: 0,
+                    dismissed: false,
+                    isBatting: false,
+                    outDesc: ''
+                };
             });
         }
 
         if (innings.bowlingStats) {
             innings.bowlingStats.forEach(p => {
-                bowlingStats[p.id] = { ...p, totalBalls: 0, runs: 0, wickets: 0, maidens: 0 };
+                bowlingStats[p.id] = {
+                    id: p.id,
+                    name: p.name,
+                    totalBalls: 0,
+                    runs: 0,
+                    wickets: 0,
+                    maidens: 0
+                };
             });
         }
 
+        // Current status is still useful for markings
         if (innings.strikerId && battingStats[innings.strikerId]) battingStats[innings.strikerId].isBatting = true;
         if (innings.nonStrikerId && battingStats[innings.nonStrikerId]) battingStats[innings.nonStrikerId].isBatting = true;
 
         innings.balls.forEach((ball, idx) => {
+            const isIllegal = ball.extraType === 'WD' || ball.extraType === 'NB';
+
             if (ball.extraType === 'WD') {
                 extras.wd += (1 + ball.runs);
                 extras.total += (1 + ball.runs);
@@ -68,13 +90,18 @@ export const Scorecard = ({ match, onBack, downloadOnMount, onDownloadComplete, 
                 currentRuns += (1 + ball.runs);
             } else {
                 currentRuns += ball.runs;
-                const striker = battingStats[ball.strikerId];
-                if (striker) {
-                    striker.runs += ball.runs;
-                    striker.balls += 1;
-                    if (ball.runs === 4) striker.fours += 1;
-                    if (ball.runs === 6) striker.sixes += 1;
-                }
+                if (!isIllegal) totalBalls += 1;
+            }
+
+            // Batsman Stats
+            const striker = battingStats[ball.strikerId];
+            if (striker) {
+                // Batsman gets runs for NB but not WD
+                const batsmanRuns = (ball.extraType === 'NB' || ball.extraType === 'NONE' || !ball.extraType) ? ball.runs : 0;
+                striker.runs += batsmanRuns;
+                if (ball.extraType !== 'WD') striker.balls += 1;
+                if (batsmanRuns === 4) striker.fours += 1;
+                if (batsmanRuns === 6) striker.sixes += 1;
             }
 
             if (ball.isWicket) {
@@ -85,26 +112,28 @@ export const Scorecard = ({ match, onBack, downloadOnMount, onDownloadComplete, 
                     striker.isBatting = false;
                     striker.outDesc = 'b ' + (bowlingStats[ball.bowlerId]?.name || 'Bowler');
                 }
-                const over = `${Math.floor((idx + 1) / 6)}.${(idx + 1) % 6}`;
+                const over = `${Math.floor(totalBalls / 6)}.${totalBalls % 6}`;
                 fow.push({ wickets: currentWickets, runs: currentRuns, player: striker?.name || 'Unknown', over });
             }
 
+            // Bowler Stats
             const bowler = bowlingStats[ball.bowlerId];
             if (bowler) {
-                if (ball.extraType === 'WD' || ball.extraType === 'NB') {
-                    bowler.runs += (1 + ball.runs);
-                } else {
-                    bowler.runs += ball.runs;
-                    bowler.totalBalls += 1;
-                    if (ball.isWicket) bowler.wickets += 1;
-                }
+                const totalRunsForBall = ((ball.extraType === 'WD' || ball.extraType === 'NB') ? 1 : 0) + ball.runs;
+                bowler.runs += totalRunsForBall;
+                if (!isIllegal) bowler.totalBalls += 1;
+                if (ball.isWicket) bowler.wickets += 1;
             }
         });
+
+        // Audit Log
+        const sumBatsmanRuns = Object.values(battingStats).reduce((sum, p) => sum + p.runs, 0);
+        console.log(`[Scorecard Audit] Team Total: ${currentRuns}, Batsman Sum: ${sumBatsmanRuns}, Extras: ${extras.total}, Match: ${sumBatsmanRuns + extras.total === currentRuns ? 'PASS' : 'FAIL'}`);
 
         const formattedBatting = Object.values(battingStats).filter(p => p.balls > 0 || p.isBatting || p.dismissed);
         const formattedBowling = Object.values(bowlingStats).filter(p => p.totalBalls > 0 || p.runs > 0 || p.id === innings.currentBowlerId);
 
-        return { batting: formattedBatting, bowling: formattedBowling, extras, fow };
+        return { batting: formattedBatting, bowling: formattedBowling, extras, fow, totalRuns: currentRuns, totalWickets: currentWickets, totalBalls };
     };
 
     return (
@@ -138,8 +167,8 @@ export const Scorecard = ({ match, onBack, downloadOnMount, onDownloadComplete, 
 
                 {match.innings.map((inn, idx) => {
                     const battingTeam = inn.battingTeamId === match.teamA.id ? match.teamA : match.teamB;
-                    const { batting, bowling, extras, fow } = calculateStats(inn);
-                    const crr = (inn.totalRuns / (inn.totalBalls / 6 || 1)).toFixed(2);
+                    const { batting, bowling, extras, fow, totalRuns, totalWickets, totalBalls } = calculateStats(inn);
+                    const crr = (totalRuns / (totalBalls / 6 || 1)).toFixed(2);
 
                     return (
                         <div key={idx} className={idx > 0 ? "pdf-page-break" : ""} style={{ marginBottom: '2.5rem', padding: '0 10px' }}>
@@ -195,8 +224,8 @@ export const Scorecard = ({ match, onBack, downloadOnMount, onDownloadComplete, 
 
                             {/* Total Row */}
                             <div className="total-row">
-                                <div style={{ fontSize: '0.8rem', color: 'var(--text-secondary)' }}>Total ({Math.floor(inn.totalBalls / 6)}.{inn.totalBalls % 6} Overs)</div>
-                                <div className="total-score">{inn.totalRuns}/{inn.totalWickets}</div>
+                                <div style={{ fontSize: '0.8rem', color: 'var(--text-secondary)' }}>Total ({Math.floor(totalBalls / 6)}.{totalBalls % 6} Overs)</div>
+                                <div className="total-score">{totalRuns}/{totalWickets}</div>
                             </div>
 
                             {/* Bowling Table */}

@@ -4,6 +4,7 @@ import { syncTournament, syncMatch } from '../utils/syncService';
 import { calculatePointsTable, generateKnockoutFixtures, generateRoundRobinFixtures, calculateTournamentLeaderboards, buildBracketData } from '../utils/tournamentUtils';
 import { Button, Card, EmptyState, TeamAvatar } from '../components/Common';
 import { TournamentBracket } from '../components/Tournament/TournamentBracket';
+import { usePlayerMap } from '../hooks/usePlayers';
 import './Tournaments.css';
 
 export const TournamentDetail = ({ tournamentId, user, onBack, onStartMatch }) => {
@@ -17,6 +18,7 @@ export const TournamentDetail = ({ tournamentId, user, onBack, onStartMatch }) =
     const [manualFixture, setManualFixture] = useState({ team1Id: '', team2Id: '', stage: 'GROUP_STAGE', groupName: '' });
     const [leaderboards, setLeaderboards] = useState({ topScorers: [], topWicketTakers: [], mvp: [] });
     const [loading, setLoading] = useState(true);
+    const { playerMap, loading: playersLoading } = usePlayerMap();
 
     useEffect(() => {
         loadData();
@@ -25,16 +27,9 @@ export const TournamentDetail = ({ tournamentId, user, onBack, onStartMatch }) =
     const loadData = async () => {
         setLoading(true);
         const tour = await tournamentsDB.getById(tournamentId);
+        if (!tour) return setLoading(false);
         const allMatches = await matchesDB.getAll();
         const tournamentMatches = allMatches.filter(m => m.tournamentId === tournamentId);
-
-        // Fetch all players to resolve IDs in leaderboards
-        const { playersDB } = await import('../utils/db');
-        const allPlayers = await playersDB.getAll();
-        const playerMap = allPlayers.reduce((acc, p) => {
-            acc[p.id] = p;
-            return acc;
-        }, {});
 
         const stats = calculateTournamentLeaderboards(tournamentMatches, tour.teams, playerMap);
 

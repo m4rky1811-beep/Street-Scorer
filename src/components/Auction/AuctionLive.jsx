@@ -51,7 +51,7 @@ export const AuctionLive = ({ auction, onUpdate, onUndo, onFinish }) => {
         const winner = updatedTeams[highestBidderIndex];
 
         winner.purse -= currentBid;
-        winner.players = [...(winner.players || []), { name: currentPlayer.name, price: currentBid }];
+        winner.players = [...(winner.players || []), { id: currentPlayer.id, price: currentBid }];
 
         const updatedPlayers = [...players];
         updatedPlayers[currentPlayerIndex] = {

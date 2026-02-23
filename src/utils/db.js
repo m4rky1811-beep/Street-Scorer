@@ -129,6 +129,7 @@ export const teamsDB = {
     },
     async update(team, skipSync = false) {
         try {
+            ensureOwnerUid(team);
             const db = await initDB();
             team.isDirty = !skipSync;
             const result = await db.put('teams', team);

@@ -2,12 +2,12 @@ import React, { useState, useEffect } from 'react';
 import { teamsDB } from '../utils/db';
 import { Button, Card, Input, EmptyState, TeamAvatar } from '../components/Common';
 import { generateId } from '../utils/utils';
+import { usePlayerMap } from '../hooks/usePlayers';
 
 
 export const TeamList = ({ onSelectTeam, onAddTeam, onSelectPlayer }) => {
     const [teams, setTeams] = useState([]);
-
-    const [playerMap, setPlayerMap] = useState({});
+    const { resolvePlayer, loading: playersLoading, refreshPlayerMap } = usePlayerMap();
 
     useEffect(() => {
         loadTeams();
@@ -15,64 +15,11 @@ export const TeamList = ({ onSelectTeam, onAddTeam, onSelectPlayer }) => {
 
     const loadTeams = async () => {
         try {
-            const { playersDB } = await import('../utils/db');
-            const [allTeams, allPlayers] = await Promise.all([
-                teamsDB.getAll(),
-                playersDB.getAll()
-            ]);
-
-            // Create a map for quick lookup
-            const pMap = allPlayers.reduce((acc, p) => {
-                acc[p.id] = p;
-                return acc;
-            }, {});
-            setPlayerMap(pMap);
-
-            let needsMigrationUpdate = false;
-            const migratedTeams = await Promise.all(allTeams.map(async team => {
-                let teamModified = false;
-                const updatedPlayers = await Promise.all(team.players.map(async p => {
-                    // Check if player is just a string (old format) or object (new format before this change)
-                    if (typeof p === 'string' || (p && typeof p === 'object' && p.id && (p.name || p.role))) {
-                        const { generateId } = await import('../utils/utils');
-                        const pId = typeof p === 'string' ? generateId() : p.id;
-                        const pName = typeof p === 'string' ? p.trim() : (p.name || 'Unknown');
-
-                        // Ensure player exists in registry if they were in a team but not in registry
-                        if (!pMap[pId]) {
-                            const newPlayer = {
-                                id: pId,
-                                name: pName,
-                                ownerUid: team.ownerUid || null,
-                                createdAt: team.createdAt || Date.now(),
-                                stats: {
-                                    batting: { innings: 0, runs: 0, balls: 0, fours: 0, sixes: 0, notOuts: 0 },
-                                    bowling: { innings: 0, wickets: 0, runsConceded: 0, ballsBowled: 0, maidens: 0 }
-                                },
-                                badges: []
-                            };
-                            await playersDB.save(newPlayer);
-                            pMap[pId] = newPlayer;
-                        }
-                        teamModified = true;
-                        needsMigrationUpdate = true;
-                        return pId; // Store only ID
-                    }
-                    return p; // Already an ID
-                }));
-
-                if (teamModified) {
-                    const updatedTeam = { ...team, players: updatedPlayers };
-                    await teamsDB.update(updatedTeam);
-                    return updatedTeam;
-                }
-                return team;
-            }));
-
-            if (needsMigrationUpdate) setPlayerMap({ ...pMap });
-            setTeams(migratedTeams || []);
+            if (refreshPlayerMap) await refreshPlayerMap();
+            const allTeams = await teamsDB.getAll();
+            setTeams(allTeams || []);
         } catch (error) {
-            console.error("Failed to load/migrate teams:", error);
+            console.error("Failed to load teams:", error);
         }
     };
 
@@ -95,6 +42,7 @@ export const TeamList = ({ onSelectTeam, onAddTeam, onSelectPlayer }) => {
                 <div style={{ display: 'grid', gap: '1rem' }}>
                     {teams.map(team => (
                         <Card key={team.id} className="team-card">
+                            {(() => { console.log(`[TeamList] Team: ${team.name}, Raw Players:`, team.players); return null; })()}
                             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1rem', borderBottom: '1px solid var(--glass-border)', paddingBottom: '0.5rem' }}>
                                 <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
                                     <TeamAvatar name={team.name} logoUrl={team.logoUrl} color={team.color} />
@@ -104,7 +52,7 @@ export const TeamList = ({ onSelectTeam, onAddTeam, onSelectPlayer }) => {
                             </div>
                             <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px' }}>
                                 {team.players.map(pId => {
-                                    const p = playerMap[pId] || { name: 'Loading...' };
+                                    const p = resolvePlayer(pId);
                                     return (
                                         <div
                                             key={pId}
@@ -330,10 +278,11 @@ export const TeamForm = ({ onSave, onCancel }) => {
                 logoUrl: logoUrl.trim(),
                 color: 'var(--primary)',
                 ownerUid: null,
-                players: playerIds, // ID references only
+                players: playerIds.map(id => ({ id, role: 'player' })), // Standard structure: {id, role}
                 createdAt: Date.now()
             };
 
+            console.log("[TeamForm] Saving team:", team);
             await teamsDB.add(team);
             setSuccess(true);
             setTimeout(() => onSave(), 1000);

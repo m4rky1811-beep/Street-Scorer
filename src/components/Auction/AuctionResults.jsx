@@ -1,8 +1,10 @@
-import React, { useState } from 'react';
+import React, { useState, useMemo } from 'react';
 import { Button, Card } from '../Common';
+import { usePlayerMap } from '../../hooks/usePlayers';
 
 export const AuctionResults = ({ auction, onReset, onReAuction }) => {
     const { teams, players } = auction;
+    const { resolvePlayer } = usePlayerMap();
     const [copyStatus, setCopyStatus] = useState('Copy Results');
 
     const unsoldPlayers = players.filter(p => p.status === 'UNSOLD');
@@ -16,7 +18,8 @@ export const AuctionResults = ({ auction, onReset, onReAuction }) => {
             text += `Total Players: ${team.players.length}\n`;
             if (team.players.length > 0) {
                 team.players.forEach(p => {
-                    text += `- ${p.name} (₹${p.price})\n`;
+                    const resolved = resolvePlayer(p.id);
+                    text += `- ${resolved.name} (₹${p.price})\n`;
                 });
             } else {
                 text += `(No players bought)\n`;
@@ -57,19 +60,22 @@ export const AuctionResults = ({ auction, onReset, onReAuction }) => {
                         </div>
 
                         <div className="squad-list" style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(140px, 1fr))', gap: '0.5rem' }}>
-                            {team.players.map((p, pIdx) => (
-                                <div key={pIdx} style={{
-                                    background: 'var(--surface-light)',
-                                    padding: '8px 12px',
-                                    borderRadius: '6px',
-                                    display: 'flex',
-                                    justifyContent: 'space-between',
-                                    fontSize: '0.9rem'
-                                }}>
-                                    <span>{p.name}</span>
-                                    <span style={{ fontWeight: 'bold', color: 'var(--success)' }}>₹{p.price}</span>
-                                </div>
-                            ))}
+                            {team.players.map((p, pIdx) => {
+                                const resolved = resolvePlayer(p.id);
+                                return (
+                                    <div key={pIdx} style={{
+                                        background: 'var(--surface-light)',
+                                        padding: '8px 12px',
+                                        borderRadius: '6px',
+                                        display: 'flex',
+                                        justifyContent: 'space-between',
+                                        fontSize: '0.9rem'
+                                    }}>
+                                        <span>{resolved.name}</span>
+                                        <span style={{ fontWeight: 'bold', color: 'var(--success)' }}>₹{p.price}</span>
+                                    </div>
+                                );
+                            })}
                             {team.players.length === 0 && <p style={{ color: 'var(--text-secondary)', fontStyle: 'italic' }}>No players bought.</p>}
                         </div>
                     </Card>

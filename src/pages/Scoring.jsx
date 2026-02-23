@@ -1,6 +1,7 @@
 import React from 'react';
 import { useScoreboard } from '../hooks/useScoreboard';
 import { Button, Card } from '../components/Common';
+import { usePlayerMap } from '../hooks/usePlayers';
 
 export const ScoringDashboard = ({ initialMatch, onUpdateMatch }) => {
     const { match, addBall, undoLastBall, canUndo, startSecondInnings, setBatsman, setBowler, swapBatsmen } = useScoreboard(initialMatch, onUpdateMatch);
@@ -11,29 +12,34 @@ export const ScoringDashboard = ({ initialMatch, onUpdateMatch }) => {
     const [bowlerSelector, setBowlerSelector] = React.useState(false);
     const [activeAnimation, setActiveAnimation] = React.useState(null); // { type: 'FOUR'|'SIX'|'WICKET', id: Date.now() }
     const [pulseScore, setPulseScore] = React.useState(false);
-    const [allPlayers, setAllPlayers] = React.useState([]);
+    const { playerMap, resolvePlayer, resolvePlayers, loading: playersLoading } = usePlayerMap();
 
     React.useEffect(() => {
-        import('../utils/db').then(m => m.playersDB.getAll().then(setAllPlayers));
-    }, []);
+        console.log("[ScoringDashboard] Match Data:", match);
+    }, [match]);
 
-    const playerMap = React.useMemo(() => {
-        return allPlayers.reduce((acc, p) => {
-            acc[p.id] = p;
-            return acc;
-        }, {});
-    }, [allPlayers]);
+    // Players are now loaded via usePlayerMap hook
 
     // Helper to get resolved players for a team
-    const getResolvedPlayers = (team) => {
-        if (!team || !team.players) return [];
-        return team.players.map(pId => playerMap[pId] || { id: pId, name: 'Unknown' });
-    };
+    const getResolvedPlayers = (team) => resolvePlayers(team?.players);
+
+    if (!match || !match.innings || !match.innings[match.currentInningsIndex]) {
+        return (
+            <div style={{ padding: '2rem', textAlign: 'center' }}>
+                <p>Loading match data...</p>
+                <Button onClick={() => window.location.reload()}>Retry</Button>
+            </div>
+        );
+    }
 
     const innings = match.innings[match.currentInningsIndex];
+    const currentBattingTeam = innings.battingTeamId === match.teamA?.id ? match.teamA : match.teamB;
 
-    const currentBattingTeam = innings.battingTeamId === match.teamA.id ? match.teamA : match.teamB;
-    const totalPlayers = currentBattingTeam.players.length;
+    if (!currentBattingTeam) {
+        return <div style={{ padding: '2rem', textAlign: 'center' }}>Invalid team data.</div>;
+    }
+
+    const totalPlayers = currentBattingTeam.players?.length || 0;
 
     // Auto-trigger selection if a batsman or bowler is missing
     React.useEffect(() => {
@@ -61,9 +67,9 @@ export const ScoringDashboard = ({ initialMatch, onUpdateMatch }) => {
         }
     }, [innings.balls.length]);
 
-    const striker = innings.battingStats.find(p => p.id === innings.strikerId);
-    const nonStriker = innings.battingStats.find(p => p.id === innings.nonStrikerId);
-    const bowler = innings.bowlingStats.find(p => p.id === innings.currentBowlerId);
+    const striker = (innings.battingStats || []).find(p => p.id === innings.strikerId);
+    const nonStriker = (innings.battingStats || []).find(p => p.id === innings.nonStrikerId);
+    const bowler = (innings.bowlingStats || []).find(p => p.id === innings.currentBowlerId);
 
     const overStr = `${Math.floor(innings.totalBalls / 6)}.${innings.totalBalls % 6}`;
 
@@ -95,9 +101,9 @@ export const ScoringDashboard = ({ initialMatch, onUpdateMatch }) => {
     const runsNeeded = isSecondInnings ? Math.max(0, targetScore - innings.totalRuns) : null;
     const ballsRemaining = isSecondInnings ? Math.max(0, (match.oversPerInnings * 6) - innings.totalBalls) : null;
 
-    const battingTeam = innings.battingTeamId === match.teamA.id ? match.teamA : match.teamB;
+    const battingTeam = innings.battingTeamId === match.teamA?.id ? match.teamA : match.teamB;
     const availablePlayers = getResolvedPlayers(battingTeam).filter(p => {
-        const stats = innings.battingStats.find(bs => bs.id === p.id);
+        const stats = (innings.battingStats || []).find(bs => bs.id === p.id);
         const isDismissed = stats ? stats.dismissed : false;
         const otherPlayerId = batsmanSelector === 'striker' ? innings.nonStrikerId : innings.strikerId;
         return !isDismissed && p.id !== otherPlayerId;
@@ -117,7 +123,7 @@ export const ScoringDashboard = ({ initialMatch, onUpdateMatch }) => {
         setBowlerSelector(false);
     };
 
-    const bowlingTeam = innings.bowlingTeamId === match.teamA.id ? match.teamA : match.teamB;
+    const bowlingTeam = innings.bowlingTeamId === match.teamA?.id ? match.teamA : match.teamB;
     const availableBowlers = getResolvedPlayers(bowlingTeam).filter(p => p.id !== innings.currentBowlerId);
     const isOverComplete = innings.totalBalls > 0 && innings.totalBalls % 6 === 0;
 
@@ -419,7 +425,7 @@ export const ScoringDashboard = ({ initialMatch, onUpdateMatch }) => {
                     <Card style={{ width: '100%', maxWidth: '350px', background: 'var(--surface-light)' }} onClick={e => e.stopPropagation()}>
                         <h3 style={{ textAlign: 'center', marginBottom: '1.5rem' }}>Select Bowler</h3>
                         <div style={{ display: 'grid', gap: '10px', maxHeight: '300px', overflowY: 'auto' }}>
-                            {bowlingTeam.players.filter(p => p.id !== (innings.balls.length > 0 && innings.totalBalls % 6 === 0 ? innings.balls[innings.balls.length - 1].bowlerId : null)).map(p => (
+                            {getResolvedPlayers(bowlingTeam).filter(p => p.id !== (innings.balls.length > 0 && innings.totalBalls % 6 === 0 ? innings.balls[innings.balls.length - 1].bowlerId : null)).map(p => (
                                 <Button key={p.id} onClick={() => handleBowlerSelect(p.id)} variant="secondary" style={{ justifyContent: 'flex-start', textAlign: 'left', padding: '15px' }}>{p.name}</Button>
                             ))}
                         </div>

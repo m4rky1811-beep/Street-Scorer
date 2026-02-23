@@ -2,6 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { teamsDB, matchesDB } from '../utils/db';
 import { Button, Card, Input, EmptyState } from '../components/Common';
 import { generateId } from '../utils/utils';
+import { usePlayerMap } from '../hooks/usePlayers';
 
 
 export const MatchSetup = ({ onStartMatch, onNavigate, initialData }) => {
@@ -18,26 +19,17 @@ export const MatchSetup = ({ onStartMatch, onNavigate, initialData }) => {
 
 
     const [venue, setVenue] = useState('');
-
-    const [allPlayers, setAllPlayers] = useState([]);
+    const { playerMap, resolvePlayers, loading: playersLoading } = usePlayerMap();
 
     useEffect(() => {
-        teamsDB.getAll().then(setTeams);
-        import('../utils/db').then(m => m.playersDB.getAll().then(setAllPlayers));
+        teamsDB.getAll().then(allTeams => {
+            console.log("[MatchSetup] Loaded teams:", allTeams);
+            setTeams(allTeams || []);
+        });
     }, []);
 
-    const playerMap = React.useMemo(() => {
-        return allPlayers.reduce((acc, p) => {
-            acc[p.id] = p;
-            return acc;
-        }, {});
-    }, [allPlayers]);
-
     // Helper to get resolved players for a team
-    const getResolvedPlayers = (team) => {
-        if (!team || !team.players) return [];
-        return team.players.map(pId => playerMap[pId] || { id: pId, name: 'Unknown' });
-    };
+    const getResolvedPlayers = (team) => resolvePlayers(team?.players);
 
     const teamA = teams.find(t => t.id === selectedTeamA);
     const teamB = teams.find(t => t.id === selectedTeamB);
@@ -79,12 +71,12 @@ export const MatchSetup = ({ onStartMatch, onNavigate, initialData }) => {
         }
 
 
-        if (teamA.players.length < 2) {
-            alert(`Validation Failure: ${teamA.name} must have at least 2 players.`);
+        if (!teamA || teamA.players.length < 2) {
+            alert(`Validation Failure: ${teamA?.name || 'Team A'} must have at least 2 players.`);
             return;
         }
-        if (teamB.players.length < 2) {
-            alert(`Validation Failure: ${teamB.name} must have at least 2 players.`);
+        if (!teamB || teamB.players.length < 2) {
+            alert(`Validation Failure: ${teamB?.name || 'Team B'} must have at least 2 players.`);
             return;
         }
 
@@ -123,6 +115,7 @@ export const MatchSetup = ({ onStartMatch, onNavigate, initialData }) => {
         };
 
 
+        console.log("[MatchSetup] Starting Match:", match);
         await matchesDB.save(match);
         const { trackEvent, ANALYTICS_EVENTS } = await import('../utils/analytics');
         trackEvent(ANALYTICS_EVENTS.MATCH_STARTED, { teamA: teamA.name, teamB: teamB.name, overs: match.oversPerInnings });
