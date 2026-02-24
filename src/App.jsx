@@ -109,6 +109,28 @@ function App() {
     initSyncQueue(); // Start background sync manager
   }, []);
 
+  // Lock body scroll when ONLY on ACTIVE scoring screen (Live)
+  useEffect(() => {
+    const isLiveScoring = currentScreen === 'scoring' && activeMatch?.status === 'LIVE';
+    if (isLiveScoring) {
+      document.body.style.overflow = 'hidden';
+      document.body.style.height = '100vh';
+      document.body.style.position = 'fixed';
+      document.body.style.width = '100%';
+    } else {
+      document.body.style.overflow = '';
+      document.body.style.height = '';
+      document.body.style.position = '';
+      document.body.style.width = '';
+    }
+    return () => {
+      document.body.style.overflow = '';
+      document.body.style.height = '';
+      document.body.style.position = '';
+      document.body.style.width = '';
+    };
+  }, [currentScreen, activeMatch?.status]);
+
   // Sync status listener
   useEffect(() => {
     const checkSyncStatus = async () => {
@@ -340,7 +362,7 @@ function App() {
     }
   };
   return (
-    <div className={`app-container ${!animationsEnabled ? 'animations-disabled' : ''}`}>
+    <div className={`app-container ${!animationsEnabled ? 'animations-disabled' : ''} ${(currentScreen === 'scoring' && activeMatch?.status === 'LIVE') ? 'scoring-active' : ''}`}>
       {!onboardingCompleted && (
         <Onboarding onComplete={() => {
           setOnboardingCompleted(true);
@@ -365,8 +387,8 @@ function App() {
         )}
       </header>
 
-      <main className="content">
-        <div className="container">
+      <main className={`content ${(currentScreen === 'scoring' && activeMatch?.status === 'LIVE') ? 'scoring-layout-active' : ''}`}>
+        <div className={`container ${(currentScreen === 'scoring' && activeMatch?.status === 'LIVE') ? 'scoring-container-active' : ''}`}>
           {renderScreen()}
         </div>
       </main>

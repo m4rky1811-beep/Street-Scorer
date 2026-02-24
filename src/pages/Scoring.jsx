@@ -132,13 +132,16 @@ export const ScoringDashboard = ({ initialMatch, onUpdateMatch }) => {
         <div className="scoring-dashboard" style={{
             display: 'flex',
             flexDirection: 'column',
-            height: 'calc(100vh - 160px)', // Allow for header and nav
+            height: '100%',
             maxHeight: '100%',
-            overflowY: 'auto',
-            paddingBottom: '1rem'
+            overflow: 'hidden'
         }}>
             {/* 1. TOP SECTION: Shrink-resistant info area */}
-            <div className="scoring-info-area" style={{ flexShrink: 0 }}>
+            <div className="scoring-info-area" style={{
+                flex: 1,
+                overflowY: 'auto',
+                padding: '0 4px'
+            }}>
                 {/* Event Animation Overlay */}
                 {activeAnimation && (
                     <div className="event-overlay">
@@ -272,7 +275,7 @@ export const ScoringDashboard = ({ initialMatch, onUpdateMatch }) => {
                 display: 'flex',
                 flexDirection: 'column',
                 justifyContent: 'flex-start',
-                paddingTop: '0.5rem'
+                padding: '0.5rem 0'
             }}>
                 <div className="action-grid-wrapper" style={{ position: 'relative' }}>
                     {!innings.currentBowlerId && (
@@ -391,19 +394,17 @@ export const ScoringDashboard = ({ initialMatch, onUpdateMatch }) => {
             </div>
 
             {/* Extra Selector Overlay */}
-            {extraSelector && (
-                <div style={{ position: 'fixed', top: 0, left: 0, right: 0, bottom: 0, background: 'rgba(0,0,0,0.85)', backdropFilter: 'blur(8px)', zIndex: 2000, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '20px' }} onClick={() => setExtraSelector(null)}>
-                    <Card style={{ width: '100%', maxWidth: '350px', background: 'var(--surface-light)' }} onClick={e => e.stopPropagation()}>
-                        <h3 style={{ textAlign: 'center', marginBottom: '1.5rem' }}>{extraSelector === 'WD' ? 'Wide Ball' : 'No Ball'} runs</h3>
-                        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: '12px' }}>
-                            {(extraSelector === 'WD' ? [0, 1, 2, 3, 4] : [0, 1, 2, 3, 4, 6]).map(r => (
-                                <Button key={`ext-${r}`} onClick={() => handleExtraSelect(r)} style={{ height: '60px', fontSize: '1.2rem' }}>+{r}</Button>
-                            ))}
-                        </div>
-                        <Button variant="secondary" onClick={() => setExtraSelector(null)} style={{ margin: '1.5rem auto 0', display: 'block', width: 'auto', padding: '10px 30px' }}>Cancel</Button>
-                    </Card>
-                </div>
-            )}
+            <div style={{ position: 'fixed', top: 0, left: 0, right: 0, bottom: 0, background: 'rgba(0,0,0,0.85)', backdropFilter: 'blur(8px)', zIndex: 2000, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '15px' }} onClick={() => setExtraSelector(null)}>
+                <Card style={{ width: '100%', maxWidth: '280px', background: 'var(--surface-light)', padding: '15px' }} onClick={e => e.stopPropagation()}>
+                    <h3 style={{ textAlign: 'center', marginBottom: '1rem', fontSize: '1.1rem' }}>{extraSelector === 'WD' ? 'Wide Ball' : 'No Ball'} runs</h3>
+                    <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: '6px' }}>
+                        {(extraSelector === 'WD' ? [0, 1, 2, 3, 4] : [0, 1, 2, 3, 4, 6]).map(r => (
+                            <Button key={`ext-${r}`} onClick={() => handleExtraSelect(r)} style={{ height: '34px', fontSize: '0.85rem', padding: '0' }}>+{r}</Button>
+                        ))}
+                    </div>
+                    <Button variant="secondary" onClick={() => setExtraSelector(null)} style={{ margin: '1rem auto 0', display: 'block', width: 'auto', padding: '6px 20px', fontSize: '0.85rem' }}>Cancel</Button>
+                </Card>
+            </div>
 
             {/* Batsman Selector Overlay */}
             {batsmanSelector && (

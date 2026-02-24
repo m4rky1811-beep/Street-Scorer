@@ -37,6 +37,12 @@
   box-sizing: border-box;
   margin: 0;
   padding: 0;
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+}
+
+*::-webkit-scrollbar {
+  display: none;
 }
 
 html,
@@ -213,6 +219,14 @@ button:disabled {
   padding: 20px;
   min-width: 0;
   overflow: visible;
+}
+
+.container.scoring-container-active {
+  max-width: 100% !important;
+  padding: 0 !important;
+  height: 100%;
+  display: flex;
+  flex-direction: column;
 }
 
 /* CREX-Style Compact Redesign */
