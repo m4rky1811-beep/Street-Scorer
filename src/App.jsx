@@ -64,6 +64,8 @@ function App() {
   const [selectedTournament, setSelectedTournament] = useState(null);
   const [viewedPlayerId, setViewedPlayerId] = useState(null);
   const [viewedTeam, setViewedTeam] = useState(null);
+  const [editingTeam, setEditingTeam] = useState(null);
+  const [isTeamLocked, setIsTeamLocked] = useState(false);
   const [tournamentMatchData, setTournamentMatchData] = useState(null);
   const [user, setUser] = useState(null);
   const [pendingMigration, setPendingMigration] = useState(false);
@@ -259,11 +261,19 @@ function App() {
       case 'teams':
         return <TeamList
           onSelectTeam={(team) => { setViewedTeam(team); setCurrentScreen('team-detail'); }}
-          onAddTeam={() => setCurrentScreen('team-form')}
+          onAddTeam={() => { setEditingTeam(null); setIsTeamLocked(false); setCurrentScreen('team-form'); }}
+          onEditTeam={async (team) => {
+            setEditingTeam(team);
+            setCurrentScreen('team-form');
+          }}
           onSelectPlayer={(id) => { setViewedPlayerId(id); setCurrentScreen('player-profile'); }}
         />;
       case 'team-form':
-        return <TeamForm onSave={() => setCurrentScreen('teams')} onCancel={() => setCurrentScreen('teams')} />;
+        return <TeamForm
+          onSave={() => { setEditingTeam(null); setCurrentScreen('teams'); }}
+          onCancel={() => { setEditingTeam(null); setCurrentScreen('teams'); }}
+          teamToEdit={editingTeam}
+        />;
       case 'match-setup':
         return <MatchSetup
           key={tournamentMatchData ? `tour-${tournamentMatchData.tournamentId}-${tournamentMatchData.fixtureId}` : 'manual'}

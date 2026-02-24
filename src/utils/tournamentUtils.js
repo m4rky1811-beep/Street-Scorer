@@ -155,21 +155,28 @@ export const generateKnockoutFixtures = (standings, format = 'GROUPS_KNOCKOUT') 
  * @returns {Object} Bracket structure with rounds
  */
 export const buildBracketData = (fixtures, matches) => {
-    const knockoutStages = ['QUARTER_FINAL', 'SEMI_FINAL', 'FINAL'];
+    if (!fixtures) return {};
+    const knockoutStages = ['ROUND_OF_16', 'QUARTER_FINAL', 'SEMI_FINAL', 'FINAL', 'QUALIFIER', 'ELIMINATOR'];
     const rounds = {
+        ROUND_OF_16: { name: 'Round of 16', matches: [] },
         QUARTER_FINAL: { name: 'Quarter Finals', matches: [] },
         SEMI_FINAL: { name: 'Semi Finals', matches: [] },
-        FINAL: { name: 'Final', matches: [] }
+        FINAL: { name: 'Final', matches: [] },
+        QUALIFIER: { name: 'Qualifier', matches: [] },
+        ELIMINATOR: { name: 'Eliminator', matches: [] }
     };
 
     knockoutStages.forEach(stage => {
-        const stageFixtures = fixtures.filter(f => f.stage === stage);
+        const stageFixtures = (fixtures || []).filter(f => f?.stage === stage);
         stageFixtures.forEach(fix => {
-            const match = matches.find(m => m.fixtureId === fix.id);
-            rounds[stage].matches.push({
-                fixture: fix,
-                match: match || null
-            });
+            if (!fix) return;
+            const match = (matches || []).find(m => m && m.fixtureId === fix.id);
+            if (rounds[stage]) {
+                rounds[stage].matches.push({
+                    fixture: fix,
+                    match: match || null
+                });
+            }
         });
     });
 
@@ -230,22 +237,29 @@ export const calculatePointsTable = (matches, teams) => {
     sortedMatches.forEach(match => {
         if (match.status !== 'COMPLETED') return;
 
-        const teamAId = match.teamA.id;
-        const teamBId = match.teamB.id;
+        const teamAId = match.teamA?.[0]?.id || match.teamA?.id;
+        const teamBId = match.teamB?.[0]?.id || match.teamB?.id;
         let winnerId = match.winnerId;
+
+        if (!teamAId || !teamBId) {
+            console.warn("[TournamentUtils] Match missing team info, skipping:", match.id);
+            return;
+        }
 
         // Fallback for missing winnerId in older matches
         if (!winnerId && match.status === 'COMPLETED' && match.innings && match.innings.length >= 2) {
             const innings1 = match.innings[0];
             const innings2 = match.innings[1];
-            const target = innings1.totalRuns + 1;
+            if (innings1 && innings2) {
+                const target = (innings1.totalRuns || 0) + 1;
 
-            if (innings2.totalRuns >= target) {
-                winnerId = innings2.battingTeamId;
-            } else if (match.isFirstInningsComplete && (innings2.totalRuns < target - 1)) {
-                winnerId = innings1.battingTeamId;
-            } else if (innings2.totalRuns === target - 1) {
-                winnerId = 'TIE';
+                if (innings2.totalRuns >= target) {
+                    winnerId = innings2.battingTeamId;
+                } else if (match.isFirstInningsComplete && (innings2.totalRuns < target - 1)) {
+                    winnerId = innings1.battingTeamId;
+                } else if (innings2.totalRuns === target - 1) {
+                    winnerId = 'TIE';
+                }
             }
         }
 
@@ -386,24 +400,25 @@ export const calculateTournamentLeaderboards = (matches, teams, playerMap = {}) 
         // Track which players participated in this match
         const playersInMatch = new Set();
 
-        match.innings.forEach(innings => {
+        (match?.innings || []).forEach(innings => {
+            if (!innings) return;
             // Batting Stats
-            innings.battingStats.forEach(stat => {
-                if (stat.runs > 0 || stat.balls > 0 || stat.dismissed) {
+            (innings.battingStats || []).forEach(stat => {
+                if (stat && (stat.runs > 0 || stat.balls > 0 || stat.dismissed)) {
                     playersInMatch.add(stat.id);
                     if (playerStats[stat.id]) {
-                        playerStats[stat.id].runs += stat.runs;
-                        playerStats[stat.id].ballsFaced += stat.balls;
+                        playerStats[stat.id].runs += (stat.runs || 0);
+                        playerStats[stat.id].ballsFaced += (stat.balls || 0);
                     }
                 }
             });
 
             // Bowling Stats
-            innings.bowlingStats.forEach(stat => {
-                if (stat.totalBalls > 0 || stat.runs > 0) {
+            (innings.bowlingStats || []).forEach(stat => {
+                if (stat && (stat.totalBalls > 0 || stat.runs > 0)) {
                     playersInMatch.add(stat.id);
                     if (playerStats[stat.id]) {
-                        playerStats[stat.id].wickets += stat.wickets;
+                        playerStats[stat.id].wickets += (stat.wickets || 0);
                     }
                 }
             });

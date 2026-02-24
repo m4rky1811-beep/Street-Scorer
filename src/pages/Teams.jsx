@@ -5,7 +5,7 @@ import { generateId } from '../utils/utils';
 import { usePlayerMap } from '../hooks/usePlayers';
 
 
-export const TeamList = ({ onSelectTeam, onAddTeam, onSelectPlayer }) => {
+export const TeamList = ({ onSelectTeam, onAddTeam, onEditTeam, onSelectPlayer }) => {
     const [teams, setTeams] = useState([]);
     const { resolvePlayer, loading: playersLoading, refreshPlayerMap } = usePlayerMap();
 
@@ -42,16 +42,26 @@ export const TeamList = ({ onSelectTeam, onAddTeam, onSelectPlayer }) => {
                 <div style={{ display: 'grid', gap: '1rem' }}>
                     {teams.map(team => (
                         <Card key={team.id} className="team-card">
-                            {(() => { console.log(`[TeamList] Team: ${team.name}, Raw Players:`, team.players); return null; })()}
                             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1rem', borderBottom: '1px solid var(--glass-border)', paddingBottom: '0.5rem' }}>
                                 <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
                                     <TeamAvatar name={team.name} logoUrl={team.logoUrl} color={team.color} />
                                     <h3 style={{ margin: 0 }}>{team.name}</h3>
                                 </div>
-                                <div style={{ fontSize: '0.8rem', color: 'var(--text-secondary)' }}>{team.players.length} Players</div>
+                                <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
+                                    <div style={{ fontSize: '0.8rem', color: 'var(--text-secondary)' }}>{team.players.length} Players</div>
+                                    <Button
+                                        variant="secondary"
+                                        size="small"
+                                        onClick={() => onEditTeam && onEditTeam(team)}
+                                        style={{ padding: '4px 10px', fontSize: '0.75rem' }}
+                                    >
+                                        Edit
+                                    </Button>
+                                </div>
                             </div>
                             <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px' }}>
-                                {team.players.map(pId => {
+                                {team.players.map(pRef => {
+                                    const pId = typeof pRef === 'string' ? pRef : pRef.id;
                                     const p = resolvePlayer(pId);
                                     return (
                                         <div
@@ -82,11 +92,11 @@ export const TeamList = ({ onSelectTeam, onAddTeam, onSelectPlayer }) => {
     );
 };
 
-export const TeamForm = ({ onSave, onCancel }) => {
-    const [name, setName] = useState('');
-    const [logoUrl, setLogoUrl] = useState('');
+// players: array of { id, name, phone, verified, method, tempName, tempPhone, resolvedPlayer }
+export const TeamForm = ({ onSave, onCancel, teamToEdit = null }) => {
+    const [name, setName] = useState(teamToEdit?.name || '');
+    const [logoUrl, setLogoUrl] = useState(teamToEdit?.logoUrl || '');
     const [isProcessingImage, setIsProcessingImage] = useState(false);
-    // players: array of { id, name, phone, verified, method, tempName, tempPhone, resolvedPlayer }
     const [players, setPlayers] = useState([{ method: 'phone', tempPhone: '', tempName: '' }]);
     const fileInputRef = React.useRef(null);
     const [isSaving, setIsSaving] = useState(false);
@@ -97,8 +107,26 @@ export const TeamForm = ({ onSave, onCancel }) => {
     useEffect(() => {
         const checkDB = async () => {
             try {
-                const { initDB } = await import('../utils/db');
+                const { initDB, playersDB } = await import('../utils/db');
                 await initDB();
+
+                if (teamToEdit) {
+                    const mappedPlayers = [];
+                    for (const pRef of teamToEdit.players) {
+                        const pId = typeof pRef === 'string' ? pRef : pRef.id;
+                        const pData = await playersDB.getById(pId);
+                        mappedPlayers.push({
+                            id: pId,
+                            method: pData?.phoneNumber ? 'phone' : 'manual',
+                            tempPhone: pData?.phoneNumber || '',
+                            tempName: pData?.name || '',
+                            resolvedPlayer: pData,
+                            isExisting: true
+                        });
+                    }
+                    setPlayers(mappedPlayers.length > 0 ? mappedPlayers : [{ method: 'phone', tempPhone: '', tempName: '' }]);
+                }
+
                 setDbReady(true);
                 setError(null);
             } catch (e) {
@@ -108,7 +136,7 @@ export const TeamForm = ({ onSave, onCancel }) => {
             }
         };
         checkDB();
-    }, []);
+    }, [teamToEdit]);
 
     const handleFileChange = (e) => {
         const file = e.target.files[0];
@@ -273,17 +301,25 @@ export const TeamForm = ({ onSave, onCancel }) => {
             }
 
             const team = {
-                id: generateId(),
+                ...(teamToEdit || {}),
+                id: teamToEdit?.id || generateId(),
                 name: trimmedName,
                 logoUrl: logoUrl.trim(),
-                color: 'var(--primary)',
-                ownerUid: null,
+                color: teamToEdit?.color || 'var(--primary)',
+                ownerUid: teamToEdit?.ownerUid || null,
                 players: playerIds.map(id => ({ id, role: 'player' })), // Standard structure: {id, role}
-                createdAt: Date.now()
+                updatedAt: Date.now()
             };
 
-            console.log("[TeamForm] Saving team:", team);
-            await teamsDB.add(team);
+            if (!teamToEdit) {
+                team.createdAt = Date.now();
+                console.log("[TeamForm] Adding team:", team);
+                await teamsDB.add(team);
+            } else {
+                console.log("[TeamForm] Updating team:", team);
+                await teamsDB.update(team);
+            }
+
             setSuccess(true);
             setTimeout(() => onSave(), 1000);
 
@@ -296,7 +332,7 @@ export const TeamForm = ({ onSave, onCancel }) => {
 
     return (
         <div className="team-form" style={{ paddingBottom: '2rem' }}>
-            <h2 style={{ marginBottom: '1.5rem' }}>Create New Team</h2>
+            <h2 style={{ marginBottom: '1.5rem' }}>{teamToEdit ? 'Edit Team' : 'Create New Team'}</h2>
 
             {error && <div className="error-banner" style={{ background: 'rgba(244, 67, 54, 0.1)', color: 'var(--error)', padding: '12px', borderRadius: '8px', marginBottom: '1rem', border: '1px solid var(--error)' }}>{error}</div>}
             {success && <div className="success-banner" style={{ background: 'rgba(16, 185, 129, 0.1)', color: 'var(--success)', padding: '12px', borderRadius: '8px', marginBottom: '1rem', border: '1px solid var(--success)', textAlign: 'center' }}>Team saved successfully!</div>}
@@ -402,7 +438,7 @@ export const TeamForm = ({ onSave, onCancel }) => {
                     ))}
 
                     {!isSaving && !success && (
-                        <Button type="button" variant="secondary" onClick={handleAddPlayer} style={{ width: '100%', marginBottom: '2rem' }}>
+                        <Button type="button" variant="secondary" onClick={() => setPlayers(prev => [...prev, { method: 'phone', tempPhone: '', tempName: '', isNew: true }])} style={{ width: '100%', marginBottom: '2rem' }}>
                             + Add Another Player
                         </Button>
                     )}

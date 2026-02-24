@@ -1,9 +1,10 @@
 import React, { useState, useEffect } from 'react';
-import { matchesDB, tournamentsDB } from '../utils/db';
-import { syncTournament, syncMatch } from '../utils/syncService';
+import { matchesDB, tournamentsDB, teamsDB } from '../utils/db';
+import { syncTournament, syncMatch, syncTeam } from '../utils/syncService';
 import { calculatePointsTable, generateKnockoutFixtures, generateRoundRobinFixtures, calculateTournamentLeaderboards, buildBracketData } from '../utils/tournamentUtils';
 import { Button, Card, EmptyState, TeamAvatar } from '../components/Common';
 import { TournamentBracket } from '../components/Tournament/TournamentBracket';
+import { TeamForm } from './Teams';
 import { usePlayerMap } from '../hooks/usePlayers';
 import './Tournaments.css';
 
@@ -18,7 +19,11 @@ export const TournamentDetail = ({ tournamentId, user, onBack, onStartMatch }) =
     const [manualFixture, setManualFixture] = useState({ team1Id: '', team2Id: '', stage: 'GROUP_STAGE', groupName: '' });
     const [leaderboards, setLeaderboards] = useState({ topScorers: [], topWicketTakers: [], mvp: [] });
     const [loading, setLoading] = useState(true);
-    const { playerMap, loading: playersLoading } = usePlayerMap();
+    const [showAddTeamModal, setShowAddTeamModal] = useState(false);
+    const [editingTeamInTournament, setEditingTeamInTournament] = useState(null);
+    const [showEditTeamModal, setShowEditTeamModal] = useState(false);
+    const [registryTeams, setRegistryTeams] = useState([]);
+    const { playerMap, loading: playersLoading, refreshPlayerMap } = usePlayerMap();
 
     useEffect(() => {
         loadData();
@@ -57,6 +62,10 @@ export const TournamentDetail = ({ tournamentId, user, onBack, onStartMatch }) =
                     syncMatch(m).catch(() => { });
                 });
             }
+
+            // Fetch registry teams for potential additions
+            const allTeams = await teamsDB.getAll();
+            setRegistryTeams(allTeams);
         }
     };
 
@@ -69,20 +78,22 @@ export const TournamentDetail = ({ tournamentId, user, onBack, onStartMatch }) =
     const getStandingsForTeams = (teamList) => {
         const stageFilter = isGroupFormat ? 'GROUP_STAGE' : 'LEAGUE';
         const relevantMatches = matches.filter(m =>
-            m.stage === stageFilter &&
-            teamList.some(t => t.id === m.teamA.id)
+            m && m.stage === stageFilter &&
+            teamList.some(t => t && t.id === m.teamA?.id)
         );
         return calculatePointsTable(relevantMatches, teamList);
     };
 
     const groupStandings = isGroupFormat
-        ? tournament.groups.reduce((acc, group) => {
-            acc[group.name] = getStandingsForTeams(group.teams);
+        ? (tournament.groups || []).reduce((acc, group) => {
+            if (group && group.name) {
+                acc[group.name] = getStandingsForTeams(group.teams || []);
+            }
             return acc;
         }, {})
-        : { 'Standings': getStandingsForTeams(tournament.teams) };
+        : { 'Standings': getStandingsForTeams(tournament.teams || []) };
 
-    const getTeamName = (id) => tournament.teams.find(t => t.id === id)?.name || 'Unknown Team';
+    const getTeamName = (id) => tournament?.teams?.find(t => t.id === id)?.name || 'Unknown Team';
 
     const handleGenerateKnockouts = async () => {
         // Check if all group or league matches are done
@@ -120,7 +131,7 @@ export const TournamentDetail = ({ tournamentId, user, onBack, onStartMatch }) =
         }
 
         // Check if final already exists
-        if (tournament.fixtures.some(f => f.stage === 'FINAL')) return;
+        if ((tournament.fixtures || []).some(f => f.stage === 'FINAL')) return;
 
         const finalists = knockoutMatches.map(m => {
             const team = tournament.teams.find(t => t.id === m.winnerId);
@@ -510,20 +521,41 @@ export const TournamentDetail = ({ tournamentId, user, onBack, onStartMatch }) =
         }
     };
 
-    const handleDeleteFixture = async (fixtureId) => {
-        if (!window.confirm("Remove this scheduled match?")) return;
+    const handleAddTeamToTournament = async (team) => {
+        if ((tournament.teams || []).some(t => t.id === team.id)) return;
 
-        const updatedFixtures = tournament.fixtures.filter(f => f.id !== fixtureId);
         const updatedTournament = {
             ...tournament,
-            fixtures: updatedFixtures
+            teams: [...tournament.teams, team]
         };
 
         await tournamentsDB.save(updatedTournament);
         setTournament(updatedTournament);
-        // Also refresh matches just in case
-        await loadData();
+        setShowAddTeamModal(false);
     };
+
+    const handleSaveTeamRoster = async (updatedTeam) => {
+        // 1. Update global registry
+        await teamsDB.save(updatedTeam);
+        syncTeam(updatedTeam).catch(() => { });
+
+        // 2. Update tournament snapshot
+        const updatedTeams = tournament.teams.map(t => t.id === updatedTeam.id ? updatedTeam : t);
+        const updatedTournament = { ...tournament, teams: updatedTeams };
+
+        await tournamentsDB.save(updatedTournament);
+        setTournament(updatedTournament);
+
+        // 3. Refresh leaderboards (stats use snapshots in memory usually)
+        if (refreshPlayerMap) await refreshPlayerMap();
+        const stats = calculateTournamentLeaderboards(matches, updatedTeams, playerMap);
+        setLeaderboards(stats);
+
+        setShowEditTeamModal(false);
+        setEditingTeamInTournament(null);
+    };
+
+    const canAddTeams = (matches || []).length === 0;
 
     return (
         <div className="tournament-detail">
@@ -559,6 +591,7 @@ export const TournamentDetail = ({ tournamentId, user, onBack, onStartMatch }) =
             <div className="tabs">
                 <button className={`tab-item ${activeTab === 'fixtures' ? 'active' : ''}`} onClick={() => setActiveTab('fixtures')}>Fixtures</button>
                 <button className={`tab-item ${activeTab === 'brackets' ? 'active' : ''}`} onClick={() => setActiveTab('brackets')}>Brackets</button>
+                <button className={`tab-item ${activeTab === 'teams' ? 'active' : ''}`} onClick={() => setActiveTab('teams')}>Teams</button>
                 <button className={`tab-item ${activeTab === 'standings' ? 'active' : ''}`} onClick={() => setActiveTab('standings')}>Standings</button>
                 <button className={`tab-item ${activeTab === 'leaderboards' ? 'active' : ''}`} onClick={() => setActiveTab('leaderboards')}>Leaderboards</button>
             </div>
@@ -589,7 +622,7 @@ export const TournamentDetail = ({ tournamentId, user, onBack, onStartMatch }) =
                             </div>
                         )}
 
-                        {tournament.currentStage === 'KNOCKOUT_STAGE' && !tournament.fixtures.some(f => f.stage === 'FINAL') && (
+                        {tournament.currentStage === 'KNOCKOUT_STAGE' && !(tournament.fixtures || []).some(f => f.stage === 'FINAL') && (
                             <div style={{ textAlign: 'center', marginTop: '2rem' }}>
                                 <Button onClick={handleGenerateFinal}>Generate Grand Final</Button>
                                 <p style={{ fontSize: '0.75rem', color: 'var(--text-secondary)', marginTop: '8px' }}>
@@ -618,6 +651,55 @@ export const TournamentDetail = ({ tournamentId, user, onBack, onStartMatch }) =
                         {renderFixturesList('SEMI_FINAL')}
                         {renderFixturesList('FINAL')}
                     </>
+                )}
+                {activeTab === 'teams' && (
+                    <div style={{ animation: 'fadeIn 0.4s ease-out' }}>
+                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1.5rem' }}>
+                            <h3 style={{ margin: 0, fontSize: '1rem', color: 'var(--text-secondary)' }}>Participating Teams ({tournament.teams.length})</h3>
+                            {canAddTeams && (
+                                <Button
+                                    variant="primary"
+                                    onClick={() => setShowAddTeamModal(true)}
+                                    style={{ fontSize: '0.85rem', padding: '8px 16px', background: tournament.themeColor }}
+                                >
+                                    + Add Team
+                                </Button>
+                            )}
+                        </div>
+
+                        {!canAddTeams && (
+                            <div style={{ marginBottom: '1.5rem', padding: '10px 15px', borderRadius: '8px', background: 'rgba(255,255,255,0.05)', border: '1px solid var(--glass-border)', fontSize: '0.75rem', color: 'var(--text-secondary)' }}>
+                                ℹ️ Team additions are locked because matches have started or fixtures have been generated.
+                            </div>
+                        )}
+
+                        <div style={{ display: 'grid', gap: '12px' }}>
+                            {tournament.teams.map(team => (
+                                <Card key={team.id} style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '12px 15px' }}>
+                                    <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
+                                        <TeamAvatar name={team.name} logoUrl={team.logoUrl} color={team.color} size="36px" />
+                                        <div style={{ fontWeight: 'bold' }}>{team.name}</div>
+                                    </div>
+                                    <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
+                                        <div style={{ fontSize: '0.75rem', color: 'var(--text-secondary)' }}>
+                                            {team.players?.length || 0} Players
+                                        </div>
+                                        <Button
+                                            variant="secondary"
+                                            size="small"
+                                            onClick={() => {
+                                                setEditingTeamInTournament(team);
+                                                setShowEditTeamModal(true);
+                                            }}
+                                            style={{ padding: '4px 10px', fontSize: '0.7rem' }}
+                                        >
+                                            Edit
+                                        </Button>
+                                    </div>
+                                </Card>
+                            ))}
+                        </div>
+                    </div>
                 )}
             </div>
 
@@ -705,6 +787,63 @@ export const TournamentDetail = ({ tournamentId, user, onBack, onStartMatch }) =
                             </Button>
                             <Button variant="secondary" onClick={() => setShowTieResolver(false)}>Cancel</Button>
                         </div>
+                    </Card>
+                </div>
+            )}
+            {showAddTeamModal && (
+                <div className="modal-overlay" onClick={() => setShowAddTeamModal(false)}>
+                    <Card className="modal-content" style={{ maxWidth: '400px', maxHeight: '80vh', display: 'flex', flexDirection: 'column' }} onClick={e => e.stopPropagation()}>
+                        <h3 style={{ marginBottom: '1.2rem', textAlign: 'center' }}>Add Team to {tournament.name}</h3>
+                        <div style={{ flex: 1, overflowY: 'auto', marginBottom: '1.5rem', paddingRight: '5px' }}>
+                            {registryTeams.filter(t => !tournament.teams.some(tourT => tourT.id === t.id)).length === 0 ? (
+                                <div style={{ textAlign: 'center', padding: '2rem', color: 'var(--text-secondary)' }}>
+                                    No other teams available in your registry.
+                                </div>
+                            ) : (
+                                <div style={{ display: 'grid', gap: '10px' }}>
+                                    {registryTeams
+                                        .filter(t => !(tournament.teams || []).some(tourT => tourT.id === t.id))
+                                        .map(team => (
+                                            <div
+                                                key={team.id}
+                                                onClick={() => handleAddTeamToTournament(team)}
+                                                style={{
+                                                    display: 'flex',
+                                                    alignItems: 'center',
+                                                    gap: '12px',
+                                                    padding: '10px',
+                                                    borderRadius: '10px',
+                                                    background: 'rgba(255,255,255,0.03)',
+                                                    border: '1px solid var(--glass-border)',
+                                                    cursor: 'pointer',
+                                                    transition: 'all 0.2s'
+                                                }}
+                                                className="registry-team-item-hover"
+                                            >
+                                                <TeamAvatar name={team.name} logoUrl={team.logoUrl} color={team.color} size="32px" fontSize="0.75rem" />
+                                                <div style={{ flex: 1 }}>
+                                                    <div style={{ fontWeight: 'bold', fontSize: '0.9rem' }}>{team.name}</div>
+                                                    <div style={{ fontSize: '0.7rem', color: 'var(--text-secondary)' }}>{team.players?.length || 0} Players</div>
+                                                </div>
+                                                <div style={{ color: 'var(--primary)', fontSize: '1.2rem' }}>+</div>
+                                            </div>
+                                        ))}
+                                </div>
+                            )}
+                        </div>
+                        <Button variant="secondary" onClick={() => setShowAddTeamModal(false)}>Close</Button>
+                    </Card>
+                </div>
+            )}
+            {showEditTeamModal && editingTeamInTournament && (
+                <div className="modal-overlay" onClick={() => setShowEditTeamModal(false)}>
+                    <Card className="modal-content" style={{ maxWidth: '400px', maxHeight: '90vh', overflowY: 'auto' }} onClick={e => e.stopPropagation()}>
+                        <h3 style={{ marginBottom: '1.2rem', textAlign: 'center' }}>Edit Team Components</h3>
+                        <TeamForm
+                            teamToEdit={editingTeamInTournament}
+                            onSave={handleSaveTeamRoster}
+                            onCancel={() => setShowEditTeamModal(false)}
+                        />
                     </Card>
                 </div>
             )}
