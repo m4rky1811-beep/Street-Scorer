@@ -17,35 +17,41 @@ export const processSyncQueue = async () => {
         const db = await initDB();
         const stores = [
             { name: 'players', db: playersDB, sync: syncPlayer },
-            { name: 'teams', db: teamsDB, sync: syncTeam }, // Note: teamsDB has 'update' instead of 'save'
+            { name: 'teams', db: teamsDB, sync: syncTeam },
             { name: 'matches', db: matchesDB, sync: syncMatch },
             { name: 'tournaments', db: tournamentsDB, sync: syncTournament }
         ];
 
         for (const store of stores) {
-            const tx = db.transaction(store.name, 'readonly');
-            const index = tx.store.index('isDirty');
-            const dirtyItems = await index.getAll(true); // true = 1 in many index implementations, but boolean works for IDB
+            try {
+                const tx = db.transaction(store.name, 'readonly');
+                const idbStore = tx.objectStore(store.name);
 
-            // If the above doesn't work for boolean index, we can use a range or filter
-            // Actually, in IDB, true is a valid key.
+                // Fetch all and filter in memory for absolute stability
+                const allItems = await idbStore.getAll();
+                const dirtyItems = allItems.filter(item => item && (item.isDirty === 1 || item.isDirty === true));
 
-            if (dirtyItems.length > 0) {
-                console.log(`[SyncQueue] Found ${dirtyItems.length} dirty items in ${store.name}`);
-                for (const item of dirtyItems) {
-                    try {
-                        await store.sync(item);
-                        // Clear record dirty flag
-                        const saveMethod = store.db.save || store.db.update;
-                        await saveMethod.call(store.db, { ...item, isDirty: false }, true);
-                    } catch (e) {
-                        console.warn(`[SyncQueue] Failed to sync item ${item.id} in ${store.name}:`, e.message);
+                if (dirtyItems.length > 0) {
+                    console.log(`[SyncQueue] Found ${dirtyItems.length} dirty items in ${store.name}`);
+                    for (const item of dirtyItems) {
+                        try {
+                            await store.sync(item);
+                            // Clear record dirty flag
+                            const saveMethod = store.db.save || store.db.update;
+                            await saveMethod.call(store.db, { ...item, isDirty: 0 }, true);
+                        } catch (e) {
+                            console.warn(`[SyncQueue] Failed to sync item ${item.id} in ${store.name}:`, e.message);
+                        }
                     }
                 }
+            } catch (storeError) {
+                // Catch errors specific to this store (e.g. index access failure)
+                // so that other stores can still be processed.
+                console.error(`[SyncQueue] Store "${store.name}" processing failed:`, storeError);
             }
         }
     } catch (err) {
-        console.error("[SyncQueue] Fatal Error:", err);
+        console.error("[SyncQueue] Database access failed:", err);
     } finally {
         isProcessing = false;
         console.log("[SyncQueue] Scan finished.");

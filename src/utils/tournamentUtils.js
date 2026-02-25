@@ -155,7 +155,8 @@ export const generateKnockoutFixtures = (standings, format = 'GROUPS_KNOCKOUT') 
  * @returns {Object} Bracket structure with rounds
  */
 export const buildBracketData = (fixtures, matches) => {
-    if (!fixtures) return {};
+    if (!fixtures || !Array.isArray(fixtures)) return {};
+
     const knockoutStages = ['ROUND_OF_16', 'QUARTER_FINAL', 'SEMI_FINAL', 'FINAL', 'QUALIFIER', 'ELIMINATOR'];
     const rounds = {
         ROUND_OF_16: { name: 'Round of 16', matches: [] },
@@ -167,10 +168,10 @@ export const buildBracketData = (fixtures, matches) => {
     };
 
     knockoutStages.forEach(stage => {
-        const stageFixtures = (fixtures || []).filter(f => f?.stage === stage);
+        const stageFixtures = fixtures.filter(f => f?.stage === stage);
         stageFixtures.forEach(fix => {
             if (!fix) return;
-            const match = (matches || []).find(m => m && m.fixtureId === fix.id);
+            const match = Array.isArray(matches) ? matches.find(m => m && m.fixtureId === fix.id) : null;
             if (rounds[stage]) {
                 rounds[stage].matches.push({
                     fixture: fix,
@@ -305,41 +306,36 @@ export const calculatePointsTable = (matches, teams) => {
         if (winnerId !== 'NO_RESULT' && match.innings && match.innings.length >= 2) {
             const innings1 = match.innings[0];
             const innings2 = match.innings[1];
-            const oversLimit = Number(match.oversPerInnings);
+            if (!innings1 || !innings2) return;
+
+            const oversLimit = Number(match.oversPerInnings) || 20;
             const totalBallsLimit = oversLimit * 6;
 
-            // Team A vs Team B
-            // Map innings to teams
-            const teamAInnings = innings1.battingTeamId === teamAId ? innings1 : innings2;
-            const teamBInnings = innings1.battingTeamId === teamBId ? innings1 : innings2;
-            const teamABowling = innings1.bowlingTeamId === teamAId ? innings1 : innings2;
-            const teamBBowling = innings1.bowlingTeamId === teamBId ? innings1 : innings2;
-
-            // Runs Scored
-            standings[teamAId].runsScored += teamAInnings.totalRuns;
-            standings[teamBId].runsScored += teamBInnings.totalRuns;
-
-            // Runs Conceded
-            standings[teamAId].runsConceded += teamABowling.totalRuns;
-            standings[teamBId].runsConceded += teamBBowling.totalRuns;
-
             // Balls Faced (with All Out rule)
-            const teamAPlayersCount = match.teamA.players.length;
-            const teamBPlayersCount = match.teamB.players.length;
+            const teamAPlayersCount = (match.teamA?.players?.length || 11);
+            const teamBPlayersCount = (match.teamB?.players?.length || 11);
 
-            const aFaced = (teamAInnings.totalWickets >= teamAPlayersCount - 1) ? totalBallsLimit : teamAInnings.totalBalls;
-            const bFaced = (teamBInnings.totalWickets >= teamBPlayersCount - 1) ? totalBallsLimit : teamBInnings.totalBalls;
+            const aFaced = (innings1.totalWickets >= teamAPlayersCount - 1) ? totalBallsLimit : innings1.totalBalls;
+            const bFaced = (innings2.totalWickets >= teamBPlayersCount - 1) ? totalBallsLimit : innings2.totalBalls;
 
-            standings[teamAId].ballsFaced += aFaced;
-            standings[teamBId].ballsFaced += bFaced;
+            if (standings[innings1.battingTeamId]) {
+                standings[innings1.battingTeamId].runsScored += (innings1.totalRuns || 0);
+                standings[innings1.battingTeamId].ballsFaced += (aFaced || 0);
+            }
+            if (standings[innings2.battingTeamId]) {
+                standings[innings2.battingTeamId].runsScored += (innings2.totalRuns || 0);
+                standings[innings2.battingTeamId].ballsFaced += (bFaced || 0);
+            }
 
-            // Balls Bowled (with All Out rule)
-            // If team A bowled out team B, team A bowled totalBallsLimit
-            const aBowled = (teamBInnings.totalWickets >= teamBPlayersCount - 1) ? totalBallsLimit : teamBInnings.totalBalls;
-            const bBowled = (teamAInnings.totalWickets >= teamAPlayersCount - 1) ? totalBallsLimit : teamAInnings.totalBalls;
-
-            standings[teamAId].ballsBowled += aBowled;
-            standings[teamBId].ballsBowled += bBowled;
+            // Runs Conceded & Balls Bowled
+            if (standings[innings1.bowlingTeamId]) {
+                standings[innings1.bowlingTeamId].runsConceded += (innings1.totalRuns || 0);
+                standings[innings1.bowlingTeamId].ballsBowled += (aFaced || 0);
+            }
+            if (standings[innings2.bowlingTeamId]) {
+                standings[innings2.bowlingTeamId].runsConceded += (innings2.totalRuns || 0);
+                standings[innings2.bowlingTeamId].ballsBowled += (bFaced || 0);
+            }
         }
     });
 
@@ -371,13 +367,17 @@ export const calculatePointsTable = (matches, teams) => {
  */
 export const calculateTournamentLeaderboards = (matches, teams, playerMap = {}) => {
     const playerStats = {};
+    const safeTeams = Array.isArray(teams) ? teams : [];
+    const safeMatches = Array.isArray(matches) ? matches : [];
+    const safePlayerMap = playerMap || {};
 
     // Initialize all players from all teams
-    teams.forEach(team => {
-        if (!team.players) return;
+    safeTeams.forEach(team => {
+        if (!team || !team.players) return;
         team.players.forEach(pRef => {
+            if (!pRef) return;
             const pId = typeof pRef === 'string' ? pRef : pRef.id;
-            const player = playerMap[pId] || { id: pId, name: 'Unknown' };
+            const player = safePlayerMap[pId] || { id: pId, name: 'Unknown' };
 
             if (!player || !player.id) return;
 
@@ -394,7 +394,7 @@ export const calculateTournamentLeaderboards = (matches, teams, playerMap = {}) 
         });
     });
 
-    const completedMatches = matches.filter(m => m.status === 'COMPLETED');
+    const completedMatches = safeMatches.filter(m => m && m.status === 'COMPLETED');
 
     completedMatches.forEach(match => {
         // Track which players participated in this match

@@ -1,9 +1,8 @@
 import React, { useState, useEffect } from 'react';
 import { matchesDB, tournamentsDB, teamsDB } from '../utils/db';
 import { syncTournament, syncMatch, syncTeam } from '../utils/syncService';
-import { calculatePointsTable, generateKnockoutFixtures, generateRoundRobinFixtures, calculateTournamentLeaderboards, buildBracketData } from '../utils/tournamentUtils';
+import { calculatePointsTable, generateKnockoutFixtures, generateRoundRobinFixtures, calculateTournamentLeaderboards } from '../utils/tournamentUtils';
 import { Button, Card, EmptyState, TeamAvatar } from '../components/Common';
-import { TournamentBracket } from '../components/Tournament/TournamentBracket';
 import { TeamForm } from './Teams';
 import { usePlayerMap } from '../hooks/usePlayers';
 import './Tournaments.css';
@@ -19,6 +18,7 @@ export const TournamentDetail = ({ tournamentId, user, onBack, onStartMatch }) =
     const [manualFixture, setManualFixture] = useState({ team1Id: '', team2Id: '', stage: 'GROUP_STAGE', groupName: '' });
     const [leaderboards, setLeaderboards] = useState({ topScorers: [], topWicketTakers: [], mvp: [] });
     const [loading, setLoading] = useState(true);
+    const [error, setError] = useState(null);
     const [showAddTeamModal, setShowAddTeamModal] = useState(false);
     const [editingTeamInTournament, setEditingTeamInTournament] = useState(null);
     const [showEditTeamModal, setShowEditTeamModal] = useState(false);
@@ -30,26 +30,29 @@ export const TournamentDetail = ({ tournamentId, user, onBack, onStartMatch }) =
     }, [tournamentId]);
 
     const loadData = async () => {
-        setLoading(true);
-        const tour = await tournamentsDB.getById(tournamentId);
-        if (!tour) return setLoading(false);
-        const allMatches = await matchesDB.getAll();
-        const tournamentMatches = allMatches.filter(m => m.tournamentId === tournamentId);
+        try {
+            setLoading(true);
+            setError(null);
+            const tour = await tournamentsDB.getById(tournamentId);
+            if (!tour) {
+                setLoading(false);
+                return;
+            }
+            const allMatches = await matchesDB.getAll();
+            const tournamentMatches = Array.isArray(allMatches) ? allMatches.filter(m => m.tournamentId === tournamentId) : [];
 
-        const stats = calculateTournamentLeaderboards(tournamentMatches, tour.teams, playerMap);
+            const stats = calculateTournamentLeaderboards(tournamentMatches, tour.teams, playerMap);
 
-        setTournament(tour);
-        setMatches(tournamentMatches);
-        setLeaderboards(stats);
-        setLoading(false);
+            setTournament(tour);
+            setMatches(tournamentMatches);
+            setLeaderboards(stats);
 
-        // Mirror/Ownership Logic
-        if (tour) {
+            // Mirror/Ownership Logic
             // If user is logged in but tournament has no owner, assign it now (Implicit Migration)
             if (user && !tour.ownerUid) {
                 console.log(`[Sync] Assigning ownership to tournament: ${tour.id}`);
                 tour.ownerUid = user.uid;
-                await tournamentsDB.save(tour); // This triggers syncTournament internally
+                await tournamentsDB.save(tour).catch(() => { });
             } else if (tour.ownerUid) {
                 // Regular sync for already owned tournaments
                 syncTournament(tour).catch(() => { });
@@ -65,12 +68,26 @@ export const TournamentDetail = ({ tournamentId, user, onBack, onStartMatch }) =
 
             // Fetch registry teams for potential additions
             const allTeams = await teamsDB.getAll();
-            setRegistryTeams(allTeams);
+            setRegistryTeams(allTeams || []);
+        } catch (err) {
+            console.error("[TournamentDetail] Load failed:", err);
+            setError(err.message || "Failed to load tournament data.");
+        } finally {
+            setLoading(false);
         }
     };
 
-    if (loading) return <div className="loading">Loading tournament details...</div>;
-    if (!tournament) return <div className="error">Tournament not found.</div>;
+    if (loading) return <div className="loading" style={{ padding: '60px', textAlign: 'center', color: 'var(--primary)' }}>Loading tournament details...</div>;
+    if (error) return (
+        <div className="error-state" style={{ padding: '60px', textAlign: 'center' }}>
+            <div style={{ fontSize: '3rem', marginBottom: '20px' }}>⚠️</div>
+            <h2>Something went wrong</h2>
+            <p style={{ color: 'var(--text-secondary)', marginBottom: '20px' }}>{error}</p>
+            <Button onClick={loadData}>Retry Loading</Button>
+            <Button variant="secondary" onClick={onBack} style={{ marginLeft: '10px' }}>Go Back</Button>
+        </div>
+    );
+    if (!tournament) return <div className="error" style={{ textAlign: 'center', padding: '40px' }}>Tournament not found.</div>;
 
     const isGroupFormat = tournament.format === 'GROUPS_KNOCKOUT';
 
@@ -134,9 +151,9 @@ export const TournamentDetail = ({ tournamentId, user, onBack, onStartMatch }) =
         if ((tournament.fixtures || []).some(f => f.stage === 'FINAL')) return;
 
         const finalists = knockoutMatches.map(m => {
-            const team = tournament.teams.find(t => t.id === m.winnerId);
+            const team = (tournament.teams || []).find(t => t.id === m.winnerId);
             if (!team && m.winnerId === 'TIE') {
-                return null; // Handle this below
+                return null;
             }
             return team;
         });
@@ -350,10 +367,10 @@ export const TournamentDetail = ({ tournamentId, user, onBack, onStartMatch }) =
                         {groupFixtures.map((fixture, index) => {
                             // Robust match finding
                             const completedMatch = matches.find(m =>
-                                m.fixtureId === fixture.id &&
+                                m && m.fixtureId === fixture.id &&
                                 m.stage === fixture.stage &&
-                                (m.teamA.id === fixture.team1Id || m.teamA.id === fixture.team2Id ||
-                                    m.teamB.id === fixture.team1Id || m.teamB.id === fixture.team2Id)
+                                (m.teamA?.id === fixture.team1Id || m.teamA?.id === fixture.team2Id ||
+                                    m.teamB?.id === fixture.team1Id || m.teamB?.id === fixture.team2Id)
                             );
                             return (
                                 <Card key={fixture.id} className={completedMatch ? 'fixture-item completed' : 'fixture-item'} style={{ marginBottom: '1rem' }}>
@@ -387,8 +404,8 @@ export const TournamentDetail = ({ tournamentId, user, onBack, onStartMatch }) =
                                                     <div className="fixture-result">
                                                         <span className="winner-label">{completedMatch.result}</span>
                                                         <div className="score-summary">
-                                                            {completedMatch.innings[0]?.totalRuns}/{completedMatch.innings[0]?.totalWickets} •
-                                                            {completedMatch.innings[1]?.totalRuns}/{completedMatch.innings[1]?.totalWickets}
+                                                            {completedMatch.innings?.[0]?.totalRuns || 0}/{completedMatch.innings?.[0]?.totalWickets || 0} •
+                                                            {completedMatch.innings?.[1]?.totalRuns || 0}/{completedMatch.innings?.[1]?.totalWickets || 0}
                                                         </div>
                                                         {completedMatch.winnerId === 'TIE' && (
                                                             <Button
@@ -590,24 +607,12 @@ export const TournamentDetail = ({ tournamentId, user, onBack, onStartMatch }) =
 
             <div className="tabs">
                 <button className={`tab-item ${activeTab === 'fixtures' ? 'active' : ''}`} onClick={() => setActiveTab('fixtures')}>Fixtures</button>
-                <button className={`tab-item ${activeTab === 'brackets' ? 'active' : ''}`} onClick={() => setActiveTab('brackets')}>Brackets</button>
                 <button className={`tab-item ${activeTab === 'teams' ? 'active' : ''}`} onClick={() => setActiveTab('teams')}>Teams</button>
                 <button className={`tab-item ${activeTab === 'standings' ? 'active' : ''}`} onClick={() => setActiveTab('standings')}>Standings</button>
                 <button className={`tab-item ${activeTab === 'leaderboards' ? 'active' : ''}`} onClick={() => setActiveTab('leaderboards')}>Leaderboards</button>
             </div>
 
             <div className="tab-content">
-                {activeTab === 'brackets' && (
-                    <TournamentBracket
-                        rounds={buildBracketData(tournament.fixtures, matches)}
-                        teams={tournament.teams}
-                        onStartMatch={onStartMatch}
-                        tournament={tournament}
-                        onGenerateKnockouts={handleGenerateKnockouts}
-                        onGenerateFinal={handleGenerateFinal}
-                        onDeleteFixture={handleDeleteFixture}
-                    />
-                )}
                 {activeTab === 'standings' && (
                     <>
                         {Object.entries(groupStandings).map(([name, data]) => renderStandingsTable(name, data))}

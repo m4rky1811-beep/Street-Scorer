@@ -68,8 +68,13 @@ export const TournamentBracket = ({ rounds, teams, onStartMatch, tournament, onG
                                                             })()}
                                                             <span>{getTeamName(fixture?.team1Id)}</span>
                                                         </div>
-                                                        {match?.status === 'COMPLETED' && match?.innings?.[0] && match?.innings?.[0]?.battingTeamId && (
-                                                            <span>{match.innings[fixture?.team1Id === match.innings[0].battingTeamId ? 0 : 1]?.totalRuns ?? 0}</span>
+                                                        {match?.status === 'COMPLETED' && Array.isArray(match?.innings) && match.innings[0]?.battingTeamId && (
+                                                            <span>
+                                                                {(() => {
+                                                                    const innIdx = fixture?.team1Id === match.innings[0].battingTeamId ? 0 : 1;
+                                                                    return match.innings[innIdx]?.totalRuns ?? 0;
+                                                                })()}
+                                                            </span>
                                                         )}
                                                     </div>
                                                     <div style={{ height: '1px', background: 'var(--glass-border)' }}></div>
@@ -81,8 +86,13 @@ export const TournamentBracket = ({ rounds, teams, onStartMatch, tournament, onG
                                                             })()}
                                                             <span>{getTeamName(fixture?.team2Id)}</span>
                                                         </div>
-                                                        {match?.status === 'COMPLETED' && match?.innings?.[0] && match?.innings?.[0]?.battingTeamId && (
-                                                            <span>{match.innings[fixture?.team2Id === match.innings[0].battingTeamId ? 0 : 1]?.totalRuns ?? 0}</span>
+                                                        {match?.status === 'COMPLETED' && Array.isArray(match?.innings) && match.innings[0]?.battingTeamId && (
+                                                            <span>
+                                                                {(() => {
+                                                                    const innIdx = fixture?.team2Id === match.innings[0].battingTeamId ? 0 : 1;
+                                                                    return match.innings[innIdx]?.totalRuns ?? 0;
+                                                                })()}
+                                                            </span>
                                                         )}
                                                     </div>
                                                 </div>

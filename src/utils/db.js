@@ -70,16 +70,12 @@ export const initDB = async () => {
                     playerStore.createIndex('phoneNumber', 'phoneNumber', { unique: true });
                 }
             }
-
-            // Ensure all main stores have ownerUid, isDirty, and sync indexes
+            // Ensure all main stores have ownerUid index
             ['teams', 'matches', 'tournaments', 'players'].forEach(storeName => {
                 if (db.objectStoreNames.contains(storeName)) {
                     const store = tx.objectStore(storeName);
                     if (!store.indexNames.contains('ownerUid')) {
                         store.createIndex('ownerUid', 'ownerUid', { unique: false });
-                    }
-                    if (!store.indexNames.contains('isDirty')) {
-                        store.createIndex('isDirty', 'isDirty', { unique: false });
                     }
                 }
             });
@@ -97,12 +93,36 @@ export const initDB = async () => {
     });
 
     try {
-        return await dbPromise;
+        const db = await dbPromise;
+        // One-time fix for boolean isDirty keys (which are invalid for index queries)
+        setTimeout(() => fixOldDirtyKeys(db), 1000);
+        return db;
     } catch (err) {
         console.error("Failed to initialize database:", err);
         dbPromise = null;
         throw new Error("DATABASE_NOT_READY");
     }
+};
+
+const fixOldDirtyKeys = async (db) => {
+    const stores = ['teams', 'matches', 'tournaments', 'players'];
+    console.log("[DB] Checking for legacy boolean isDirty keys...");
+    for (const storeName of stores) {
+        if (!db.objectStoreNames.contains(storeName)) continue;
+        const tx = db.transaction(storeName, 'readwrite');
+        const store = tx.objectStore(storeName);
+        const all = await store.getAll();
+        for (const item of all) {
+            if (item.isDirty === true) {
+                console.log(`[DB] Migrating isDirty: true -> 1 for ${storeName} item ${item.id}`);
+                await store.put({ ...item, isDirty: 1 });
+            } else if (item.isDirty === false) {
+                await store.put({ ...item, isDirty: 0 });
+            }
+        }
+        await tx.done;
+    }
+    console.log("[DB] isDirty key migration complete.");
 };
 
 export const teamsDB = {
@@ -118,9 +138,12 @@ export const teamsDB = {
     async add(team, skipSync = false) {
         try {
             ensureOwnerUid(team);
+            team.isDirty = !skipSync ? 1 : 0;
             const db = await initDB();
             const result = await db.add('teams', team);
-            if (!skipSync) syncTeam(team).catch(() => { }); // Non-blocking sync
+            if (!skipSync) syncTeam(team).then(() => {
+                teamsDB.update({ ...team, isDirty: 0 }, true).catch(() => { });
+            }).catch(() => { });
             return result;
         } catch (err) {
             console.error("DB Add Team Error:", err);
@@ -131,12 +154,12 @@ export const teamsDB = {
         try {
             ensureOwnerUid(team);
             const db = await initDB();
-            team.isDirty = !skipSync;
+            team.isDirty = !skipSync ? 1 : 0;
             const result = await db.put('teams', team);
             if (!skipSync) {
                 syncTeam(team).then(() => {
                     // Success! Clear dirty flag
-                    teamsDB.update({ ...team, isDirty: false }, true).catch(() => { });
+                    teamsDB.update({ ...team, isDirty: 0 }, true).catch(() => { });
                 }).catch(() => { });
             }
             return result;
@@ -178,12 +201,12 @@ export const playersDB = {
     async save(player, skipSync = false) {
         try {
             ensureOwnerUid(player);
-            player.isDirty = !skipSync;
+            player.isDirty = !skipSync ? 1 : 0;
             const db = await initDB();
             const result = await db.put('players', player);
             if (!skipSync) {
                 syncPlayer(player).then(() => {
-                    playersDB.save({ ...player, isDirty: false }, true).catch(() => { });
+                    playersDB.save({ ...player, isDirty: 0 }, true).catch(() => { });
                 }).catch(() => { });
             }
             return result;
@@ -230,14 +253,14 @@ export const matchesDB = {
     async save(match, skipSync = false) {
         try {
             ensureOwnerUid(match);
-            match.isDirty = !skipSync;
+            match.isDirty = !skipSync ? 1 : 0;
             const db = await initDB();
             const result = await db.put('matches', match);
 
             // Mirroring: Sync to cloud
             if (!skipSync) {
                 syncMatch(match).then(() => {
-                    matchesDB.save({ ...match, isDirty: false }, true).catch(() => { });
+                    matchesDB.save({ ...match, isDirty: 0 }, true).catch(() => { });
                 }).catch(() => { });
             }
 
@@ -299,14 +322,14 @@ export const tournamentsDB = {
     async save(tournament, skipSync = false) {
         try {
             ensureOwnerUid(tournament);
-            tournament.isDirty = !skipSync;
+            tournament.isDirty = !skipSync ? 1 : 0;
             const db = await initDB();
             const result = await db.put('tournaments', tournament);
 
             // Mirroring: Sync tournament metadata, fixtures, and standings
             if (!skipSync) {
                 syncTournament(tournament).then(() => {
-                    tournamentsDB.save({ ...tournament, isDirty: false }, true).catch(() => { });
+                    tournamentsDB.save({ ...tournament, isDirty: 0 }, true).catch(() => { });
                 }).catch(() => { });
             }
 
@@ -388,10 +411,22 @@ export const mergeUserData = async (results) => {
         const { players = [], teams = [], matches = [], tournaments = [] } = results;
 
         // Save everything to local IndexedDB, skipping sync-out to avoid loops
-        for (const p of players) await playersDB.save(p, true);
-        for (const t of teams) await teamsDB.update(t, true);
-        for (const m of matches) await matchesDB.save(m, true);
-        for (const tour of tournaments) await tournamentsDB.save(tour, true);
+        for (const p of players) {
+            p.isDirty = p.isDirty !== undefined ? p.isDirty : 0;
+            await playersDB.save(p, true);
+        }
+        for (const t of teams) {
+            t.isDirty = t.isDirty !== undefined ? t.isDirty : 0;
+            await teamsDB.update(t, true);
+        }
+        for (const m of matches) {
+            m.isDirty = m.isDirty !== undefined ? m.isDirty : 0;
+            await matchesDB.save(m, true);
+        }
+        for (const tour of tournaments) {
+            tour.isDirty = tour.isDirty !== undefined ? tour.isDirty : 0;
+            await tournamentsDB.save(tour, true);
+        }
 
         console.log("[DB] Merge complete:", {
             players: players.length,

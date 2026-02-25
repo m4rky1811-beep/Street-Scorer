@@ -140,7 +140,7 @@ function App() {
         const db = await initDB();
         let totalDirty = 0;
         for (const storeName of ['players', 'teams', 'matches', 'tournaments']) {
-          const count = await db.countFromIndex(storeName, 'isDirty', true);
+          const count = await db.countFromIndex(storeName, 'isDirty', 1);
           totalDirty += count;
         }
         setPendingCount(totalDirty);
@@ -371,6 +371,27 @@ function App() {
         return <div>Coming Soon...</div>;
     }
   };
+
+  // Sync status listener
+  useEffect(() => {
+    const checkSyncStatus = async () => {
+      try {
+        const db = await initDB();
+        let totalDirty = 0;
+        for (const storeName of ['players', 'teams', 'matches', 'tournaments']) {
+          const all = await db.getAll(storeName);
+          const count = all.filter(item => item && (item.isDirty === 1 || item.isDirty === true)).length;
+          totalDirty += count;
+        }
+        setPendingCount(totalDirty);
+      } catch (e) { }
+    };
+
+    const interval = setInterval(checkSyncStatus, 10000); // Check every 10s
+    checkSyncStatus();
+    return () => clearInterval(interval);
+  }, []);
+
   return (
     <div className={`app-container ${!animationsEnabled ? 'animations-disabled' : ''} ${(currentScreen === 'scoring' && activeMatch?.status === 'LIVE') ? 'scoring-active' : ''}`}>
       {!onboardingCompleted && (
@@ -383,7 +404,7 @@ function App() {
           }
         }} />
       )}
-      <div style={{ background: 'var(--accent)', color: 'black', textAlign: 'center', fontSize: '0.6rem', fontWeight: 'bold' }}>VERSION 1.0.6</div>
+      <div style={{ background: 'var(--accent)', color: 'black', textAlign: 'center', fontSize: '0.6rem', fontWeight: 'bold' }}>VERSION 1.1.0 - STABILITY RELEASE</div>
       <header className="main-header">
         <h1 className="logo" onClick={() => setCurrentScreen('welcome')} style={{ cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '8px' }}>
           <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"><path d="m3 9 9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"></path><polyline points="9 22 9 12 15 12 15 22"></polyline></svg>
