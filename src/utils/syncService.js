@@ -124,3 +124,73 @@ export const fetchPlayerById = async (playerId) => {
         throw error;
     }
 };
+
+/**
+ * Fetch a single team by ID from Firestore.
+ */
+export const fetchTeamById = async (teamId) => {
+    if (!teamId) return null;
+    try {
+        const teamDoc = await getDoc(doc(db, "teams", teamId));
+        if (teamDoc.exists()) {
+            return { id: teamDoc.id, ...teamDoc.data() };
+        }
+        return null;
+    } catch (error) {
+        console.error("[Sync] Fetch team failed:", error.message);
+        throw error;
+    }
+};
+
+/**
+ * Generate and save a secure invite token for a team.
+ */
+export const generateInviteToken = async (teamId) => {
+    if (!teamId || !auth.currentUser) return null;
+    const token = crypto.randomUUID();
+    try {
+        await setDoc(doc(db, "teams", teamId), {
+            inviteToken: token,
+            updatedAt: Date.now()
+        }, { merge: true });
+        return token;
+    } catch (error) {
+        console.error("[Sync] Token generation failed:", error.message);
+        throw error;
+    }
+};
+
+/**
+ * Join a team using an invite token.
+ * This appends the playerId to the players array in Firestore.
+ */
+export const joinTeamWithToken = async (teamId, token, playerId) => {
+    if (!teamId || !token || !playerId || !auth.currentUser) throw new Error("Missing join data");
+
+    try {
+        // Fetch current team to verify token and check for duplicates
+        const team = await fetchTeamById(teamId);
+        if (!team) throw new Error("Team not found");
+        if (team.inviteToken !== token) throw new Error("Invalid or expired invite link");
+
+        // Client-side duplicate check
+        const isAlreadyMember = team.players.some(p => (typeof p === 'string' ? p : p.id) === playerId);
+        if (isAlreadyMember) return { status: 'already_member', team };
+
+        // Append player - using the standard {id, role} structure if possible, 
+        // or just ID if the team uses simple string array (handling inconsistency)
+        const newPlayerEntry = typeof team.players[0] === 'object' ? { id: playerId, role: 'player' } : playerId;
+        const updatedPlayers = [...team.players, newPlayerEntry];
+
+        await setDoc(doc(db, "teams", teamId), {
+            players: updatedPlayers,
+            inviteToken: token, // Sent back to satisfy security rule requirement
+            updatedAt: Date.now()
+        }, { merge: true });
+
+        return { status: 'success', team: { ...team, players: updatedPlayers } };
+    } catch (error) {
+        console.error("[Sync] Join team failed:", error.message);
+        throw error;
+    }
+};

@@ -454,27 +454,49 @@ export const TeamForm = ({ onSave, onCancel, teamToEdit = null }) => {
                                     )}
                                 </div>
                             ) : p.method === 'link' ? (
-                                <div>
-                                    <Input
-                                        placeholder="Enter Player ID or Link"
-                                        value={p.tempPhone}
-                                        onChange={(e) => handleLinkLookup(index, e.target.value)}
-                                        disabled={isSaving || success}
-                                    />
-                                    {p.resolvedPlayer ? (
-                                        <div style={{ display: 'flex', alignItems: 'center', gap: '10px', padding: '10px', background: 'rgba(34, 197, 94, 0.1)', borderRadius: '8px', border: '1px solid rgba(34, 197, 94, 0.2)' }}>
-                                            <span style={{ fontSize: '1.2rem' }}>👤</span>
-                                            <div>
-                                                <div style={{ fontWeight: 'bold' }}>{p.resolvedPlayer.name}</div>
-                                                <div style={{ fontSize: '0.7rem', color: '#22c55e' }}>Link Successful: Player Found</div>
-                                            </div>
-                                        </div>
+                                <div style={{ textAlign: 'center', padding: '1rem', background: 'var(--surface-light)', borderRadius: '12px', border: '1px dashed var(--glass-border)' }}>
+                                    <div style={{ fontSize: '2rem', marginBottom: '0.5rem' }}>🔗</div>
+                                    <h4 style={{ margin: '0 0 0.5rem 0' }}>Invite Player by Link</h4>
+                                    <p style={{ fontSize: '0.75rem', color: 'var(--text-secondary)', marginBottom: '1rem' }}>
+                                        Share a secure link for a player to join this team directly.
+                                    </p>
+
+                                    {!teamToEdit ? (
+                                        <p style={{ fontSize: '0.75rem', color: 'var(--accent)', fontWeight: 'bold' }}>
+                                            💡 Save the team first to enable invite links.
+                                        </p>
                                     ) : (
-                                        p.tempPhone.trim().length > 0 && (
-                                            <p style={{ fontSize: '0.7rem', color: 'var(--error)', marginTop: '-0.5rem' }}>
-                                                ❌ Player not found. Check the ID/Link.
-                                            </p>
-                                        )
+                                        <Button
+                                            type="button"
+                                            variant="primary"
+                                            style={{ width: '100%' }}
+                                            onClick={async () => {
+                                                try {
+                                                    const { generateInviteToken } = await import('../utils/syncService');
+                                                    let token = teamToEdit.inviteToken;
+                                                    if (!token) {
+                                                        token = await generateInviteToken(teamToEdit.id);
+                                                    }
+
+                                                    const joinUrl = `${window.location.origin}${window.location.pathname}?join=${teamToEdit.id}&token=${token}`;
+
+                                                    if (navigator.share) {
+                                                        await navigator.share({
+                                                            title: `Join ${teamToEdit.name}`,
+                                                            text: `Join our team "${teamToEdit.name}" on Street Scorer!`,
+                                                            url: joinUrl
+                                                        });
+                                                    } else {
+                                                        await navigator.clipboard.writeText(joinUrl);
+                                                        alert("Invite link copied to clipboard!");
+                                                    }
+                                                } catch (err) {
+                                                    console.error("Share failed:", err);
+                                                }
+                                            }}
+                                        >
+                                            Share Invite Link
+                                        </Button>
                                     )}
                                 </div>
                             ) : (

@@ -13,6 +13,7 @@ import { TournamentDetail } from './pages/TournamentDetail';
 import { LiveViewer } from './pages/LiveViewer';
 import { PlayerProfile } from './pages/PlayerProfile';
 import { Onboarding } from './pages/Onboarding';
+import { JoinTeam } from './pages/JoinTeam';
 import { MigrationPrompt } from './components/MigrationPrompt';
 import { matchesDB, tournamentsDB, playersDB, teamsDB, mergeUserData } from './utils/db';
 import { subscribeToAuthChanges } from './utils/authService';
@@ -44,6 +45,17 @@ function App() {
 
   const viewerId = getViewerId();
 
+  // 2. Detection for Join Team Link
+  const getJoinData = () => {
+    const params = new URLSearchParams(window.location.search);
+    const teamId = params.get('join');
+    const token = params.get('token');
+    if (teamId && token) return { teamId, token };
+    return null;
+  };
+
+  const joinData = getJoinData();
+
   if (viewerId) {
     return (
       <div className="app-container">
@@ -58,7 +70,7 @@ function App() {
     );
   }
 
-  const [currentScreen, setCurrentScreen] = useState('welcome');
+  const [currentScreen, setCurrentScreen] = useState(joinData ? 'join-team' : 'welcome');
   const [activeMatch, setActiveMatch] = useState(null);
   const [viewedMatch, setViewedMatch] = useState(null);
   const [selectedTournament, setSelectedTournament] = useState(null);
@@ -367,6 +379,18 @@ function App() {
             }}
           />
         );
+      case 'join-team':
+        return (
+          <JoinTeam
+            teamId={joinData?.teamId}
+            token={joinData?.token}
+            onFinish={() => {
+              // Clear URL params
+              window.history.replaceState({}, document.title, window.location.pathname);
+              setCurrentScreen('welcome');
+            }}
+          />
+        );
       default:
         return <div>Coming Soon...</div>;
     }
@@ -404,7 +428,7 @@ function App() {
           }
         }} />
       )}
-      <div style={{ background: 'var(--accent)', color: 'black', textAlign: 'center', fontSize: '0.6rem', fontWeight: 'bold' }}>VERSION 1.2.0 - FEATURE RELEASE</div>
+      <div style={{ background: 'var(--accent)', color: 'black', textAlign: 'center', fontSize: '0.6rem', fontWeight: 'bold' }}>VERSION 1.3.0 - INVITE SYSTEM RELEASE</div>
       <header className="main-header">
         <h1 className="logo" onClick={() => setCurrentScreen('welcome')} style={{ cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '8px' }}>
           <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"><path d="m3 9 9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"></path><polyline points="9 22 9 12 15 12 15 22"></polyline></svg>
