@@ -15,11 +15,19 @@ export const JoinTeam = ({ teamId, token, onFinish }) => {
 
     useEffect(() => {
         const loadInitialData = async () => {
+            console.log("[JoinTeam] Loading join data for Team:", teamId, "with Token:", token);
             try {
+                if (!teamId || !token) throw new Error("Missing team ID or invite token in URL.");
+
                 // 1. Validate team and token
                 const teamData = await fetchTeamById(teamId);
-                if (!teamData) throw new Error("Team not found or link is invalid.");
-                if (teamData.inviteToken !== token) throw new Error("This invite link has expired or is invalid.");
+                console.log("[JoinTeam] Firestore team result:", teamData);
+
+                if (!teamData) throw new Error("Team not found in cloud. Make sure the admin has synced the team.");
+                if (teamData.inviteToken !== token) {
+                    console.warn("[JoinTeam] Token mismatch. Expected:", teamData.inviteToken, "Got:", token);
+                    throw new Error("This invite link has expired or is invalid.");
+                }
                 setTeam(teamData);
 
                 // 2. Load local players to offer choice
