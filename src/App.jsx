@@ -404,7 +404,7 @@ function App() {
           }
         }} />
       )}
-      <div style={{ background: 'var(--accent)', color: 'black', textAlign: 'center', fontSize: '0.6rem', fontWeight: 'bold' }}>VERSION 1.1.0 - STABILITY RELEASE</div>
+      <div style={{ background: 'var(--accent)', color: 'black', textAlign: 'center', fontSize: '0.6rem', fontWeight: 'bold' }}>VERSION 1.2.0 - FEATURE RELEASE</div>
       <header className="main-header">
         <h1 className="logo" onClick={() => setCurrentScreen('welcome')} style={{ cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '8px' }}>
           <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"><path d="m3 9 9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"></path><polyline points="9 22 9 12 15 12 15 22"></polyline></svg>

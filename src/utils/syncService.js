@@ -1,4 +1,4 @@
-import { doc, setDoc, collection, query, where, getDocs } from "firebase/firestore";
+import { doc, setDoc, getDoc, collection, query, where, getDocs } from "firebase/firestore";
 import { db, auth } from "../firebase";
 
 /**
@@ -104,6 +104,23 @@ export const syncTeam = async (team) => {
         await setDoc(doc(db, "teams", team.id), team, { merge: true });
     } catch (error) {
         console.warn(`[Sync] Team failed:`, error.message);
+        throw error;
+    }
+};
+
+/**
+ * Fetch a single player by ID from Firestore.
+ */
+export const fetchPlayerById = async (playerId) => {
+    if (!playerId) return null;
+    try {
+        const playerDoc = await getDoc(doc(db, "players", playerId));
+        if (playerDoc.exists()) {
+            return { id: playerDoc.id, ...playerDoc.data() };
+        }
+        return null;
+    } catch (error) {
+        console.error("[Sync] Fetch player failed:", error.message);
         throw error;
     }
 };

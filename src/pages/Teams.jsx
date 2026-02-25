@@ -3,6 +3,7 @@ import { teamsDB } from '../utils/db';
 import { Button, Card, Input, EmptyState, TeamAvatar } from '../components/Common';
 import { generateId } from '../utils/utils';
 import { usePlayerMap } from '../hooks/usePlayers';
+import { fetchPlayerById } from '../utils/syncService';
 
 
 export const TeamList = ({ onSelectTeam, onAddTeam, onEditTeam, onSelectPlayer }) => {
@@ -220,6 +221,40 @@ export const TeamForm = ({ onSave, onCancel, teamToEdit = null }) => {
         }
     };
 
+    const handleLinkLookup = async (index, linkId) => {
+        // Immediate update
+        updatePlayer(index, { tempPhone: linkId }); // Using tempPhone as storage for the ID/link string
+
+        const id = linkId.trim();
+        if (id.length > 10) { // UUIDs/IDs are usually long
+            try {
+                // First check local DB
+                const { playersDB } = await import('../utils/db');
+                let existing = await playersDB.getById(id);
+
+                if (!existing) {
+                    // Try Firestore
+                    console.log(`[TeamForm] Looking up player by ID in cloud: ${id}`);
+                    existing = await fetchPlayerById(id);
+                    if (existing) {
+                        // Save locally for future use
+                        await playersDB.save(existing, true);
+                    }
+                }
+
+                if (existing) {
+                    updatePlayer(index, { resolvedPlayer: existing, tempName: existing.name });
+                } else {
+                    updatePlayer(index, { resolvedPlayer: null });
+                }
+            } catch (err) {
+                console.warn("Link lookup failed:", err);
+            }
+        } else {
+            updatePlayer(index, { resolvedPlayer: null });
+        }
+    };
+
     const handleSubmit = async (e) => {
         e.preventDefault();
         setError(null);
@@ -240,6 +275,9 @@ export const TeamForm = ({ onSave, onCancel, teamToEdit = null }) => {
             if (p.method === 'phone') {
                 const normalized = p.tempPhone.replace(/\D/g, '').slice(-10);
                 return normalized.length === 10 && p.tempName.trim();
+            }
+            if (p.method === 'link') {
+                return p.tempPhone.trim() && p.resolvedPlayer;
             }
             return p.tempName.trim();
         });
@@ -278,6 +316,10 @@ export const TeamForm = ({ onSave, onCancel, teamToEdit = null }) => {
                         };
                         await playersDB.save(newPlayer);
                         playerIds.push(newId);
+                    }
+                } else if (pInput.method === 'link') {
+                    if (pInput.resolvedPlayer) {
+                        playerIds.push(pInput.resolvedPlayer.id);
                     }
                 } else {
                     // Manual entry - always new ID for now as per "Never silently reuse IDs"
@@ -376,10 +418,10 @@ export const TeamForm = ({ onSave, onCancel, teamToEdit = null }) => {
                                 </button>
                                 <button
                                     type="button"
-                                    disabled
-                                    style={{ flex: 1, padding: '8px', borderRadius: '6px', border: '1px solid var(--glass-border)', background: 'var(--surface-light)', color: 'var(--text-secondary)', opacity: 0.5, cursor: 'not-allowed', fontSize: '0.8rem' }}
+                                    onClick={() => updatePlayer(index, { method: 'link' })}
+                                    style={{ flex: 1, padding: '8px', borderRadius: '6px', border: '1px solid var(--glass-border)', background: p.method === 'link' ? 'var(--primary)' : 'var(--surface-light)', color: p.method === 'link' ? 'white' : 'var(--text-secondary)', cursor: 'pointer', fontSize: '0.8rem' }}
                                 >
-                                    By Link (Soon)
+                                    By Link
                                 </button>
                             </div>
 
@@ -408,6 +450,30 @@ export const TeamForm = ({ onSave, onCancel, teamToEdit = null }) => {
                                                 onChange={(e) => updatePlayer(index, { tempName: e.target.value })}
                                                 disabled={isSaving || success}
                                             />
+                                        )
+                                    )}
+                                </div>
+                            ) : p.method === 'link' ? (
+                                <div>
+                                    <Input
+                                        placeholder="Enter Player ID or Link"
+                                        value={p.tempPhone}
+                                        onChange={(e) => handleLinkLookup(index, e.target.value)}
+                                        disabled={isSaving || success}
+                                    />
+                                    {p.resolvedPlayer ? (
+                                        <div style={{ display: 'flex', alignItems: 'center', gap: '10px', padding: '10px', background: 'rgba(34, 197, 94, 0.1)', borderRadius: '8px', border: '1px solid rgba(34, 197, 94, 0.2)' }}>
+                                            <span style={{ fontSize: '1.2rem' }}>👤</span>
+                                            <div>
+                                                <div style={{ fontWeight: 'bold' }}>{p.resolvedPlayer.name}</div>
+                                                <div style={{ fontSize: '0.7rem', color: '#22c55e' }}>Link Successful: Player Found</div>
+                                            </div>
+                                        </div>
+                                    ) : (
+                                        p.tempPhone.trim().length > 0 && (
+                                            <p style={{ fontSize: '0.7rem', color: 'var(--error)', marginTop: '-0.5rem' }}>
+                                                ❌ Player not found. Check the ID/Link.
+                                            </p>
                                         )
                                     )}
                                 </div>
