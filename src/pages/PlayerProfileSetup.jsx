@@ -1,0 +1,388 @@
+import React, { useState } from 'react';
+import { db } from '../firebase';
+import { doc, setDoc, serverTimestamp } from 'firebase/firestore';
+import { Button } from '../components/Common';
+
+export const PlayerProfileSetup = ({ user, initialData, onComplete, onSkip }) => {
+    const [step, setStep] = useState(1);
+    const [loading, setLoading] = useState(false);
+    const [formData, setFormData] = useState({
+        fullName: initialData?.fullName || user?.displayName || '',
+        dob: initialData?.dob || '',
+        city: initialData?.city || '',
+        profilePhotoUrl: initialData?.profilePhotoUrl || user?.photoURL || '',
+        roles: initialData?.roles || [],
+        battingStyle: initialData?.battingStyle || '',
+        bowlingStyle: initialData?.bowlingStyle || '',
+        jerseyNumber: initialData?.jerseyNumber || '',
+        scorerExperience: initialData?.scorerExperience || ''
+    });
+
+    const rolesList = [
+        { id: 'player', label: 'Player', icon: '🏏' },
+        { id: 'scorer', label: 'Scorer', icon: '📊' },
+        { id: 'umpire', label: 'Umpire', icon: '☝️' },
+        { id: 'organizer', label: 'Organizer', icon: '📅' }
+    ];
+
+    const toggleRole = (roleId) => {
+        setFormData(prev => ({
+            ...prev,
+            roles: prev.roles.includes(roleId)
+                ? prev.roles.filter(r => r !== roleId)
+                : [...prev.roles, roleId]
+        }));
+    };
+
+    const handleSave = async () => {
+        if (!formData.fullName || formData.roles.length === 0) {
+            alert("Name and Role are required!");
+            return;
+        }
+
+        setLoading(true);
+        try {
+            const userRef = doc(db, 'users', user.uid);
+            const profileData = {
+                uid: user.uid,
+                fullName: formData.fullName,
+                dob: formData.dob || null,
+                city: formData.city || null,
+                profilePhotoUrl: formData.profilePhotoUrl || null,
+                roles: formData.roles,
+                battingStyle: formData.roles.includes('player') ? formData.battingStyle : null,
+                bowlingStyle: formData.roles.includes('player') ? formData.bowlingStyle : null,
+                jerseyNumber: (formData.roles.includes('player') && formData.jerseyNumber) ? parseInt(formData.jerseyNumber) : null,
+                scorerExperience: (formData.roles.includes('scorer') && formData.scorerExperience) ? parseInt(formData.scorerExperience) : null,
+                profileCompleted: true,
+                createdAt: serverTimestamp(),
+                updatedAt: serverTimestamp()
+            };
+
+            await setDoc(userRef, profileData);
+            onComplete(profileData);
+        } catch (error) {
+            console.error("Error saving profile:", error);
+            alert("Failed to save profile. Please try again.");
+        } finally {
+            setLoading(false);
+        }
+    };
+
+    const handleSkip = async () => {
+        setLoading(true);
+        try {
+            const userRef = doc(db, 'users', user.uid);
+            const minimalData = {
+                uid: user.uid,
+                profileCompleted: false,
+                createdAt: serverTimestamp(),
+                updatedAt: serverTimestamp()
+            };
+            await setDoc(userRef, minimalData, { merge: true });
+            onSkip();
+        } catch (error) {
+            console.error("Error skipping profile:", error);
+            // Resilience: even if skip fails to save/timeout, we allow app access
+            onSkip();
+        } finally {
+            setLoading(false);
+        }
+    };
+
+    return (
+        <div className="profile-setup-overlay">
+            <div className="profile-setup-card">
+                <div className="setup-header">
+                    <h2>Setup Your Profile</h2>
+                    <p>Tell us a bit about your cricket life</p>
+                    <div className="step-indicator">
+                        <div className={`step-dot ${step === 1 ? 'active' : ''}`} />
+                        <div className={`step-dot ${step === 2 ? 'active' : ''}`} />
+                    </div>
+                </div>
+
+                <div className="setup-content">
+                    {step === 1 ? (
+                        <div className="setup-section fade-in">
+                            <h3 className="section-title">Step 1: Basic Details</h3>
+                            <div className="input-group">
+                                <label>Full Name *</label>
+                                <input
+                                    type="text"
+                                    placeholder="Enter your full name"
+                                    value={formData.fullName}
+                                    onChange={(e) => setFormData({ ...formData, fullName: e.target.value })}
+                                />
+                            </div>
+                            <div className="input-group">
+                                <label>Date of Birth</label>
+                                <input
+                                    type="date"
+                                    value={formData.dob}
+                                    onChange={(e) => setFormData({ ...formData, dob: e.target.value })}
+                                />
+                            </div>
+                            <div className="input-group">
+                                <label>City</label>
+                                <input
+                                    type="text"
+                                    placeholder="Which city do you play in?"
+                                    value={formData.city}
+                                    onChange={(e) => setFormData({ ...formData, city: e.target.value })}
+                                />
+                            </div>
+                            <div className="input-group">
+                                <label>Profile Photo URL</label>
+                                <input
+                                    type="text"
+                                    placeholder="https://..."
+                                    value={formData.profilePhotoUrl}
+                                    onChange={(e) => setFormData({ ...formData, profilePhotoUrl: e.target.value })}
+                                />
+                            </div>
+                            <div className="setup-actions">
+                                <Button className="btn-block" onClick={() => {
+                                    if (!formData.fullName) alert("Name is required");
+                                    else setStep(2);
+                                }}>Next Step</Button>
+                                <button className="skip-btn" onClick={handleSkip} disabled={loading}>Skip for now</button>
+                            </div>
+                        </div>
+                    ) : (
+                        <div className="setup-section fade-in">
+                            <h3 className="section-title">Step 2: Cricket Role</h3>
+                            <div className="roles-grid">
+                                {rolesList.map(role => (
+                                    <div
+                                        key={role.id}
+                                        className={`role-card ${formData.roles.includes(role.id) ? 'selected' : ''}`}
+                                        onClick={() => toggleRole(role.id)}
+                                    >
+                                        <span className="role-icon">{role.icon}</span>
+                                        <span className="role-label">{role.label}</span>
+                                    </div>
+                                ))}
+                            </div>
+
+                            {formData.roles.includes('player') && (
+                                <div className="role-details fade-in">
+                                    <div className="input-row">
+                                        <div className="input-group">
+                                            <label>Batting Style</label>
+                                            <select
+                                                value={formData.battingStyle}
+                                                onChange={(e) => setFormData({ ...formData, battingStyle: e.target.value })}
+                                            >
+                                                <option value="">Select</option>
+                                                <option value="Right-hand">Right-hand</option>
+                                                <option value="Left-hand">Left-hand</option>
+                                            </select>
+                                        </div>
+                                        <div className="input-group">
+                                            <label>Bowling Style</label>
+                                            <select
+                                                value={formData.bowlingStyle}
+                                                onChange={(e) => setFormData({ ...formData, bowlingStyle: e.target.value })}
+                                            >
+                                                <option value="">Select</option>
+                                                <option value="Right-arm Fast">Right-arm Fast</option>
+                                                <option value="Right-arm Medium">Right-arm Medium</option>
+                                                <option value="Right-arm Spin">Right-arm Spin</option>
+                                                <option value="Left-arm Fast">Left-arm Fast</option>
+                                                <option value="Left-arm Medium">Left-arm Medium</option>
+                                                <option value="Left-arm Spin">Left-arm Spin</option>
+                                            </select>
+                                        </div>
+                                    </div>
+                                    <div className="input-group">
+                                        <label>Jersey Number</label>
+                                        <input
+                                            type="number"
+                                            placeholder="e.g. 7"
+                                            value={formData.jerseyNumber}
+                                            onChange={(e) => setFormData({ ...formData, jerseyNumber: e.target.value })}
+                                        />
+                                    </div>
+                                </div>
+                            )}
+
+                            {formData.roles.includes('scorer') && (
+                                <div className="role-details fade-in">
+                                    <div className="input-group">
+                                        <label>Years of Scorer Experience</label>
+                                        <input
+                                            type="number"
+                                            placeholder="e.g. 2"
+                                            value={formData.scorerExperience}
+                                            onChange={(e) => setFormData({ ...formData, scorerExperience: e.target.value })}
+                                        />
+                                    </div>
+                                </div>
+                            )}
+
+                            <div className="setup-actions">
+                                <Button className="btn-block" onClick={handleSave} disabled={loading}>
+                                    {loading ? 'Saving...' : 'Finish & Continue'}
+                                </Button>
+                                <button className="back-btn" onClick={() => setStep(1)}>Back</button>
+                            </div>
+                        </div>
+                    )}
+                </div>
+            </div>
+
+            <style>{`
+                .profile-setup-overlay {
+                    position: fixed;
+                    inset: 0;
+                    background: rgba(10, 10, 12, 0.95);
+                    backdrop-filter: blur(10px);
+                    z-index: 2000;
+                    display: flex;
+                    align-items: center;
+                    justify-content: center;
+                    padding: 1.5rem;
+                }
+                .profile-setup-card {
+                    background: var(--bg-card);
+                    width: 100%;
+                    max-width: 450px;
+                    border-radius: 24px;
+                    border: 1px solid rgba(255, 255, 255, 0.1);
+                    padding: 2rem;
+                    box-shadow: 0 20px 40px rgba(0,0,0,0.4);
+                    max-height: 90vh;
+                    overflow-y: auto;
+                }
+                .setup-header {
+                    text-align: center;
+                    margin-bottom: 2rem;
+                }
+                .setup-header h2 {
+                    font-size: 1.75rem;
+                    font-weight: 800;
+                    margin-bottom: 0.5rem;
+                }
+                .setup-header p {
+                    color: var(--text-secondary);
+                    font-size: 0.9rem;
+                }
+                .step-indicator {
+                    display: flex;
+                    justify-content: center;
+                    gap: 8px;
+                    margin-top: 1rem;
+                }
+                .step-dot {
+                    width: 24px;
+                    height: 4px;
+                    background: rgba(255,255,255,0.1);
+                    border-radius: 2px;
+                    transition: all 0.3s;
+                }
+                .step-dot.active {
+                    background: var(--stadium-highlight);
+                    width: 32px;
+                }
+                .section-title {
+                    font-size: 1.1rem;
+                    margin-bottom: 1.5rem;
+                    font-weight: 700;
+                    color: var(--stadium-highlight);
+                }
+                .input-group {
+                    margin-bottom: 1.25rem;
+                }
+                .input-group label {
+                    display: block;
+                    font-size: 0.8rem;
+                    margin-bottom: 0.5rem;
+                    color: var(--text-secondary);
+                    font-weight: 600;
+                    text-transform: uppercase;
+                    letter-spacing: 0.5px;
+                }
+                .input-group input, .input-group select {
+                    width: 100%;
+                    background: rgba(255,255,255,0.05);
+                    border: 1px solid rgba(255,255,255,0.1);
+                    border-radius: 12px;
+                    padding: 12px 16px;
+                    color: white;
+                    font-size: 0.95rem;
+                    transition: border-color 0.2s;
+                }
+                .input-group input:focus {
+                    border-color: var(--stadium-highlight);
+                    outline: none;
+                }
+                .roles-grid {
+                    display: grid;
+                    grid-template-columns: 1fr 1fr;
+                    gap: 1rem;
+                    margin-bottom: 1.5rem;
+                }
+                .role-card {
+                    background: rgba(255,255,255,0.05);
+                    border: 1px solid rgba(255,255,255,0.1);
+                    border-radius: 16px;
+                    padding: 1.25rem;
+                    display: flex;
+                    flex-direction: column;
+                    align-items: center;
+                    gap: 0.75rem;
+                    cursor: pointer;
+                    transition: all 0.2s;
+                }
+                .role-card:hover {
+                    background: rgba(255,255,255,0.08);
+                }
+                .role-card.selected {
+                    background: rgba(74, 222, 128, 0.1);
+                    border-color: var(--stadium-highlight);
+                    box-shadow: 0 0 15px rgba(74, 222, 128, 0.2);
+                }
+                .role-icon { font-size: 1.5rem; }
+                .role-label { font-size: 0.85rem; font-weight: 600; }
+                
+                .role-details {
+                    background: rgba(0,0,0,0.2);
+                    padding: 1.25rem;
+                    border-radius: 16px;
+                    margin-bottom: 1.5rem;
+                    border: 1px solid rgba(255,255,255,0.05);
+                }
+                .input-row {
+                    display: grid;
+                    grid-template-columns: 1fr 1fr;
+                    gap: 1rem;
+                }
+                .setup-actions {
+                    margin-top: 2rem;
+                    display: flex;
+                    flex-direction: column;
+                    gap: 0.75rem;
+                }
+                .skip-btn, .back-btn {
+                    background: transparent;
+                    border: none;
+                    color: var(--text-secondary);
+                    font-size: 0.85rem;
+                    padding: 8px;
+                    cursor: pointer;
+                    text-decoration: underline;
+                }
+                .skip-btn:hover, .back-btn:hover { color: white; }
+
+                .fade-in {
+                    animation: fadeIn 0.4s ease-out;
+                }
+                @keyframes fadeIn {
+                    from { opacity: 0; transform: translateY(10px); }
+                    to { opacity: 1; transform: translateY(0); }
+                }
+            `}</style>
+        </div>
+    );
+};
