@@ -5,7 +5,7 @@ import { signInWithGoogle, logOut } from '../utils/authService';
 import { pullUserData } from '../utils/syncService';
 import { trackEvent, ANALYTICS_EVENTS } from '../utils/analytics';
 
-export const Settings = ({ user, animationsEnabled, onToggleAnimations, onResetComplete }) => {
+export const Settings = ({ user, userProfile, onEditProfile, animationsEnabled, onToggleAnimations, onResetComplete }) => {
     const [isSyncing, setIsSyncing] = useState(false);
     const [lastSynced, setLastSynced] = useState(() => localStorage.getItem('lastSyncedTime') || 'Never');
 
@@ -170,6 +170,34 @@ export const Settings = ({ user, animationsEnabled, onToggleAnimations, onResetC
                                 </div>
                             </div>
                         )}
+                    </div>
+                </Card>
+
+                <Card onClick={onEditProfile} style={{ cursor: 'pointer', position: 'relative', overflow: 'hidden' }}>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                        <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
+                            <div style={{ fontSize: '1.5rem' }}>👤</div>
+                            <div>
+                                <h4 style={{ margin: 0 }}>My Cricket Profile</h4>
+                                <p style={{ margin: '4px 0 0', fontSize: '0.8rem', color: 'var(--text-secondary)' }}>
+                                    {userProfile?.profileCompleted ? 'Update your roles and styles' : 'Complete your profile to unlock features'}
+                                </p>
+                            </div>
+                        </div>
+                        <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                            {user && userProfile?.profileCompleted === false && (
+                                <span style={{
+                                    background: 'var(--error)',
+                                    color: 'white',
+                                    fontSize: '0.65rem',
+                                    fontWeight: 'bold',
+                                    padding: '2px 8px',
+                                    borderRadius: '10px',
+                                    textTransform: 'uppercase'
+                                }}>Action Required</span>
+                            )}
+                            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" style={{ opacity: 0.5 }}><polyline points="9 18 15 12 9 6"></polyline></svg>
+                        </div>
                     </div>
                 </Card>
 
