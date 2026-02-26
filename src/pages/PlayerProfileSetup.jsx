@@ -36,7 +36,7 @@ export const PlayerProfileSetup = ({ user, initialData, onComplete, onSkip }) =>
 
     const handleSave = async () => {
         if (!formData.fullName || formData.roles.length === 0) {
-            alert("Name and at least one Role are required!");
+            alert("Name and Role are required!");
             return;
         }
 
@@ -76,13 +76,14 @@ export const PlayerProfileSetup = ({ user, initialData, onComplete, onSkip }) =>
             const minimalData = {
                 uid: user.uid,
                 profileCompleted: false,
-                createdAt: serverTimestamp()
+                createdAt: serverTimestamp(),
+                updatedAt: serverTimestamp()
             };
             await setDoc(userRef, minimalData, { merge: true });
             onSkip();
         } catch (error) {
             console.error("Error skipping profile:", error);
-            // Even if skip fails to save to Firestore, we allow app usage
+            // Resilience: even if skip fails to save/timeout, we allow app access
             onSkip();
         } finally {
             setLoading(false);

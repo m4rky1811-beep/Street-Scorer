@@ -56,6 +56,12 @@ export const Settings = ({ user, userProfile, onEditProfile, animationsEnabled, 
         );
 
         if (confirmReset) {
+            const doubleConfirm = window.prompt("To proceed, please type 'RESET' in all caps:");
+            if (doubleConfirm !== 'RESET') {
+                if (doubleConfirm !== null) alert("Invalid confirmation. Reset cancelled.");
+                return;
+            }
+
             try {
                 await resetAllData();
                 try {
@@ -63,10 +69,6 @@ export const Settings = ({ user, userProfile, onEditProfile, animationsEnabled, 
                 } catch (e) {
                     console.warn("Could not clear localStorage:", e);
                 }
-                // Persist the animation setting even after reset if we want, 
-                // but the prompt says "Clear localStorage settings". 
-                // I'll clear everything and then re-save the animation setting if it's supposed to stay.
-                // However, a "Reset All Data" usually means a clean slate.
                 alert("All data has been cleared.");
                 if (onResetComplete) onResetComplete();
             } catch (error) {
@@ -76,202 +78,233 @@ export const Settings = ({ user, userProfile, onEditProfile, animationsEnabled, 
         }
     };
 
+    const scorerName = localStorage.getItem('scorerName') || 'Guest Scorer';
+
     return (
-        <div className="settings-screen" style={{ animation: 'fadeIn 0.5s ease-out' }}>
+        <div className="settings-screen" style={{ animation: 'fadeIn 0.5s ease-out', paddingBottom: '3rem' }}>
             <h2 style={{ marginBottom: '1.5rem' }}>Settings</h2>
 
-            <div style={{ display: 'grid', gap: '1.5rem' }}>
-                <Card style={{ border: user ? '1px solid rgba(74, 222, 128, 0.2)' : '1px solid var(--glass-border)' }}>
+            <div style={{ display: 'grid', gap: '1rem' }}>
+                {/* 1. My Profile / Scorer Identity */}
+                <Card onClick={onEditProfile} style={{ cursor: 'pointer', position: 'relative', overflow: 'hidden', padding: '1.25rem', border: '1px solid var(--glass-border)' }}>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '1.25rem' }}>
+                        {userProfile?.profilePhotoUrl || user?.photoURL ? (
+                            <img
+                                src={userProfile?.profilePhotoUrl || user?.photoURL}
+                                alt="Profile"
+                                style={{ width: '60px', height: '60px', borderRadius: '16px', objectFit: 'cover', border: '2px solid var(--stadium-highlight)' }}
+                            />
+                        ) : (
+                            <div style={{
+                                width: '60px',
+                                height: '60px',
+                                borderRadius: '16px',
+                                background: 'linear-gradient(135deg, var(--primary) 0%, var(--accent) 100%)',
+                                display: 'flex',
+                                alignItems: 'center',
+                                justifyContent: 'center',
+                                fontSize: '1.8rem',
+                                color: 'white',
+                                fontWeight: 'bold'
+                            }}>
+                                {(userProfile?.fullName || user?.displayName || scorerName || 'S')[0].toUpperCase()}
+                            </div>
+                        )}
+                        <div style={{ flex: 1 }}>
+                            <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginBottom: '2px' }}>
+                                <h3 style={{ margin: 0, fontSize: '1.1rem', fontWeight: 800 }}>
+                                    {user ? "My Profile" : "Scorer Name"}
+                                </h3>
+                                {user && userProfile?.profileCompleted === false && (
+                                    <span style={{ background: 'var(--error)', color: 'white', fontSize: '0.55rem', fontWeight: 'bold', padding: '1px 5px', borderRadius: '4px' }}>INCOMPLETE</span>
+                                )}
+                            </div>
+
+                            <div style={{ display: 'flex', flexDirection: 'column', gap: '2px' }}>
+                                <span style={{ fontSize: '0.85rem', color: 'var(--stadium-highlight)', fontWeight: 600 }}>
+                                    {(() => {
+                                        if (!user) return scorerName;
+
+                                        const isPlayer = userProfile?.roles?.includes('player');
+                                        if (isPlayer && userProfile.battingStyle && userProfile.bowlingStyle) {
+                                            return `${userProfile.battingStyle.split('-')[0]} All-Rounder`;
+                                        } else if (isPlayer && userProfile.battingStyle) {
+                                            return `${userProfile.battingStyle.split('-')[0]} Batsman`;
+                                        } else if (isPlayer && userProfile.bowlingStyle) {
+                                            return `${userProfile.bowlingStyle.split('-')[0]} Bowler`;
+                                        }
+
+                                        return userProfile?.fullName || user.displayName || 'Set Profile';
+                                    })()}
+                                </span>
+                                <span style={{ fontSize: '0.75rem', color: 'var(--text-secondary)', display: 'flex', alignItems: 'center', gap: '4px' }}>
+                                    {user ? (
+                                        <>
+                                            {userProfile?.city && (
+                                                <><span>📍 {userProfile.city}</span></>
+                                            )}
+                                            {userProfile?.city && userProfile?.jerseyNumber && <span> • </span>}
+                                            {userProfile?.jerseyNumber && (
+                                                <span>#{userProfile.jerseyNumber}</span>
+                                            )}
+                                            {!userProfile?.city && !userProfile?.jerseyNumber && (
+                                                <span>Cricket Identity</span>
+                                            )}
+                                        </>
+                                    ) : (
+                                        <span>Local Device Profile</span>
+                                    )}
+                                </span>
+                            </div>
+                        </div>
+                        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" style={{ opacity: 0.3 }}><polyline points="9 18 15 12 9 6"></polyline></svg>
+                    </div>
+                </Card>
+
+                {/* 2. Account / Login Section */}
+                <Card style={{ border: '1px solid var(--glass-border)' }}>
                     <div style={{ display: 'flex', flexDirection: 'column', gap: '1rem' }}>
                         <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
-                            {user?.photoURL ? (
-                                <img src={user.photoURL} alt="Avatar" style={{ width: '40px', height: '40px', borderRadius: '50%' }} />
-                            ) : (
-                                <div style={{ width: '40px', height: '40px', borderRadius: '50%', background: 'var(--primary)', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: '1.2rem' }}>👤</div>
-                            )}
+                            <div style={{ width: '36px', height: '36px', borderRadius: '50%', background: 'rgba(255,255,255,0.05)', display: 'flex', alignItems: 'center', justifyContent: 'center', border: '1px solid var(--glass-border)' }}>👤</div>
                             <div>
-                                <h4 style={{ margin: 0 }}>{user ? (user.displayName || 'Street Scorer') : 'Guest Account'}</h4>
-                                <p style={{ margin: '2px 0 0', fontSize: '0.75rem', color: 'var(--text-secondary)' }}>
-                                    {user ? user.email : "Sign in to backup your data."}
+                                <h4 style={{ margin: 0, fontSize: '0.95rem' }}>Account Status</h4>
+                                <p style={{ margin: '2px 0 0', fontSize: '0.75rem', color: 'var(--text-secondary)', lineHeight: '1.4' }}>
+                                    {user ? `Securely synced to ${user.email}` : (
+                                        <>
+                                            Your data is stored only on this device.<br />
+                                            Sign in to sync across devices.
+                                        </>
+                                    )}
                                 </p>
                             </div>
                         </div>
 
-                        {user && (
-                            <div style={{
-                                padding: '12px',
-                                background: 'rgba(255,255,255,0.03)',
-                                borderRadius: '8px',
-                                border: '1px solid var(--glass-border)'
-                            }}>
-                                <p style={{ margin: '0 0 8px', fontSize: '0.75rem', color: 'var(--text-secondary)', fontWeight: 'bold', textTransform: 'uppercase' }}>Account Profile</p>
-                                <div style={{ fontSize: '0.9rem', marginBottom: '4px' }}><b>Provider:</b> {user.providerData?.[0]?.providerId || 'password'}</div>
-                                <div style={{ fontSize: '0.9rem' }}><b>User ID:</b> <code style={{ fontSize: '0.7rem', opacity: 0.5 }}>{user.uid.substring(0, 12)}...</code></div>
-                            </div>
-                        )}
-
                         {!user ? (
-                            <Button
+                            <button
                                 onClick={handleLogin}
                                 style={{
-                                    background: 'var(--primary)',
+                                    background: 'white',
+                                    color: '#000',
                                     display: 'flex',
                                     alignItems: 'center',
                                     justifyContent: 'center',
-                                    gap: '10px',
-                                    padding: '12px'
+                                    gap: '12px',
+                                    padding: '12px',
+                                    borderRadius: '12px',
+                                    border: '1px solid #e0e0e0',
+                                    fontWeight: 'bold',
+                                    fontSize: '0.9rem',
+                                    cursor: 'pointer',
+                                    boxShadow: '0 2px 4px rgba(0,0,0,0.05)'
                                 }}
                             >
                                 <img src="https://www.gstatic.com/firebasejs/ui/2.0.0/images/auth/google.svg" width="18" height="18" alt="Google" />
-                                Sign in with Google
-                            </Button>
+                                Login with Google
+                            </button>
                         ) : (
                             <Button
                                 variant="secondary"
                                 onClick={handleLogout}
-                                style={{ padding: '8px 12px', fontSize: '0.85rem' }}
+                                style={{ padding: '8px', fontSize: '0.8rem', borderRadius: '10px' }}
                             >
                                 Sign Out
                             </Button>
                         )}
-
-                        {user && (
-                            <div style={{ display: 'grid', gap: '0.8rem', marginTop: '4px' }}>
-                                <div style={{
-                                    fontSize: '0.7rem',
-                                    color: 'var(--stadium-highlight)',
-                                    padding: '8px',
-                                    background: 'rgba(74, 222, 128, 0.1)',
-                                    borderRadius: '6px',
-                                    textAlign: 'center',
-                                    display: 'flex',
-                                    alignItems: 'center',
-                                    justifyContent: 'center',
-                                    gap: '6px'
-                                }}>
-                                    <span>✅ Cloud Mirroring Active</span>
-                                </div>
-                                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontSize: '0.75rem', padding: '0 4px' }}>
-                                    <span style={{ color: 'var(--text-secondary)' }}>Last Synced: {lastSynced}</span>
-                                    <button
-                                        onClick={handleSyncNow}
-                                        disabled={isSyncing}
-                                        style={{
-                                            background: 'none',
-                                            border: 'none',
-                                            color: 'var(--primary)',
-                                            fontWeight: 'bold',
-                                            cursor: 'pointer',
-                                            opacity: isSyncing ? 0.5 : 1
-                                        }}
-                                    >
-                                        {isSyncing ? 'Syncing...' : 'Sync Now'}
-                                    </button>
-                                </div>
-                            </div>
-                        )}
                     </div>
                 </Card>
 
-                <Card onClick={onEditProfile} style={{ cursor: 'pointer', position: 'relative', overflow: 'hidden' }}>
+                {/* 3. Cloud Sync Section (Only if logged in) */}
+                {user && (
+                    <Card style={{ border: '1px solid rgba(74, 222, 128, 0.2)' }}>
+                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                            <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
+                                <div style={{ fontSize: '1.2rem' }}>☁️</div>
+                                <div>
+                                    <h4 style={{ margin: 0, fontSize: '0.95rem' }}>Cloud Sync</h4>
+                                    <p style={{ margin: '2px 0 0', fontSize: '0.75rem', color: 'var(--text-secondary)' }}>
+                                        Last Synced: {lastSynced}
+                                    </p>
+                                </div>
+                            </div>
+                            <button
+                                onClick={handleSyncNow}
+                                disabled={isSyncing}
+                                style={{
+                                    background: 'none',
+                                    border: 'none',
+                                    color: 'var(--stadium-highlight)',
+                                    fontWeight: 'bold',
+                                    cursor: 'pointer',
+                                    opacity: isSyncing ? 0.5 : 1
+                                }}
+                            >
+                                {isSyncing ? 'Syncing...' : 'Sync Now'}
+                            </button>
+                        </div>
+                    </Card>
+                )}
+
+                {/* 4. Enable Animations */}
+                <Card style={{ border: '1px solid var(--glass-border)' }}>
                     <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
                         <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
-                            <div style={{ fontSize: '1.5rem' }}>👤</div>
+                            <div style={{ fontSize: '1.2rem' }}>✨</div>
                             <div>
-                                <h4 style={{ margin: 0 }}>My Cricket Profile</h4>
-                                <p style={{ margin: '4px 0 0', fontSize: '0.8rem', color: 'var(--text-secondary)' }}>
-                                    {userProfile?.profileCompleted ? 'Update your roles and styles' : 'Complete your profile to unlock features'}
+                                <h4 style={{ margin: 0, fontSize: '0.95rem' }}>Enable Animations</h4>
+                                <p style={{ margin: '4px 0 0', fontSize: '0.75rem', color: 'var(--text-secondary)' }}>
+                                    Smooth transitions and scoring effects
                                 </p>
                             </div>
                         </div>
-                        <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-                            {user && userProfile?.profileCompleted === false && (
-                                <span style={{
-                                    background: 'var(--error)',
-                                    color: 'white',
-                                    fontSize: '0.65rem',
-                                    fontWeight: 'bold',
-                                    padding: '2px 8px',
-                                    borderRadius: '10px',
-                                    textTransform: 'uppercase'
-                                }}>Action Required</span>
-                            )}
-                            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" style={{ opacity: 0.5 }}><polyline points="9 18 15 12 9 6"></polyline></svg>
-                        </div>
-                    </div>
-                </Card>
-
-                <Card>
-                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                        <div>
-                            <h4 style={{ margin: 0 }}>Enable Animations</h4>
-                            <p style={{ margin: '4px 0 0', fontSize: '0.8rem', color: 'var(--text-secondary)' }}>
-                                Smooth transitions and scoring effects
-                            </p>
-                        </div>
-                        <label className="switch" style={{
-                            position: 'relative',
-                            display: 'inline-block',
-                            width: '50px',
-                            height: '24px'
-                        }}>
-                            <input
-                                type="checkbox"
-                                checked={animationsEnabled}
-                                onChange={(e) => onToggleAnimations(e.target.checked)}
-                                style={{ opacity: 0, width: 0, height: 0 }}
-                            />
-                            <span className="slider" style={{
-                                position: 'absolute',
+                        <div
+                            onClick={() => onToggleAnimations(!animationsEnabled)}
+                            style={{
+                                width: '44px',
+                                height: '24px',
+                                background: animationsEnabled ? 'var(--stadium-highlight)' : 'rgba(255,255,255,0.1)',
+                                borderRadius: '12px',
+                                position: 'relative',
                                 cursor: 'pointer',
-                                top: 0, left: 0, right: 0, bottom: 0,
-                                backgroundColor: animationsEnabled ? 'var(--primary)' : '#ccc',
-                                transition: '0.4s',
-                                borderRadius: '24px'
-                            }}>
-                                <span style={{
-                                    position: 'absolute',
-                                    content: '""',
-                                    height: '18px',
-                                    width: '18px',
-                                    left: animationsEnabled ? '28px' : '4px',
-                                    bottom: '3px',
-                                    backgroundColor: 'white',
-                                    transition: '0.4s',
-                                    borderRadius: '50%'
-                                }}></span>
-                            </span>
-                        </label>
+                                transition: 'all 0.3s'
+                            }}
+                        >
+                            <div style={{
+                                width: '20px',
+                                height: '20px',
+                                background: 'white',
+                                borderRadius: '50%',
+                                position: 'absolute',
+                                top: '2px',
+                                left: animationsEnabled ? '22px' : '2px',
+                                transition: 'all 0.3s'
+                            }} />
+                        </div>
                     </div>
                 </Card>
 
-                <Card style={{ border: '1px solid rgba(239, 68, 68, 0.2)', padding: '24px' }}>
-                    <h4 style={{ margin: '0 0 12px', color: 'var(--error)' }}>Danger Zone</h4>
-                    <p style={{ margin: '0 0 2rem', fontSize: '0.85rem', color: 'var(--text-secondary)' }}>
-                        Deleting data is permanent. Use with caution.
-                    </p>
-                    <Button
-                        onClick={handleReset}
-                        style={{
-                            backgroundColor: 'rgba(239, 68, 68, 0.05)',
-                            color: 'var(--error)',
-                            border: '1px solid var(--error)',
-                            fontSize: '0.95rem',
-                            padding: '16px'
-                        }}
-                    >
-                        🗑️ Reset All Data
-                    </Button>
-                </Card>
-
-                <div style={{ textAlign: 'center', marginTop: '1rem' }}>
-                    <p style={{ fontSize: '0.75rem', color: 'var(--text-secondary)' }}>
-                        StreetScorer v1.0.0
-                    </p>
-                    <p style={{ fontSize: '0.7rem', color: 'rgba(255,255,255,0.1)', marginTop: '4px' }}>
-                        Designed for the streets.
-                    </p>
+                {/* 5. Danger Zone */}
+                <div style={{ marginTop: '2.5rem' }}>
+                    <p style={{ margin: '0 0 10px 5px', fontSize: '0.75rem', fontWeight: 800, color: 'var(--error)', letterSpacing: '1px', textTransform: 'uppercase' }}>Danger Zone</p>
+                    <Card style={{ border: '1px solid rgba(239, 68, 68, 0.2)', background: 'rgba(239, 68, 68, 0.02)' }}>
+                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                            <div>
+                                <h4 style={{ margin: 0, fontSize: '0.95rem', color: 'var(--error)' }}>Reset All Data</h4>
+                                <p style={{ margin: '4px 0 0', fontSize: '0.75rem', color: 'var(--text-secondary)' }}>Permanently delete all matches and players</p>
+                            </div>
+                            <Button
+                                variant="danger"
+                                onClick={handleReset}
+                                style={{ padding: '8px 16px', fontSize: '0.8rem' }}
+                            >
+                                Reset Data
+                            </Button>
+                        </div>
+                    </Card>
                 </div>
+            </div>
+
+            <div style={{ marginTop: '3rem', textAlign: 'center', opacity: 0.4 }}>
+                <p style={{ margin: 0, fontSize: '0.7rem', fontWeight: 600 }}>StreetScorer v1.3.0</p>
             </div>
         </div>
     );

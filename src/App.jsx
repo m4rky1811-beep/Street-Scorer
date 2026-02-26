@@ -191,9 +191,13 @@ function App() {
             }
           } catch (err) {
             console.error("[App] Profile Check Error:", err);
-            // Resilience: If read fails, don't block the user
+            // Non-blocking Flow: default to 'skipped' on error
             setProfileStatus('skipped');
           }
+        } else {
+          // If already prompted this session, we don't need to re-check status for redirection purposes
+          // But we should set checking to skipped/complete if it was pending
+          if (profileStatus === 'checking') setProfileStatus('skipped');
         }
 
         // Trigger migration check OR initial sync on login
@@ -479,20 +483,48 @@ function App() {
       )}
       <div style={{ background: 'var(--accent)', color: 'black', textAlign: 'center', fontSize: '0.6rem', fontWeight: 'bold' }}>VERSION 1.3.0 - INVITE SYSTEM RELEASE</div>
       <header className="main-header">
-        <h1 className="logo" onClick={() => setCurrentScreen('welcome')} style={{ cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '8px' }}>
+        <h1 className="logo" onClick={() => setCurrentScreen('welcome')} style={{ cursor: 'pointer', display: 'flex', alignItems: 'center', gap: '8px' }}>
           <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"><path d="m3 9 9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"></path><polyline points="9 22 9 12 15 12 15 22"></polyline></svg>
           <div>Street<span>Scorer</span></div>
         </h1>
-        {pendingCount > 0 && (
-          <div className="sync-indicator" title={`${pendingCount} items pending sync`} onClick={processSyncQueue}>
-            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round" className="spinning"><path d="M21 12a9 9 0 1 1-6.21-8.58"></path><path d="M22 2v6h-6"></path></svg>
-            <span style={{ fontSize: '0.65rem', fontWeight: 'bold' }}>{pendingCount}</span>
-          </div>
-        )}
+
+        <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
+          {user && (
+            <div style={{ display: 'flex', alignItems: 'center', gap: '8px', background: 'rgba(255,255,255,0.05)', padding: '4px 10px', borderRadius: '20px', border: '1px solid rgba(255,255,255,0.1)' }}>
+              <span style={{ fontSize: '0.75rem', fontWeight: 600, color: 'var(--text-secondary)' }}>
+                Hi, {(userProfile?.fullName || user.displayName || 'Friend').split(' ')[0]}
+              </span>
+              {(userProfile?.profilePhotoUrl || user.photoURL) ? (
+                <img
+                  src={userProfile?.profilePhotoUrl || user.photoURL}
+                  alt="Avatar"
+                  style={{ width: '20px', height: '20px', borderRadius: '50%', objectFit: 'cover', border: '1px solid var(--stadium-highlight)' }}
+                />
+              ) : (
+                <div style={{ fontSize: '0.8rem' }}>👤</div>
+              )}
+            </div>
+          )}
+
+          {pendingCount > 0 && (
+            <div className="sync-indicator" title={`${pendingCount} items pending sync`} onClick={processSyncQueue}>
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round" className="spinning"><path d="M21 12a9 9 0 1 1-6.21-8.58"></path><path d="M22 2v6h-6"></path></svg>
+              <span style={{ fontSize: '0.65rem', fontWeight: 'bold' }}>{pendingCount}</span>
+            </div>
+          )}
+        </div>
       </header>
 
       <main className={`content ${(currentScreen === 'scoring' && activeMatch?.status === 'LIVE') ? 'scoring-layout-active' : ''}`}>
         <div className={`container ${(currentScreen === 'scoring' && activeMatch?.status === 'LIVE') ? 'scoring-container-active' : ''}`}>
+          {/* Profile Setup Onboarding Logic */}
+          {profileStatus === 'checking' && user && (
+            <div style={{ position: 'fixed', top: '10px', right: '10px', zIndex: 3000, background: 'rgba(0,0,0,0.5)', padding: '4px 8px', borderRadius: '12px', fontSize: '0.6rem', color: 'var(--stadium-highlight)', display: 'flex', alignItems: 'center', gap: '6px' }}>
+              <div className="spinning" style={{ width: '10px', height: '10px', border: '2px solid var(--stadium-highlight)', borderTopColor: 'transparent', borderRadius: '50%' }} />
+              Syncing Profile...
+            </div>
+          )}
+
           {profileStatus === 'incomplete' && user && !hasPromptedProfile && currentScreen !== 'player-profile-setup' ? (
             <PlayerProfileSetup
               user={user}
