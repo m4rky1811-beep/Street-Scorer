@@ -371,54 +371,82 @@ export const calculateTournamentLeaderboards = (matches, teams, playerMap = {}) 
     const safeMatches = Array.isArray(matches) ? matches : [];
     const safePlayerMap = playerMap || {};
 
-    // Initialize all players from all teams
+    // Helper to get or create player stat entry
+    const getStatEntry = (playerId, fallbackName, teamNameFallback) => {
+        if (!playerStats[playerId]) {
+            const registryPlayer = safePlayerMap[playerId];
+            playerStats[playerId] = {
+                id: playerId,
+                name: (registryPlayer?.name && registryPlayer.name !== 'Unknown') ? registryPlayer.name : (fallbackName || 'Unknown'),
+                teamName: teamNameFallback || 'Unknown Team',
+                runs: 0,
+                wickets: 0,
+                matches: 0,
+                catches: 0,
+                ballsFaced: 0
+            };
+        } else {
+            // Update name if we found a better one in stats
+            if (playerStats[playerId].name === 'Unknown' && fallbackName && fallbackName !== 'Unknown') {
+                playerStats[playerId].name = fallbackName;
+            }
+            // Update teamName if it was Unknown and we now have a better one
+            if (playerStats[playerId].teamName === 'Unknown Team' && teamNameFallback && teamNameFallback !== 'Unknown Team') {
+                playerStats[playerId].teamName = teamNameFallback;
+            }
+        }
+        return playerStats[playerId];
+    };
+
+    // Initialize team name lookup
+    const teamNameMap = safeTeams.reduce((acc, t) => {
+        if (t && t.id) acc[t.id] = t.name;
+        return acc;
+    }, {});
+
+    // Initialize from teams first
     safeTeams.forEach(team => {
         if (!team || !team.players) return;
         team.players.forEach(pRef => {
             if (!pRef) return;
             const pId = typeof pRef === 'string' ? pRef : pRef.id;
-            const player = safePlayerMap[pId] || { id: pId, name: 'Unknown' };
-
-            if (!player || !player.id) return;
-
-            playerStats[player.id] = {
-                id: player.id,
-                name: player.name || 'Unknown',
-                teamName: team.name,
-                runs: 0,
-                wickets: 0,
-                matches: 0,
-                catches: 0, // Placeholder
-                ballsFaced: 0
-            };
+            getStatEntry(pId, null, team.name);
         });
     });
 
     const completedMatches = safeMatches.filter(m => m && m.status === 'COMPLETED');
 
     completedMatches.forEach(match => {
-        // Track which players participated in this match
         const playersInMatch = new Set();
+
+        // Map team IDs to names for this match specifically
+        const teamAMame = teamNameMap[match.teamA?.id] || match.teamA?.name || 'Unknown Team';
+        const teamBMame = teamNameMap[match.teamB?.id] || match.teamB?.name || 'Unknown Team';
 
         (match?.innings || []).forEach(innings => {
             if (!innings) return;
+            const battingTeamName = innings.battingTeamId === match.teamA?.id ? teamAMame : (innings.battingTeamId === match.teamB?.id ? teamBMame : 'Unknown Team');
+            const bowlingTeamName = innings.bowlingTeamId === match.teamA?.id ? teamAMame : (innings.bowlingTeamId === match.teamB?.id ? teamBMame : 'Unknown Team');
+
             // Batting Stats
             (innings.battingStats || []).forEach(stat => {
-                if (stat && (stat.runs > 0 || stat.balls > 0 || stat.dismissed)) {
-                    playersInMatch.add(stat.id);
-                    if (playerStats[stat.id]) {
-                        playerStats[stat.id].runs += (stat.runs || 0);
-                        playerStats[stat.id].ballsFaced += (stat.balls || 0);
+                if (stat && stat.id) {
+                    const entry = getStatEntry(stat.id, stat.name, battingTeamName);
+                    if (stat.runs > 0 || stat.balls > 0 || stat.dismissed) {
+                        playersInMatch.add(stat.id);
+                        entry.runs += (stat.runs || 0);
+                        entry.ballsFaced += (stat.balls || 0);
                     }
                 }
             });
 
             // Bowling Stats
             (innings.bowlingStats || []).forEach(stat => {
-                if (stat && (stat.totalBalls > 0 || stat.runs > 0)) {
-                    playersInMatch.add(stat.id);
-                    if (playerStats[stat.id]) {
-                        playerStats[stat.id].wickets += (stat.wickets || 0);
+                if (stat && stat.id) {
+                    const entry = getStatEntry(stat.id, stat.name, bowlingTeamName);
+                    if (stat.totalBalls > 0 || stat.runs > 0) {
+                        playersInMatch.add(stat.id);
+                        entry.wickets += (stat.wickets || 0);
                     }
                 }
             });

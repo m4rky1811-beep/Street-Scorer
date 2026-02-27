@@ -29,6 +29,14 @@ export const TournamentDetail = ({ tournamentId, user, onBack, onStartMatch }) =
         loadData();
     }, [tournamentId]);
 
+    // Reactively update leaderboards when data changes
+    useEffect(() => {
+        if (tournament && matches && playerMap) {
+            const stats = calculateTournamentLeaderboards(matches, tournament.teams, playerMap);
+            setLeaderboards(stats);
+        }
+    }, [matches, tournament?.teams, playerMap]);
+
     const loadData = async () => {
         try {
             setLoading(true);
@@ -41,11 +49,8 @@ export const TournamentDetail = ({ tournamentId, user, onBack, onStartMatch }) =
             const allMatches = await matchesDB.getAll();
             const tournamentMatches = Array.isArray(allMatches) ? allMatches.filter(m => m.tournamentId === tournamentId) : [];
 
-            const stats = calculateTournamentLeaderboards(tournamentMatches, tour.teams, playerMap);
-
             setTournament(tour);
             setMatches(tournamentMatches);
-            setLeaderboards(stats);
 
             // Mirror/Ownership Logic
             // If user is logged in but tournament has no owner, assign it now (Implicit Migration)
@@ -592,10 +597,8 @@ export const TournamentDetail = ({ tournamentId, user, onBack, onStartMatch }) =
         await tournamentsDB.save(updatedTournament);
         setTournament(updatedTournament);
 
-        // 3. Refresh leaderboards (stats use snapshots in memory usually)
+        // 3. Refresh player registry (useEffect will handle leaderboard update)
         if (refreshPlayerMap) await refreshPlayerMap();
-        const stats = calculateTournamentLeaderboards(matches, updatedTeams, playerMap);
-        setLeaderboards(stats);
 
         setShowEditTeamModal(false);
         setEditingTeamInTournament(null);
