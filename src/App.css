@@ -11,8 +11,8 @@
 }
 
 .app-container.scoring-active {
-  height: 100vh;
-  min-height: 100vh;
+  height: 100dvh;
+  min-height: 100dvh;
   overflow: hidden;
 }
 
@@ -32,6 +32,7 @@
   display: flex;
   flex-direction: column;
   min-height: 0;
+  height: 100%;
   /* Allow shrinking if needed */
 }
 
@@ -68,6 +69,26 @@
 
 .content.scoring-layout-active {
   padding-bottom: 0 !important;
+}
+
+@media (max-width: 900px) {
+  .main-header {
+    padding: 12px 14px;
+  }
+
+  .logo {
+    font-size: 1.15rem;
+  }
+
+  .bottom-nav {
+    height: 68px;
+    padding-bottom: env(safe-area-inset-bottom, 0);
+  }
+
+  .content.scoring-layout-active {
+    min-height: calc(100dvh - 120px);
+    padding-bottom: calc(68px + env(safe-area-inset-bottom, 0)) !important;
+  }
 }
 
 .bottom-nav {
