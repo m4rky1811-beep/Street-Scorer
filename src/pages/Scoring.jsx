@@ -132,14 +132,11 @@ export const ScoringDashboard = ({ initialMatch, onUpdateMatch }) => {
         <div className="scoring-dashboard" style={{
             display: 'flex',
             flexDirection: 'column',
-            height: '100%',
-            maxHeight: '100%',
-            overflow: 'hidden'
+            minHeight: '100%',
+            overflowY: 'auto'
         }}>
             {/* 1. TOP SECTION: Shrink-resistant info area */}
             <div className="scoring-info-area" style={{
-                flex: 1,
-                overflowY: 'auto',
                 padding: '0 4px'
             }}>
                 {/* Event Animation Overlay */}
@@ -310,7 +307,6 @@ export const ScoringDashboard = ({ initialMatch, onUpdateMatch }) => {
 
             {/* 2. BOTTOM SECTION: Flexible Action Keypad */}
             <div className="action-keypad-area" style={{
-                flexShrink: 0,
                 display: 'flex',
                 flexDirection: 'column',
                 justifyContent: 'flex-start',
