@@ -70,7 +70,9 @@ export const useScoreboard = (initialMatch, onUpdate) => {
                 }),
                 strikerId: null,
                 nonStrikerId: null,
-                currentBowlerId: null
+                currentBowlerId: null,
+                lastWicketScore: 0,
+                ballsAtLastWicket: 0
             });
 
             setTimeout(() => {
@@ -98,7 +100,11 @@ export const useScoreboard = (initialMatch, onUpdate) => {
             const totalRunsForBall = ((extraType === 'WD' || extraType === 'NB') ? 1 : 0) + runs;
             innings.totalRuns += totalRunsForBall;
             if (!isIllegal) innings.totalBalls += 1;
-            if (isWicket) innings.totalWickets += 1;
+            if (isWicket) {
+                innings.totalWickets += 1;
+                innings.lastWicketScore = innings.totalRuns;
+                innings.ballsAtLastWicket = innings.totalBalls;
+            }
 
             innings.balls.push({
                 runs,

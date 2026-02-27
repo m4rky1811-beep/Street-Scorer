@@ -80,6 +80,7 @@ function App() {
   const [viewedPlayerId, setViewedPlayerId] = useState(null);
   const [viewedTeam, setViewedTeam] = useState(null);
   const [editingTeam, setEditingTeam] = useState(null);
+  const [selectedTeamId, setSelectedTeamId] = useState(null);
   const [isTeamLocked, setIsTeamLocked] = useState(false);
   const [tournamentMatchData, setTournamentMatchData] = useState(null);
   const [user, setUser] = useState(null);
@@ -338,11 +339,15 @@ function App() {
               match={activeMatch}
               onHome={() => { setActiveMatch(null); setViewedMatch(null); setCurrentScreen('welcome'); }}
               onNewMatch={() => { setActiveMatch(null); setViewedMatch(null); setCurrentScreen('match-setup'); }}
-              onViewScorecard={() => setCurrentScreen('scorecard')}
+              onViewScorecard={(teamId) => {
+                setSelectedTeamId(teamId || selectedTeamId);
+                setCurrentScreen('scorecard');
+              }}
               onDownloadScorecard={() => { setShouldDownloadScorecard(true); setCurrentScreen('scorecard'); }}
               onBackToTournament={activeMatch.tournamentId ? () => {
                 setActiveMatch(null);
                 setViewedMatch(null);
+                setSelectedTeamId(null);
                 setCurrentScreen('tournament-detail');
               } : null}
             />
@@ -353,20 +358,25 @@ function App() {
         return (
           <MatchSummary
             match={viewedMatch}
-            onHome={() => { setActiveMatch(null); setViewedMatch(null); setCurrentScreen('welcome'); }}
-            onNewMatch={() => { setActiveMatch(null); setViewedMatch(null); setCurrentScreen('match-setup'); }}
-            onViewScorecard={() => setCurrentScreen('scorecard')}
+            onHome={() => { setActiveMatch(null); setViewedMatch(null); setSelectedTeamId(null); setCurrentScreen('welcome'); }}
+            onNewMatch={() => { setActiveMatch(null); setViewedMatch(null); setSelectedTeamId(null); setCurrentScreen('match-setup'); }}
+            onViewScorecard={(teamId) => {
+              setSelectedTeamId(teamId || selectedTeamId);
+              setCurrentScreen('scorecard');
+            }}
             onDownloadScorecard={() => { setShouldDownloadScorecard(true); setCurrentScreen('scorecard'); }}
-            onBack={() => { setViewedMatch(null); setCurrentScreen('history'); }}
+            onBack={() => { setViewedMatch(null); setSelectedTeamId(null); setCurrentScreen('history'); }}
             onBackToTournament={viewedMatch.tournamentId ? () => {
               setCurrentScreen('tournament-detail');
               setViewedMatch(null);
+              setSelectedTeamId(null);
             } : null}
           />
         );
       case 'scorecard':
         return <Scorecard
           match={viewedMatch}
+          selectedTeamId={selectedTeamId}
           downloadOnMount={shouldDownloadScorecard}
           onDownloadComplete={() => setShouldDownloadScorecard(false)}
           onSelectPlayer={(id) => { setViewedPlayerId(id); setCurrentScreen('player-profile'); }}
@@ -381,7 +391,11 @@ function App() {
             }
           }} />;
       case 'history':
-        return <History onSelectMatch={(match) => { setViewedMatch(match); setCurrentScreen('match-summary'); }} />;
+        return <History onSelectMatch={(match, teamId) => {
+          setViewedMatch(match);
+          setSelectedTeamId(teamId || null);
+          setCurrentScreen('match-summary');
+        }} />;
       case 'auction':
         return <Auction onHome={() => setCurrentScreen('welcome')} />;
       case 'tournaments':

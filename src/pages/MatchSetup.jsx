@@ -108,8 +108,9 @@ export const MatchSetup = ({ onStartMatch, onNavigate, initialData }) => {
                     bowlingStats: bowlingPlayers.map(p => ({ id: p.id, name: p.name, overs: 0, maidens: 0, runs: 0, wickets: 0 })),
                     strikerId: selectedStriker,
                     nonStrikerId: selectedNonStriker,
-                    currentBowlerId: null
-
+                    currentBowlerId: null,
+                    lastWicketScore: 0,
+                    ballsAtLastWicket: 0
                 }
             ]
         };

@@ -62,17 +62,24 @@ export const MatchSummary = ({ match, onHome, onNewMatch, onViewScorecard, onDow
                 {match.innings.map((inn, idx) => {
                     const team = inn.battingTeamId === match.teamA.id ? match.teamA : match.teamB;
                     return (
-                        <div key={idx} style={{
-                            background: 'rgba(255,255,255,0.02)',
-                            borderRadius: '12px',
-                            padding: '15px 20px',
-                            border: '1px solid var(--glass-border)',
-                            position: 'relative',
-                            overflow: 'hidden',
-                            display: 'flex',
-                            justifyContent: 'space-between',
-                            alignItems: 'center'
-                        }}>
+                        <div key={idx}
+                            onClick={() => onViewScorecard && onViewScorecard(team.id)}
+                            style={{
+                                background: 'rgba(255,255,255,0.02)',
+                                borderRadius: '12px',
+                                padding: '15px 20px',
+                                border: '1px solid var(--glass-border)',
+                                position: 'relative',
+                                overflow: 'hidden',
+                                display: 'flex',
+                                justifyContent: 'space-between',
+                                alignItems: 'center',
+                                cursor: 'pointer',
+                                transition: 'transform 0.2s, background 0.2s'
+                            }}
+                            onMouseOver={(e) => { e.currentTarget.style.background = 'rgba(255,255,255,0.04)'; e.currentTarget.style.transform = 'scale(1.02)'; }}
+                            onMouseOut={(e) => { e.currentTarget.style.background = 'rgba(255,255,255,0.02)'; e.currentTarget.style.transform = 'scale(1)'; }}
+                        >
                             <div style={{
                                 position: 'absolute',
                                 left: 0,

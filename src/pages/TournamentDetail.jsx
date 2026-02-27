@@ -314,6 +314,35 @@ export const TournamentDetail = ({ tournamentId, user, onBack, onStartMatch }) =
 
     const isCompleted = tournament.fixtures.length > 0 && matches.length === tournament.fixtures.length && matches.every(m => m.status === 'COMPLETED');
 
+    const handleDeleteFixture = async (fixtureId) => {
+        if (!window.confirm("Are you sure you want to remove this fixture? Any started (but incomplete) match data for this fixture will also be deleted.")) return;
+
+        try {
+            // 1. Remove fixture from tournament
+            const updatedFixtures = tournament.fixtures.filter(f => f.id !== fixtureId);
+            const updatedTournament = {
+                ...tournament,
+                fixtures: updatedFixtures
+            };
+
+            await tournamentsDB.save(updatedTournament);
+
+            // 2. Delete any associated incomplete match records
+            // (Completed matches are usually not deletable from here as they have 'completed' class and different UI,
+            // but we filter just in case or for started matches)
+            const matchesToDelete = matches.filter(m => m.fixtureId === fixtureId && m.status !== 'COMPLETED');
+            for (const m of matchesToDelete) {
+                await matchesDB.delete(m.id);
+            }
+
+            // 3. Refresh UI
+            await loadData();
+        } catch (err) {
+            console.error("[TournamentDetail] Delete fixture failed:", err);
+            alert("Failed to delete fixture. Please try again.");
+        }
+    };
+
     const renderFixturesList = (stageFilter) => {
         const filteredFixtures = tournament.fixtures.filter(f => f.stage === stageFilter);
 

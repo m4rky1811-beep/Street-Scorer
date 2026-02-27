@@ -2,8 +2,24 @@ import React, { useRef, useEffect } from 'react';
 import { Card, Button, EmptyState } from '../components/Common';
 import html2pdf from 'html2pdf.js';
 
-export const Scorecard = ({ match, onBack, downloadOnMount, onDownloadComplete, onSelectPlayer, isReadOnly = false }) => {
+export const Scorecard = ({ match, selectedTeamId, onBack, downloadOnMount, onDownloadComplete, onSelectPlayer, isReadOnly = false }) => {
     const scorecardRef = useRef();
+    const [activeInnings, setActiveInnings] = React.useState(0);
+    const [isGeneratingPDF, setIsGeneratingPDF] = React.useState(false);
+
+    useEffect(() => {
+        if (match) {
+            if (match.status === 'LIVE') {
+                setActiveInnings(match.currentInningsIndex);
+            } else if (selectedTeamId) {
+                const index = match.innings.findIndex(inn => inn.battingTeamId === selectedTeamId);
+                if (index !== -1) setActiveInnings(index);
+                else setActiveInnings(0);
+            } else {
+                setActiveInnings(0);
+            }
+        }
+    }, [match, selectedTeamId]);
 
     useEffect(() => {
         if (downloadOnMount && match) {
@@ -153,6 +169,44 @@ export const Scorecard = ({ match, onBack, downloadOnMount, onDownloadComplete, 
                 </div>
             )}
 
+            <div style={{
+                display: 'flex',
+                gap: '4px',
+                background: 'rgba(255,255,255,0.05)',
+                padding: '4px',
+                borderRadius: '12px',
+                marginBottom: '1.5rem',
+                position: 'relative',
+                zIndex: 1
+            }}>
+                {match.innings.map((inn, idx) => {
+                    const team = inn.battingTeamId === match.teamA.id ? match.teamA : match.teamB;
+                    const isActive = activeInnings === idx;
+                    return (
+                        <button
+                            key={idx}
+                            onClick={() => setActiveInnings(idx)}
+                            style={{
+                                flex: 1,
+                                padding: '10px',
+                                border: 'none',
+                                borderRadius: '8px',
+                                background: isActive ? 'var(--primary)' : 'transparent',
+                                color: isActive ? 'white' : 'var(--text-secondary)',
+                                fontSize: '0.85rem',
+                                fontWeight: isActive ? 'bold' : 'normal',
+                                cursor: 'pointer',
+                                transition: 'all 0.3s cubic-bezier(0.4, 0, 0.2, 1)',
+                                transform: isActive ? 'scale(1.02)' : 'scale(1)',
+                                boxShadow: isActive ? '0 4px 15px rgba(0, 150, 255, 0.3)' : 'none'
+                            }}
+                        >
+                            {team.name}
+                        </button>
+                    );
+                })}
+            </div>
+
             <div ref={scorecardRef} className="scorecard-capture-area" style={{ background: 'var(--bg-dark)', borderRadius: '12px' }}>
                 <div className="pdf-only-label">Official Match Report</div>
                 <div className="pdf-header" style={{ textAlign: 'center', padding: '20px 0' }}>
@@ -170,8 +224,19 @@ export const Scorecard = ({ match, onBack, downloadOnMount, onDownloadComplete, 
                     const { batting, bowling, extras, fow, totalRuns, totalWickets, totalBalls } = calculateStats(inn);
                     const crr = (totalRuns / (totalBalls / 6 || 1)).toFixed(2);
 
+                    // In UI, only show active innings. In PDF capture, show all
+                    const isVisible = activeInnings === idx || isGeneratingPDF;
+
                     return (
-                        <div key={idx} className={idx > 0 ? "pdf-page-break" : ""} style={{ marginBottom: '2.5rem', padding: '0 10px' }}>
+                        <div key={idx}
+                            className={`${idx > 0 ? "pdf-page-break" : ""} ${!isVisible ? 'scorecard-inn-hidden' : 'scorecard-inn-visible'}`}
+                            style={{
+                                marginBottom: '2.5rem',
+                                padding: '0 10px',
+                                display: isVisible ? 'block' : 'none',
+                                animation: isVisible && !isGeneratingPDF ? 'slideUp 0.4s ease-out' : 'none'
+                            }}
+                        >
                             <div style={{ background: 'rgba(255,255,255,0.02)', padding: '10px 15px', borderRadius: '8px 8px 0 0', display: 'flex', justifyContent: 'space-between', alignItems: 'center', borderBottom: '1px solid var(--glass-border)' }}>
                                 <h3 style={{ margin: 0, fontSize: '1rem' }}>{battingTeam.name} <span style={{ fontSize: '0.75rem', opacity: 0.5 }}>({idx === 0 ? '1st' : '2nd'} Innings)</span></h3>
                                 <div className="crr-badge">CRR: {crr}</div>
@@ -296,7 +361,11 @@ export const Scorecard = ({ match, onBack, downloadOnMount, onDownloadComplete, 
         </div>
     );
 
-    function handleDownloadPDF() {
+    async function handleDownloadPDF() {
+        setIsGeneratingPDF(true);
+        // Wait for re-render
+        await new Promise(resolve => setTimeout(resolve, 100));
+
         const element = scorecardRef.current;
         const opt = {
             margin: 0,
@@ -315,8 +384,11 @@ export const Scorecard = ({ match, onBack, downloadOnMount, onDownloadComplete, 
 
         element.classList.add('generating-pdf');
 
-        html2pdf().set(opt).from(element).save().then(() => {
+        try {
+            await html2pdf().set(opt).from(element).save();
+        } finally {
             element.classList.remove('generating-pdf');
-        });
+            setIsGeneratingPDF(false);
+        }
     }
 };

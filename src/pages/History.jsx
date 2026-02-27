@@ -91,11 +91,26 @@ export const History = ({ onSelectMatch }) => {
                                 </span>
                             </div>
                             <div style={{ display: 'flex', alignItems: 'center', gap: '1rem', marginBottom: '0.8rem' }}>
-                                <div style={{ flex: 1, textAlign: 'right' }}>
+                                <div
+                                    style={{ flex: 1, textAlign: 'right', cursor: 'pointer', transition: 'opacity 0.2s' }}
+                                    onClick={(e) => { e.stopPropagation(); onSelectMatch(match, match.teamA?.id); }}
+                                    onMouseOver={(e) => e.currentTarget.style.opacity = '0.7'}
+                                    onMouseOut={(e) => e.currentTarget.style.opacity = '1'}
+                                >
                                     <h4 style={{ margin: 0, fontSize: '1.1rem' }}>{match.teamA?.name || 'Unknown'}</h4>
                                 </div>
-                                <div style={{ color: 'var(--text-secondary)', fontSize: '0.8rem', fontWeight: 'bold' }}>vs</div>
-                                <div style={{ flex: 1 }}>
+                                <div
+                                    style={{ color: 'var(--text-secondary)', fontSize: '0.8rem', fontWeight: 'bold', cursor: 'pointer' }}
+                                    onClick={(e) => { e.stopPropagation(); onSelectMatch(match); }}
+                                >
+                                    vs
+                                </div>
+                                <div
+                                    style={{ flex: 1, cursor: 'pointer', transition: 'opacity 0.2s' }}
+                                    onClick={(e) => { e.stopPropagation(); onSelectMatch(match, match.teamB?.id); }}
+                                    onMouseOver={(e) => e.currentTarget.style.opacity = '0.7'}
+                                    onMouseOut={(e) => e.currentTarget.style.opacity = '1'}
+                                >
                                     <h4 style={{ margin: 0, fontSize: '1.1rem' }}>{match.teamB?.name || 'Unknown'}</h4>
                                 </div>
                             </div>

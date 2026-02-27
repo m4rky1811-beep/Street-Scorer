@@ -187,14 +187,53 @@ export const ScoringDashboard = ({ initialMatch, onUpdateMatch }) => {
                             <p style={{ color: 'var(--primary)', margin: 0 }}>Overs: {overStr} ({match.oversPerInnings})</p>
                         </div>
                         <div style={{ textAlign: 'right' }}>
-                            <p style={{ fontSize: '0.8rem', color: 'var(--text-secondary)', margin: 0 }}>CRR</p>
-                            <h3 style={{ margin: 0 }}>{(innings.totalRuns / (innings.totalBalls / 6 || 1)).toFixed(2)}</h3>
+                            <p style={{ fontSize: '0.7rem', color: 'var(--text-secondary)', margin: 0, fontWeight: 'bold', textTransform: 'uppercase', letterSpacing: '1px' }}>CRR</p>
+                            <h3 style={{ margin: 0, fontSize: '1.4rem' }}>{(innings.totalRuns / (innings.totalBalls / 6 || 1)).toFixed(2)}</h3>
                         </div>
                     </div>
-                    {isSecondInnings && match.status === 'LIVE' && runsNeeded > 0 && (
-                        <div style={{ marginTop: '0.4rem', borderTop: '1px solid var(--glass-border)', paddingTop: '0.4rem' }}>
-                            <p style={{ color: 'var(--accent)', fontWeight: 'bold', textAlign: 'center', fontSize: '1rem', margin: 0 }}>
-                                {runsNeeded} runs | {ballsRemaining} balls
+
+                    <div style={{
+                        marginTop: '0.8rem',
+                        paddingTop: '0.8rem',
+                        borderTop: '1px solid rgba(255,255,255,0.05)',
+                        display: 'flex',
+                        justifyContent: 'space-between',
+                        alignItems: 'center'
+                    }}>
+                        <div style={{ flex: 1 }}>
+                            <p style={{ margin: 0, fontSize: '0.7rem', color: 'var(--text-secondary)', textTransform: 'uppercase', letterSpacing: '0.5px' }}>Current Partnership</p>
+                            <p style={{ margin: 0, fontSize: '0.9rem', fontWeight: '800', color: 'white' }}>
+                                {innings.totalRuns - (innings.lastWicketScore || 0)} <span style={{ fontWeight: 'normal', opacity: 0.6, fontSize: '0.8rem' }}>({innings.totalBalls - (innings.ballsAtLastWicket || 0)} balls)</span>
+                            </p>
+                        </div>
+
+                        {isSecondInnings && match.status === 'LIVE' && (
+                            <div style={{ textAlign: 'right' }}>
+                                {runsNeeded <= 0 ? (
+                                    <p style={{ margin: 0, color: 'var(--success)', fontWeight: 'bold', fontSize: '0.9rem' }}>Target Achieved 🏆</p>
+                                ) : ballsRemaining <= 0 ? (
+                                    <p style={{ margin: 0, color: 'var(--error)', fontWeight: 'bold', fontSize: '0.9rem' }}>Match Lost ❌</p>
+                                ) : (
+                                    <>
+                                        <p style={{ margin: 0, fontSize: '0.7rem', color: 'var(--accent)', textTransform: 'uppercase', letterSpacing: '0.5px' }}>Req. Run Rate</p>
+                                        <h3 style={{ margin: 0, color: 'var(--accent)', fontSize: '1.2rem' }}>{(runsNeeded / (ballsRemaining / 6)).toFixed(2)}</h3>
+                                    </>
+                                )}
+                            </div>
+                        )}
+                    </div>
+
+                    {isSecondInnings && match.status === 'LIVE' && runsNeeded > 0 && ballsRemaining > 0 && (
+                        <div style={{
+                            marginTop: '0.6rem',
+                            padding: '8px',
+                            background: 'rgba(255, 171, 0, 0.05)',
+                            borderRadius: '8px',
+                            border: '1px solid rgba(255, 171, 0, 0.1)',
+                            textAlign: 'center'
+                        }}>
+                            <p style={{ color: 'var(--accent)', fontWeight: '600', fontSize: '0.85rem', margin: 0 }}>
+                                Need <span style={{ fontSize: '1rem', fontWeight: '900' }}>{runsNeeded}</span> runs in <span style={{ fontSize: '1rem', fontWeight: '900' }}>{ballsRemaining}</span> balls
                             </p>
                         </div>
                     )}
