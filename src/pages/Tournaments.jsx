@@ -1,13 +1,16 @@
 import React, { useState, useEffect } from 'react';
 import { tournamentsDB, teamsDB, matchesDB } from '../utils/db';
-import { generateRoundRobinFixtures, splitTeamsIntoGroups } from '../utils/tournamentUtils';
+import { splitTeamsIntoGroups } from '../utils/tournamentUtils';
 import { Button, Card, Input, EmptyState, TeamAvatar } from '../components/Common';
+import { generateId } from '../utils/utils';
 import './Tournaments.css';
 
 export const Tournaments = ({ onSelectTournament }) => {
     const [tournaments, setTournaments] = useState([]);
     const [showCreateForm, setShowCreateForm] = useState(false);
     const [availableTeams, setAvailableTeams] = useState([]);
+    const [quickTeamName, setQuickTeamName] = useState('');
+    const [isAddingQuickTeam, setIsAddingQuickTeam] = useState(false);
     const [newTournament, setNewTournament] = useState({
         name: '',
         selectedTeamIds: [],
@@ -75,6 +78,50 @@ export const Tournaments = ({ onSelectTournament }) => {
                 ? prev.selectedTeamIds.filter(id => id !== teamId)
                 : [...prev.selectedTeamIds, teamId]
         }));
+    };
+
+    const handleQuickAddTeam = async () => {
+        const name = quickTeamName.trim();
+        if (!name) {
+            alert("Enter a team name first.");
+            return;
+        }
+
+        const exists = availableTeams.some(t => t.name?.toLowerCase() === name.toLowerCase());
+        if (exists) {
+            alert("A team with this name already exists.");
+            return;
+        }
+
+        setIsAddingQuickTeam(true);
+        try {
+            const team = {
+                id: generateId(),
+                name,
+                logoUrl: '',
+                color: presetColors[Math.floor(Math.random() * presetColors.length)],
+                players: [],
+                ownerUid: null,
+                createdAt: Date.now(),
+                updatedAt: Date.now()
+            };
+
+            await teamsDB.add(team);
+            const updatedTeams = await teamsDB.getAll();
+            setAvailableTeams(updatedTeams || []);
+            setNewTournament(prev => ({
+                ...prev,
+                selectedTeamIds: prev.selectedTeamIds.includes(team.id)
+                    ? prev.selectedTeamIds
+                    : [...prev.selectedTeamIds, team.id]
+            }));
+            setQuickTeamName('');
+        } catch (err) {
+            console.error("Quick add team failed:", err);
+            alert("Failed to add team.");
+        } finally {
+            setIsAddingQuickTeam(false);
+        }
     };
 
     return (
@@ -156,10 +203,29 @@ export const Tournaments = ({ onSelectTournament }) => {
                                 <label style={{ display: 'block', marginBottom: '0.8rem', fontSize: '0.9rem', color: 'var(--text-secondary)' }}>
                                     Select Teams (Min {newTournament.format === 'LEAGUE' ? 2 : (newTournament.numGroups * 2)})
                                 </label>
+                                <div style={{ display: 'grid', gridTemplateColumns: '1fr auto', gap: '8px', marginBottom: '10px' }}>
+                                    <input
+                                        type="text"
+                                        className="custom-textarea"
+                                        style={{ padding: '10px' }}
+                                        placeholder="Quick add team (e.g. Titans)"
+                                        value={quickTeamName}
+                                        onChange={(e) => setQuickTeamName(e.target.value)}
+                                        disabled={isAddingQuickTeam}
+                                    />
+                                    <Button
+                                        type="button"
+                                        onClick={handleQuickAddTeam}
+                                        disabled={isAddingQuickTeam}
+                                        style={{ minWidth: '120px' }}
+                                    >
+                                        {isAddingQuickTeam ? 'Adding...' : '+ Add Team'}
+                                    </Button>
+                                </div>
                                 {availableTeams.length === 0 ? (
                                     <div style={{ padding: '20px', textAlign: 'center', background: 'rgba(255,255,255,0.05)', borderRadius: '12px', border: '1px dashed var(--glass-border)' }}>
                                         <p style={{ color: 'var(--text-secondary)', marginBottom: '10px' }}>No teams found.</p>
-                                        <Button variant="secondary" onClick={() => window.location.hash = '#teams'}>Create Teams First</Button>
+                                        <p style={{ color: 'var(--text-secondary)', margin: 0, fontSize: '0.8rem' }}>Use Quick Add Team above to create one now.</p>
                                     </div>
                                 ) : (
                                     <div className="team-selection-grid" style={{ display: 'flex', flexWrap: 'wrap', gap: '10px' }}>
@@ -223,7 +289,13 @@ export const Tournaments = ({ onSelectTournament }) => {
 };
 
 const TournamentCard = ({ tournament, onClick, onDelete }) => {
-    const [stats, setStats] = useState({ completed: 0, live: 0, total: tournament.fixtures.length });
+    const [stats, setStats] = useState({
+        completed: 0,
+        live: 0,
+        total: tournament.fixtures.length,
+        winnerName: null,
+        winnerLabel: null
+    });
 
     useEffect(() => {
         const fetchStats = async () => {
@@ -231,10 +303,32 @@ const TournamentCard = ({ tournament, onClick, onDelete }) => {
             const tournamentMatches = allMatches.filter(m => m.tournamentId === tournament.id);
             const completed = tournamentMatches.filter(m => m.status === 'COMPLETED').length;
             const live = tournamentMatches.filter(m => m.status === 'LIVE').length;
-            setStats({ completed, live, total: tournament.fixtures.length });
+
+            let winnerName = null;
+            let winnerLabel = null;
+            const finalMatch = tournamentMatches.find(m => m.stage === 'FINAL' && m.status === 'COMPLETED');
+            if (finalMatch) {
+                if (finalMatch.winnerName) {
+                    winnerName = finalMatch.winnerName;
+                } else if (finalMatch.winnerId && finalMatch.winnerId !== 'TIE' && finalMatch.winnerId !== 'NO_RESULT') {
+                    const winningTeam = (tournament.teams || []).find(t => t.id === finalMatch.winnerId);
+                    winnerName = winningTeam?.name || null;
+                }
+
+                if (!winnerName && finalMatch.winnerId === 'TIE') winnerLabel = 'Match Tied';
+                if (!winnerName && finalMatch.winnerId === 'NO_RESULT') winnerLabel = 'No Result';
+            }
+
+            setStats({
+                completed,
+                live,
+                total: tournament.fixtures.length,
+                winnerName,
+                winnerLabel
+            });
         };
         fetchStats();
-    }, [tournament.id, tournament.fixtures.length]);
+    }, [tournament.id, tournament.fixtures.length, tournament.teams]);
 
     const progress = (stats.completed / (stats.total || 1)) * 100;
 
@@ -268,6 +362,11 @@ const TournamentCard = ({ tournament, onClick, onDelete }) => {
                     <p style={{ margin: 0, fontSize: '0.85rem', color: 'var(--text-secondary)' }}>
                         {tournament.teams.length} Teams • {stats.total} Fixtures • {stats.completed} Completed
                     </p>
+                    {statusLabel === 'Completed' && (stats.winnerName || stats.winnerLabel) && (
+                        <p style={{ margin: '6px 0 0', fontSize: '0.82rem', color: 'var(--success)', fontWeight: 700 }}>
+                            Winner: {stats.winnerName || stats.winnerLabel}
+                        </p>
+                    )}
                 </div>
                 <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
                     <Button

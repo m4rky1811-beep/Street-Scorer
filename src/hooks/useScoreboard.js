@@ -5,17 +5,6 @@ export const useScoreboard = (initialMatch, onUpdate) => {
     const [match, setMatch] = useState(initialMatch);
     const [history, setHistory] = useState([]);
 
-    const updateMatch = useCallback(async (updates) => {
-        setMatch(prev => {
-            const updatedMatch = { ...prev, ...updates };
-            setTimeout(async () => {
-                await matchesDB.save(updatedMatch);
-                if (onUpdate) onUpdate(updatedMatch);
-            }, 0);
-            return updatedMatch;
-        });
-    }, [onUpdate]);
-
     const undoLastBall = useCallback(async () => {
         setHistory(prevHistory => {
             if (prevHistory.length === 0) return prevHistory;

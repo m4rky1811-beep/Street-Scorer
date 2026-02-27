@@ -45,7 +45,7 @@ export const History = ({ onSelectMatch }) => {
     if (matches.length === 0) {
         return (
             <EmptyState
-                icon="🏟️"
+                icon="History"
                 title="No completed matches yet."
                 description="Once you finish a match, it will appear here."
             />
@@ -80,7 +80,11 @@ export const History = ({ onSelectMatch }) => {
                                 }}
                                 title="Delete Match"
                             >
-                                🗑️
+                                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                                    <path d="M3 6h18"></path>
+                                    <path d="M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6"></path>
+                                    <path d="M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2"></path>
+                                </svg>
                             </button>
                             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.5rem', paddingRight: '25px' }}>
                                 <span style={{ fontSize: '0.75rem', color: 'var(--text-secondary)', textTransform: 'uppercase', letterSpacing: '1px' }}>

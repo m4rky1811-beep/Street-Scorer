@@ -7,7 +7,7 @@ import { TeamForm } from './Teams';
 import { usePlayerMap } from '../hooks/usePlayers';
 import './Tournaments.css';
 
-export const TournamentDetail = ({ tournamentId, user, onBack, onStartMatch }) => {
+export const TournamentDetail = ({ tournamentId, user, onBack, onStartMatch, onViewScorecard }) => {
     const [tournament, setTournament] = useState(null);
     const [matches, setMatches] = useState([]);
     const [activeTab, setActiveTab] = useState('fixtures');
@@ -29,13 +29,11 @@ export const TournamentDetail = ({ tournamentId, user, onBack, onStartMatch }) =
         loadData();
     }, [tournamentId]);
 
-    // Reactively update leaderboards when data changes
     useEffect(() => {
-        if (tournament && matches && playerMap) {
-            const stats = calculateTournamentLeaderboards(matches, tournament.teams, playerMap);
-            setLeaderboards(stats);
-        }
-    }, [matches, tournament?.teams, playerMap]);
+        if (!tournament || playersLoading) return;
+        const stats = calculateTournamentLeaderboards(matches, tournament.teams, playerMap);
+        setLeaderboards(stats);
+    }, [tournament, matches, playerMap, playersLoading]);
 
     const loadData = async () => {
         try {
@@ -49,8 +47,11 @@ export const TournamentDetail = ({ tournamentId, user, onBack, onStartMatch }) =
             const allMatches = await matchesDB.getAll();
             const tournamentMatches = Array.isArray(allMatches) ? allMatches.filter(m => m.tournamentId === tournamentId) : [];
 
+            const stats = calculateTournamentLeaderboards(tournamentMatches, tour.teams, playerMap);
+
             setTournament(tour);
             setMatches(tournamentMatches);
+            setLeaderboards(stats);
 
             // Mirror/Ownership Logic
             // If user is logged in but tournament has no owner, assign it now (Implicit Migration)
@@ -407,7 +408,14 @@ export const TournamentDetail = ({ tournamentId, user, onBack, onStartMatch }) =
                                     m.teamB?.id === fixture.team1Id || m.teamB?.id === fixture.team2Id)
                             );
                             return (
-                                <Card key={fixture.id} className={completedMatch ? 'fixture-item completed' : 'fixture-item'} style={{ marginBottom: '1rem' }}>
+                                <Card
+                                    key={fixture.id}
+                                    className={completedMatch ? 'fixture-item completed' : 'fixture-item'}
+                                    style={{ marginBottom: '1rem', cursor: completedMatch ? 'pointer' : 'default' }}
+                                    onClick={() => {
+                                        if (completedMatch && onViewScorecard) onViewScorecard(completedMatch);
+                                    }}
+                                >
                                     <div style={{ width: '100%' }}>
                                         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '8px' }}>
                                             <div className="fixture-number">{fixture.label || `Match ${index + 1}`}</div>
@@ -445,7 +453,11 @@ export const TournamentDetail = ({ tournamentId, user, onBack, onStartMatch }) =
                                                             <Button
                                                                 variant="secondary"
                                                                 size="small"
-                                                                onClick={() => { setSelectedFixtureForTie(fixture); setShowTieResolver(true); }}
+                                                                onClick={(e) => {
+                                                                    e.stopPropagation();
+                                                                    setSelectedFixtureForTie(fixture);
+                                                                    setShowTieResolver(true);
+                                                                }}
                                                                 style={{ marginTop: '8px', fontSize: '0.7rem', padding: '4px 8px' }}
                                                             >
                                                                 Resolve Tie
@@ -597,8 +609,10 @@ export const TournamentDetail = ({ tournamentId, user, onBack, onStartMatch }) =
         await tournamentsDB.save(updatedTournament);
         setTournament(updatedTournament);
 
-        // 3. Refresh player registry (useEffect will handle leaderboard update)
+        // 3. Refresh leaderboards (stats use snapshots in memory usually)
         if (refreshPlayerMap) await refreshPlayerMap();
+        const stats = calculateTournamentLeaderboards(matches, updatedTeams, playerMap);
+        setLeaderboards(stats);
 
         setShowEditTeamModal(false);
         setEditingTeamInTournament(null);

@@ -370,84 +370,88 @@ export const calculateTournamentLeaderboards = (matches, teams, playerMap = {}) 
     const safeTeams = Array.isArray(teams) ? teams : [];
     const safeMatches = Array.isArray(matches) ? matches : [];
     const safePlayerMap = playerMap || {};
+    const teamById = safeTeams.reduce((acc, t) => {
+        if (t?.id) acc[t.id] = t;
+        return acc;
+    }, {});
 
-    // Helper to get or create player stat entry
-    const getStatEntry = (playerId, fallbackName, teamNameFallback) => {
+    const ensurePlayerStat = (playerId, fallbackName = 'Unknown', fallbackTeamName = '') => {
+        if (!playerId) return null;
+
+        const mapped = safePlayerMap[playerId];
+        const resolvedName = mapped?.name || fallbackName || 'Unknown';
         if (!playerStats[playerId]) {
-            const registryPlayer = safePlayerMap[playerId];
             playerStats[playerId] = {
                 id: playerId,
-                name: (registryPlayer?.name && registryPlayer.name !== 'Unknown') ? registryPlayer.name : (fallbackName || 'Unknown'),
-                teamName: teamNameFallback || 'Unknown Team',
+                name: resolvedName,
+                teamName: fallbackTeamName || '',
                 runs: 0,
                 wickets: 0,
                 matches: 0,
-                catches: 0,
+                catches: 0, // Placeholder
                 ballsFaced: 0
             };
         } else {
-            // Update name if we found a better one in stats
-            if (playerStats[playerId].name === 'Unknown' && fallbackName && fallbackName !== 'Unknown') {
+            // Prefer latest player registry name whenever available.
+            if (mapped?.name && playerStats[playerId].name !== mapped.name) {
+                playerStats[playerId].name = mapped.name;
+            } else if ((!playerStats[playerId].name || playerStats[playerId].name === 'Unknown') && fallbackName) {
                 playerStats[playerId].name = fallbackName;
             }
-            // Update teamName if it was Unknown and we now have a better one
-            if (playerStats[playerId].teamName === 'Unknown Team' && teamNameFallback && teamNameFallback !== 'Unknown Team') {
-                playerStats[playerId].teamName = teamNameFallback;
+
+            if (!playerStats[playerId].teamName && fallbackTeamName) {
+                playerStats[playerId].teamName = fallbackTeamName;
             }
         }
         return playerStats[playerId];
     };
 
-    // Initialize team name lookup
-    const teamNameMap = safeTeams.reduce((acc, t) => {
-        if (t && t.id) acc[t.id] = t.name;
-        return acc;
-    }, {});
-
-    // Initialize from teams first
+    // Initialize all players from all teams
     safeTeams.forEach(team => {
         if (!team || !team.players) return;
         team.players.forEach(pRef => {
             if (!pRef) return;
             const pId = typeof pRef === 'string' ? pRef : pRef.id;
-            getStatEntry(pId, null, team.name);
+            const pName = typeof pRef === 'object' ? pRef.name : undefined;
+            ensurePlayerStat(pId, pName || 'Unknown', team.name);
         });
     });
 
     const completedMatches = safeMatches.filter(m => m && m.status === 'COMPLETED');
 
     completedMatches.forEach(match => {
+        // Track which players participated in this match
         const playersInMatch = new Set();
-
-        // Map team IDs to names for this match specifically
-        const teamAMame = teamNameMap[match.teamA?.id] || match.teamA?.name || 'Unknown Team';
-        const teamBMame = teamNameMap[match.teamB?.id] || match.teamB?.name || 'Unknown Team';
 
         (match?.innings || []).forEach(innings => {
             if (!innings) return;
-            const battingTeamName = innings.battingTeamId === match.teamA?.id ? teamAMame : (innings.battingTeamId === match.teamB?.id ? teamBMame : 'Unknown Team');
-            const bowlingTeamName = innings.bowlingTeamId === match.teamA?.id ? teamAMame : (innings.bowlingTeamId === match.teamB?.id ? teamBMame : 'Unknown Team');
+            const battingTeamName = teamById[innings.battingTeamId]?.name || '';
+            const bowlingTeamName = teamById[innings.bowlingTeamId]?.name || '';
 
             // Batting Stats
             (innings.battingStats || []).forEach(stat => {
-                if (stat && stat.id) {
-                    const entry = getStatEntry(stat.id, stat.name, battingTeamName);
-                    if (stat.runs > 0 || stat.balls > 0 || stat.dismissed) {
-                        playersInMatch.add(stat.id);
-                        entry.runs += (stat.runs || 0);
-                        entry.ballsFaced += (stat.balls || 0);
-                    }
+                if (!stat?.id) return;
+
+                if (stat.runs > 0 || stat.balls > 0 || stat.dismissed) {
+                    playersInMatch.add(stat.id);
+                    const p = ensurePlayerStat(stat.id, stat.name || 'Unknown', battingTeamName);
+                    if (!p) return;
+                    p.runs += (stat.runs || 0);
+                    p.ballsFaced += (stat.balls || 0);
                 }
             });
 
             // Bowling Stats
             (innings.bowlingStats || []).forEach(stat => {
-                if (stat && stat.id) {
-                    const entry = getStatEntry(stat.id, stat.name, bowlingTeamName);
-                    if (stat.totalBalls > 0 || stat.runs > 0) {
-                        playersInMatch.add(stat.id);
-                        entry.wickets += (stat.wickets || 0);
-                    }
+                if (!stat?.id) return;
+
+                // Accept both legacy `totalBalls` and existing `overs` shape.
+                const hasBowled = (stat.totalBalls > 0) || (stat.overs > 0) || (stat.runs > 0) || (stat.wickets > 0);
+                if (hasBowled) {
+                    playersInMatch.add(stat.id);
+                    const p = ensurePlayerStat(stat.id, stat.name || 'Unknown', bowlingTeamName);
+                    if (!p) return;
+                    p.wickets += (stat.wickets || 0);
                 }
             });
         });

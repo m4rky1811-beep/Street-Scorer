@@ -135,7 +135,7 @@ function App() {
     const isLiveScoring = currentScreen === 'scoring' && activeMatch?.status === 'LIVE';
     if (isLiveScoring) {
       document.body.style.overflow = 'hidden';
-      document.body.style.height = '100vh';
+      document.body.style.height = '100dvh';
       document.body.style.position = 'fixed';
       document.body.style.width = '100%';
     } else {
@@ -413,6 +413,12 @@ function App() {
           onStartMatch={(matchData) => {
             setTournamentMatchData(matchData);
             setCurrentScreen('match-setup');
+          }}
+          onViewScorecard={(match) => {
+            setViewedMatch(match);
+            setSelectedTeamId(null);
+            setShouldDownloadScorecard(false);
+            setCurrentScreen('scorecard');
           }}
         />;
       case 'more':
