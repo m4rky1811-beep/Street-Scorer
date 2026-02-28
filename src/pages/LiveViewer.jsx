@@ -57,14 +57,23 @@ export const LiveViewer = ({ tournamentId, onHome }) => {
             // Auto-hide intro after a short delay once data starts arriving
             setTimeout(() => setShowIntro(false), 800);
         }, (err) => {
-            console.error("Firestore Tour Error:", err);
-            setError("Connect failed. Check your internet connection.");
+            console.error("DEBUG: Firestore Tour Error:", {
+                code: err.code,
+                message: err.message,
+                name: err.name,
+                stack: err.stack
+            });
+            setError(`Connect failed: [${err.code}] ${err.message || 'Unknown error'}. Check your internet connection or link permissions.`);
             setLoading(false);
         });
 
         // 2. Listen to Matches collection for this tournament
         const matchesRef = collection(db, "matches");
-        const q = query(matchesRef, where("tournamentId", "==", tournamentId));
+        const q = query(
+            matchesRef,
+            where("tournamentId", "==", tournamentId),
+            where("isPublic", "==", true)
+        );
         const unsubMatches = onSnapshot(q, (querySnap) => {
             const matchesData = [];
             querySnap.forEach((doc) => {
@@ -72,7 +81,12 @@ export const LiveViewer = ({ tournamentId, onHome }) => {
             });
             setMatches(matchesData);
         }, (err) => {
-            console.error("Firestore Matches Error:", err);
+            console.error("DEBUG: Firestore Matches Error:", {
+                code: err.code,
+                message: err.message,
+                name: err.name,
+                stack: err.stack
+            });
         });
 
         return () => {
@@ -82,11 +96,11 @@ export const LiveViewer = ({ tournamentId, onHome }) => {
     }, [tournamentId]);
 
     useEffect(() => {
-        if (matches.length > 0 && !selectedMatchId && activeTab === 'HUB') {
+        if (matches.length > 0 && !selectedMatchId) {
             const liveMatch = matches.find(m => m.status === 'LIVE');
             if (liveMatch) {
                 setSelectedMatchId(liveMatch.id);
-                setActiveTab('LIVE');
+                if (activeTab === 'HUB') setActiveTab('LIVE');
             } else {
                 // Find most recent completed match
                 const completed = [...matches]
@@ -95,11 +109,11 @@ export const LiveViewer = ({ tournamentId, onHome }) => {
 
                 if (completed.length > 0) {
                     setSelectedMatchId(completed[0].id);
-                    setActiveTab('LIVE');
+                    if (activeTab === 'HUB') setActiveTab('LIVE');
                 }
             }
         }
-    }, [matches, selectedMatchId, activeTab]);
+    }, [matches, selectedMatchId]);
 
     if (loading) return (
         <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', minHeight: '60vh', gap: '20px' }}>
@@ -286,7 +300,6 @@ export const LiveViewer = ({ tournamentId, onHome }) => {
     };
 
     const renderInfoTab = () => {
-        if (!activeMatch) return null;
         return (
             <div style={{ animation: 'fadeIn 0.3s ease-out' }}>
                 <Card style={{ marginBottom: '1.5rem' }}>
@@ -298,48 +311,64 @@ export const LiveViewer = ({ tournamentId, onHome }) => {
                         </div>
                         <div style={{ display: 'flex', justifyContent: 'space-between' }}>
                             <span style={{ color: 'var(--text-secondary)' }}>Format</span>
-                            <span style={{ fontWeight: 'bold' }}>{tournament.format.replace('_', ' ')}</span>
+                            <span style={{ fontWeight: 'bold' }}>{tournament.format?.replace('_', ' ')}</span>
+                        </div>
+                        <div style={{ display: 'flex', justifyContent: 'space-between' }}>
+                            <span style={{ color: 'var(--text-secondary)' }}>Teams</span>
+                            <span style={{ fontWeight: 'bold' }}>{tournament.teams?.length || 0}</span>
                         </div>
                     </div>
                 </Card>
 
-                <Card style={{ marginBottom: '1.5rem' }}>
-                    <h3 style={{ borderBottom: '1px solid var(--glass-border)', paddingBottom: '10px', marginTop: 0 }}>Match Details</h3>
-                    <div style={{ display: 'grid', gap: '12px' }}>
-                        <div style={{ display: 'flex', justifyContent: 'space-between' }}>
-                            <span style={{ color: 'var(--text-secondary)' }}>Match Number</span>
-                            <span style={{ fontWeight: 'bold' }}>{activeMatch.fixtureId?.startsWith('manual-') ? 'Friendly' : activeMatch.fixtureId}</span>
-                        </div>
-                        <div style={{ display: 'flex', justifyContent: 'space-between' }}>
-                            <span style={{ color: 'var(--text-secondary)' }}>Stage</span>
-                            <span style={{ fontWeight: 'bold' }}>{activeMatch.stage?.replace('_', ' ')}</span>
-                        </div>
-                        <div style={{ display: 'flex', justifyContent: 'space-between' }}>
-                            <span style={{ color: 'var(--text-secondary)' }}>Max Overs</span>
-                            <span style={{ fontWeight: 'bold' }}>{activeMatch.oversPerInnings} per side</span>
-                        </div>
-                        {activeMatch.tossWinnerTeamId && (
-                            <div style={{ marginTop: '10px', padding: '12px', background: 'rgba(255,255,255,0.03)', borderRadius: '8px' }}>
-                                <div style={{ fontSize: '0.7rem', color: 'var(--primary)', textTransform: 'uppercase', marginBottom: '4px' }}>Toss</div>
-                                <div style={{ fontSize: '0.9rem' }}>
-                                    {getTeamName(activeMatch.tossWinnerTeamId)} won and chose to {activeMatch.tossDecision}
+                {activeMatch ? (
+                    <Card style={{ marginBottom: '1.5rem' }}>
+                        <h3 style={{ borderBottom: '1px solid var(--glass-border)', paddingBottom: '10px', marginTop: 0 }}>Match Details</h3>
+                        <div style={{ display: 'grid', gap: '12px' }}>
+                            <div style={{ display: 'flex', justifyContent: 'space-between' }}>
+                                <span style={{ color: 'var(--text-secondary)' }}>Match Number</span>
+                                <span style={{ fontWeight: 'bold' }}>{activeMatch.fixtureId?.startsWith('manual-') ? 'Friendly' : activeMatch.fixtureId}</span>
+                            </div>
+                            <div style={{ display: 'flex', justifyContent: 'space-between' }}>
+                                <span style={{ color: 'var(--text-secondary)' }}>Stage</span>
+                                <span style={{ fontWeight: 'bold' }}>{activeMatch.stage?.replace('_', ' ')}</span>
+                            </div>
+                            <div style={{ display: 'flex', justifyContent: 'space-between' }}>
+                                <span style={{ color: 'var(--text-secondary)' }}>Max Overs</span>
+                                <span style={{ fontWeight: 'bold' }}>{activeMatch.oversPerInnings} per side</span>
+                            </div>
+                            {activeMatch.tossWinnerTeamId && (
+                                <div style={{ marginTop: '10px', padding: '12px', background: 'rgba(255,255,255,0.03)', borderRadius: '8px' }}>
+                                    <div style={{ fontSize: '0.7rem', color: 'var(--primary)', textTransform: 'uppercase', marginBottom: '4px' }}>Toss</div>
+                                    <div style={{ fontSize: '0.9rem' }}>
+                                        {getTeamName(activeMatch.tossWinnerTeamId)} won and chose to {activeMatch.tossDecision}
+                                    </div>
                                 </div>
-                            </div>
-                        )}
-                        {activeMatch.result && (
-                            <div style={{ marginTop: '10px', padding: '12px', background: 'rgba(76, 175, 80, 0.1)', borderRadius: '8px', border: '1px solid rgba(76, 175, 80, 0.2)' }}>
-                                <div style={{ fontSize: '0.7rem', color: 'var(--success)', textTransform: 'uppercase', marginBottom: '4px' }}>Result</div>
-                                <div style={{ fontSize: '1rem', fontWeight: 'bold' }}>{activeMatch.result}</div>
-                            </div>
-                        )}
+                            )}
+                        </div>
+                    </Card>
+                ) : (
+                    <div style={{ textAlign: 'center', padding: '20px', color: 'var(--text-secondary)', fontSize: '0.9rem' }}>
+                        💡 Select a match from the HUB to see specific match details.
                     </div>
-                </Card>
+                )}
 
                 <div style={{ textAlign: 'center', padding: '20px' }}>
                     <Button variant="secondary" onClick={() => setActiveTab('HUB')}>View Other Fixtures</Button>
                 </div>
             </div>
         );
+    };
+
+    const renderScorecardTab = () => {
+        if (!activeMatch) return (
+            <div style={{ textAlign: 'center', padding: '60px 20px' }}>
+                <div style={{ fontSize: '3rem', marginBottom: '20px' }}>📊</div>
+                <h3>No Match Selected</h3>
+                <p style={{ color: 'var(--text-secondary)', marginBottom: '20px' }}>Please select a match from the HUB to view its scorecard.</p>
+                <Button onClick={() => setActiveTab('HUB')}>Go to HUB</Button>
+            </div>
+        );
+        return <Scorecard match={activeMatch} isReadOnly={true} />;
     };
 
     const renderHubTab = () => {
@@ -484,49 +513,45 @@ export const LiveViewer = ({ tournamentId, onHome }) => {
                         <span style={{ opacity: 0.6 }}>🏆</span> {tournament.name}
                     </h2>
                 </div>
-                <div style={{ fontSize: '0.6rem', opacity: 0.3, fontWeight: 'bold' }}>v1.0.5</div>
+                <div style={{ fontSize: '0.6rem', opacity: 0.3, fontWeight: 'bold' }}>v1.3.0</div>
             </div>
 
             {/* Main Tabs */}
             <div className="tabs" style={{ display: 'flex', gap: '5px', background: 'rgba(255,255,255,0.03)', padding: '4px', borderRadius: '12px', marginBottom: '20px', position: 'sticky', top: '10px', zIndex: 100, backdropFilter: 'blur(10px)' }}>
-                {selectedMatchId && (
-                    <>
-                        <button
-                            className={`tab-item ${activeTab === 'LIVE' ? 'active' : ''}`}
-                            onClick={() => setActiveTab('LIVE')}
-                            style={{ flex: 1, padding: '12px', border: 'none', background: activeTab === 'LIVE' ? 'var(--surface-light)' : 'transparent', color: activeTab === 'LIVE' ? (tournament.themeColor || 'var(--primary)') : 'var(--text-secondary)', borderRadius: '8px', fontWeight: 'bold', cursor: 'pointer', transition: 'all 0.2s' }}
-                        >
-                            LIVE
-                        </button>
-                        <button
-                            className={`tab-item ${activeTab === 'SCORECARD' ? 'active' : ''}`}
-                            onClick={() => setActiveTab('SCORECARD')}
-                            style={{ flex: 1, padding: '12px', border: 'none', background: activeTab === 'SCORECARD' ? 'var(--surface-light)' : 'transparent', color: activeTab === 'SCORECARD' ? (tournament.themeColor || 'var(--primary)') : 'var(--text-secondary)', borderRadius: '8px', fontWeight: 'bold', cursor: 'pointer', transition: 'all 0.2s' }}
-                        >
-                            SCORECARD
-                        </button>
-                        <button
-                            className={`tab-item ${activeTab === 'INFO' ? 'active' : ''}`}
-                            onClick={() => setActiveTab('INFO')}
-                            style={{ flex: 1, padding: '12px', border: 'none', background: activeTab === 'INFO' ? 'var(--surface-light)' : 'transparent', color: activeTab === 'INFO' ? (tournament.themeColor || 'var(--primary)') : 'var(--text-secondary)', borderRadius: '8px', fontWeight: 'bold', cursor: 'pointer', transition: 'all 0.2s' }}
-                        >
-                            INFO
-                        </button>
-                    </>
-                )}
+                <button
+                    className={`tab-item ${activeTab === 'LIVE' ? 'active' : ''}`}
+                    onClick={() => setActiveTab('LIVE')}
+                    style={{ flex: 1, padding: '12px', border: 'none', background: activeTab === 'LIVE' ? 'var(--surface-light)' : 'transparent', color: activeTab === 'LIVE' ? (tournament.themeColor || 'var(--primary)') : 'var(--text-secondary)', borderRadius: '8px', fontWeight: 'bold', cursor: 'pointer', transition: 'all 0.2s' }}
+                >
+                    LIVE
+                </button>
+                <button
+                    className={`tab-item ${activeTab === 'SCORECARD' ? 'active' : ''}`}
+                    onClick={() => setActiveTab('SCORECARD')}
+                    style={{ flex: 1, padding: '12px', border: 'none', background: activeTab === 'SCORECARD' ? 'var(--surface-light)' : 'transparent', color: activeTab === 'SCORECARD' ? (tournament.themeColor || 'var(--primary)') : 'var(--text-secondary)', borderRadius: '8px', fontWeight: 'bold', cursor: 'pointer', transition: 'all 0.2s' }}
+                >
+                    SCORECARD
+                </button>
                 <button
                     className={`tab-item ${activeTab === 'HUB' ? 'active' : ''}`}
                     onClick={() => setActiveTab('HUB')}
-                    style={{ flex: selectedMatchId ? 0.6 : 1, padding: '12px', border: 'none', background: activeTab === 'HUB' ? 'var(--surface-light)' : 'transparent', color: activeTab === 'HUB' ? (tournament.themeColor || 'var(--primary)') : 'var(--text-secondary)', borderRadius: '8px', fontWeight: 'bold', cursor: 'pointer', transition: 'all 0.2s' }}
+                    style={{ flex: 1, padding: '12px', border: 'none', background: activeTab === 'HUB' ? 'var(--surface-light)' : 'transparent', color: activeTab === 'HUB' ? (tournament.themeColor || 'var(--primary)') : 'var(--text-secondary)', borderRadius: '8px', fontWeight: 'bold', cursor: 'pointer', transition: 'all 0.2s' }}
                 >
-                    {selectedMatchId ? '📋 HUB' : 'TOURNAMENT HUB'}
+                    HUB
+                </button>
+                <button
+                    className={`tab-item ${activeTab === 'INFO' ? 'active' : ''}`}
+                    onClick={() => setActiveTab('INFO')}
+                    style={{ flex: 1, padding: '12px', border: 'none', background: activeTab === 'INFO' ? 'var(--surface-light)' : 'transparent', color: activeTab === 'INFO' ? (tournament.themeColor || 'var(--primary)') : 'var(--text-secondary)', borderRadius: '8px', fontWeight: 'bold', cursor: 'pointer', transition: 'all 0.2s' }}
+                >
+                    INFO
                 </button>
             </div>
 
             {/* Content Area */}
             <div className="viewer-content">
                 {activeTab === 'LIVE' && renderLiveTab()}
-                {activeTab === 'SCORECARD' && <Scorecard match={activeMatch} isReadOnly={true} />}
+                {activeTab === 'SCORECARD' && renderScorecardTab()}
                 {activeTab === 'INFO' && renderInfoTab()}
                 {activeTab === 'HUB' && renderHubTab()}
             </div>

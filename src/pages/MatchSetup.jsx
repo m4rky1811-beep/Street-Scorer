@@ -139,9 +139,20 @@ export const MatchSetup = ({ onStartMatch, onNavigate, initialData }) => {
     }
 
     return (
-        <div className="match-setup">
-            <h2>New Match</h2>
-            <Card>
+        <div className="match-setup" style={{ animation: 'fadeIn 0.6s ease-out', paddingBottom: '2rem' }}>
+            <h2 style={{
+                marginBottom: '2rem',
+                fontSize: '2.5rem',
+                fontFamily: 'var(--neo-font-ui)',
+                fontWeight: 800,
+                background: 'linear-gradient(135deg, #fff 0%, var(--primary) 100%)',
+                WebkitBackgroundClip: 'text',
+                WebkitTextFillColor: 'transparent',
+                letterSpacing: '-1px'
+            }}>
+                New Match
+            </h2>
+            <div className="glass-card">
                 <div style={{ marginBottom: '1rem' }}>
                     <label style={{ display: 'block', marginBottom: '0.5rem' }}>Select Team A</label>
                     <select
@@ -189,8 +200,8 @@ export const MatchSetup = ({ onStartMatch, onNavigate, initialData }) => {
                 {oversError && <p style={{ color: 'var(--error)', fontSize: '0.8rem', marginTop: '-0.8rem', marginBottom: '1rem' }}>{oversError}</p>}
 
                 {selectedTeamA && selectedTeamB && (
-                    <div style={{ marginTop: '1rem', padding: '15px', background: 'rgba(255,255,255,0.05)', borderRadius: '12px' }}>
-                        <h4 style={{ marginBottom: '1rem', color: 'var(--primary)' }}>Toss</h4>
+                    <div style={{ marginTop: '2rem', padding: '20px', background: 'rgba(13, 148, 136, 0.05)', borderRadius: '16px', border: '1px solid rgba(13, 148, 136, 0.1)' }}>
+                        <h4 style={{ marginBottom: '1.2rem', color: 'var(--primary)', textTransform: 'uppercase', letterSpacing: '1px', fontSize: '0.8rem' }}>Toss</h4>
                         <div style={{ marginBottom: '1rem' }}>
                             <label style={{ display: 'block', fontSize: '0.8rem', marginBottom: '0.6rem' }}>Toss Winner</label>
                             <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '10px' }}>
@@ -237,8 +248,8 @@ export const MatchSetup = ({ onStartMatch, onNavigate, initialData }) => {
                 )}
 
                 {selectedTeamA && selectedTeamB && (
-                    <div style={{ marginTop: '1rem', padding: '15px', background: 'rgba(255,255,255,0.05)', borderRadius: '12px' }}>
-                        <h4 style={{ marginBottom: '1rem', color: 'var(--primary)' }}>Select Opening Pair ({battingTeam?.name})</h4>
+                    <div style={{ marginTop: '1.5rem', padding: '20px', background: 'rgba(255,255,255,0.03)', borderRadius: '16px', border: '1px solid var(--glass-border)' }}>
+                        <h4 style={{ marginBottom: '1.2rem', color: 'var(--primary)', textTransform: 'uppercase', letterSpacing: '1px', fontSize: '0.8rem' }}>Select Opening Pair ({battingTeam?.name})</h4>
                         <div>
                             <label style={{ display: 'block', fontSize: '0.8rem', marginBottom: '0.4rem' }}>Striker</label>
                             <select
@@ -281,7 +292,7 @@ export const MatchSetup = ({ onStartMatch, onNavigate, initialData }) => {
                 >
                     Start Match
                 </Button>
-            </Card>
+            </div>
         </div>
     );
 };

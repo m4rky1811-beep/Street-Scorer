@@ -56,20 +56,39 @@ export const TournamentDetail = ({ tournamentId, user, onBack, onStartMatch, onV
             // Mirror/Ownership Logic
             // If user is logged in but tournament has no owner, assign it now (Implicit Migration)
             if (user && !tour.ownerUid) {
-                console.log(`[Sync] Assigning ownership to tournament: ${tour.id}`);
+                console.log(`[Sync] Assigning ownership and setting public for tournament: ${tour.id}`);
                 tour.ownerUid = user.uid;
+                tour.isPublic = true;
                 await tournamentsDB.save(tour).catch(() => { });
             } else if (tour.ownerUid) {
-                // Regular sync for already owned tournaments
-                syncTournament(tour).catch(() => { });
+                // Ensure existing tournaments also get the public flag during sync
+                if (tour.isPublic !== true) {
+                    tour.isPublic = true;
+                    await tournamentsDB.save(tour).catch(() => { });
+                } else {
+                    syncTournament(tour).catch(() => { });
+                }
             }
 
             // Also sync associated matches if owned
             if (tour.ownerUid) {
-                tournamentMatches.forEach(m => {
-                    if (!m.ownerUid) m.ownerUid = tour.ownerUid;
-                    syncMatch(m).catch(() => { });
-                });
+                for (const m of tournamentMatches) {
+                    let matchUpdated = false;
+                    if (!m.ownerUid) {
+                        m.ownerUid = tour.ownerUid;
+                        matchUpdated = true;
+                    }
+                    if (m.isPublic !== true) {
+                        m.isPublic = true;
+                        matchUpdated = true;
+                    }
+
+                    if (matchUpdated) {
+                        await matchesDB.save(m).catch(() => { });
+                    } else {
+                        syncMatch(m).catch(() => { });
+                    }
+                }
             }
 
             // Fetch registry teams for potential additions
@@ -209,7 +228,7 @@ export const TournamentDetail = ({ tournamentId, user, onBack, onStartMatch, onV
         <div key={title} style={{ marginBottom: '2rem' }}>
             {isGroupFormat && <h3 style={{ color: tournament.themeColor || 'var(--primary)', marginBottom: '1rem' }}>{title}</h3>}
             <div className="standings-view" style={{ overflowX: 'auto' }}>
-                <table className="points-table sticky-header">
+                <table className="pro-table">
                     <thead>
                         <tr>
                             <th style={{ textAlign: 'left' }}>Team</th>
@@ -265,8 +284,8 @@ export const TournamentDetail = ({ tournamentId, user, onBack, onStartMatch, onV
             }}>
                 {type === 'scorer' ? '🏏' : type === 'wicket' ? '☝️' : '🌟'} {title}
             </h3>
-            <div style={{ background: 'rgba(255,255,255,0.02)', borderRadius: '16px', border: '1px solid var(--glass-border)', borderTop: `4px solid ${tournament.themeColor || 'var(--primary)'}`, overflow: 'hidden' }}>
-                <table className="points-table" style={{ width: '100%' }}>
+            <div className="glass-card" style={{ borderTop: `4px solid ${tournament.themeColor || 'var(--primary)'}`, padding: 0, overflow: 'hidden' }}>
+                <table className="pro-table" style={{ width: '100%', marginBottom: 0 }}>
                     <thead>
                         <tr>
                             <th style={{ textAlign: 'center', width: '40px' }}>#</th>
@@ -624,10 +643,22 @@ export const TournamentDetail = ({ tournamentId, user, onBack, onStartMatch, onV
         <div className="tournament-detail">
             <div className="section-header" style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '1.5rem' }}>
                 <div style={{ display: 'flex', alignItems: 'center', gap: '15px' }}>
-                    <Button variant="secondary" onClick={onBack} style={{ padding: '8px', minWidth: '40px', height: '40px', borderRadius: '50%' }}>←</Button>
-                    <div>
-                        <h2 style={{ margin: 0 }}>{tournament.name}</h2>
-                        <span style={{ fontSize: '0.75rem', color: 'var(--text-secondary)' }}>{tournament.format.replace('_', ' + ')}</span>
+                    <Button variant="secondary" onClick={onBack} style={{ padding: '8px', minWidth: '40px', height: '40px', borderRadius: '50%', background: 'var(--surface-light)', border: '1px solid var(--glass-border)' }}>←</Button>
+                    <div style={{ display: 'flex', flexDirection: 'column' }}>
+                        <h2 style={{
+                            margin: 0,
+                            fontSize: '1.8rem',
+                            fontFamily: 'var(--neo-font-ui)',
+                            fontWeight: 800,
+                            background: 'linear-gradient(135deg, #fff 0%, var(--primary) 100%)',
+                            WebkitBackgroundClip: 'text',
+                            WebkitTextFillColor: 'transparent',
+                            letterSpacing: '-0.5px',
+                            lineHeight: 1.1
+                        }}>
+                            {tournament.name}
+                        </h2>
+                        <span style={{ fontSize: '0.75rem', color: 'var(--text-secondary)', fontWeight: 600, marginTop: '4px' }}>{tournament.format.replace('_', ' + ')}</span>
                     </div>
                 </div>
                 <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
@@ -726,13 +757,13 @@ export const TournamentDetail = ({ tournamentId, user, onBack, onStartMatch, onV
 
                         <div style={{ display: 'grid', gap: '12px' }}>
                             {tournament.teams.map(team => (
-                                <Card key={team.id} style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '12px 15px' }}>
+                                <div key={team.id} className="glass-card" style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '12px 15px' }}>
                                     <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
                                         <TeamAvatar name={team.name} logoUrl={team.logoUrl} color={team.color} size="36px" />
-                                        <div style={{ fontWeight: 'bold' }}>{team.name}</div>
+                                        <div style={{ fontWeight: 'bold', fontSize: '1rem' }}>{team.name}</div>
                                     </div>
                                     <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
-                                        <div style={{ fontSize: '0.75rem', color: 'var(--text-secondary)' }}>
+                                        <div style={{ fontSize: '0.75rem', color: 'var(--text-secondary)', fontWeight: 600 }}>
                                             {team.players?.length || 0} Players
                                         </div>
                                         <Button
@@ -742,12 +773,12 @@ export const TournamentDetail = ({ tournamentId, user, onBack, onStartMatch, onV
                                                 setEditingTeamInTournament(team);
                                                 setShowEditTeamModal(true);
                                             }}
-                                            style={{ padding: '4px 10px', fontSize: '0.7rem' }}
+                                            style={{ padding: '6px 14px', fontSize: '0.75rem', background: 'var(--surface-light)' }}
                                         >
                                             Edit
                                         </Button>
                                     </div>
-                                </Card>
+                                </div>
                             ))}
                         </div>
                     </div>

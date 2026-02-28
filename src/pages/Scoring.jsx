@@ -12,6 +12,7 @@ export const ScoringDashboard = ({ initialMatch, onUpdateMatch }) => {
     const [bowlerSelector, setBowlerSelector] = React.useState(false);
     const [activeAnimation, setActiveAnimation] = React.useState(null);
     const [pulseScore, setPulseScore] = React.useState(false);
+    const [keypadMode, setKeypadMode] = React.useState('STANDARD'); // 'STANDARD', 'WD', 'NB'
     const { resolvePlayers } = usePlayerMap();
 
     const getResolvedPlayers = (team) => resolvePlayers(team?.players);
@@ -75,6 +76,7 @@ export const ScoringDashboard = ({ initialMatch, onUpdateMatch }) => {
     const reqRate = isSecondInnings && ballsRemaining > 0 ? (runsNeeded / (ballsRemaining / 6)).toFixed(2) : '0.00';
 
     const partnershipRuns = innings.totalRuns - (innings.lastWicketScore || 0);
+    const partnershipBalls = innings.totalBalls - (innings.ballsAtLastWicket || 0);
     const matchup = `${match.teamA?.name || 'Team A'} vs ${match.teamB?.name || 'Team B'}`;
 
     const triggerAnimation = (type) => {
@@ -129,162 +131,171 @@ export const ScoringDashboard = ({ initialMatch, onUpdateMatch }) => {
                 </div>
             )}
 
-            <div className={`neo-hero ${pulseScore ? 'pulse-animation' : ''} ${activeAnimation ? `feedback-${activeAnimation.type.toLowerCase()}` : ''}`}>
-                <div className="neo-hero-row">
-                    <p className="neo-matchup">{matchup}</p>
-                    <span className="neo-live-pill">T20 - LIVE</span>
-                </div>
+            <div className="neo-scroll-area">
+                <div className={`neo-hero ${pulseScore ? 'pulse-animation' : ''} ${activeAnimation ? `feedback-${activeAnimation.type.toLowerCase()}` : ''}`} style={{ borderRadius: '16px', padding: '10px 14px' }}>
+                    <div className="neo-hero-row" style={{ marginBottom: '2px' }}>
+                        <p className="neo-matchup" style={{ fontSize: '0.8rem' }}>{matchup}</p>
+                        <span className="neo-live-pill" style={{ fontSize: '0.6rem', padding: '2px 6px' }}>LIVE</span>
+                    </div>
 
-                <div className="neo-score-line">
-                    <span className="score-runs">{innings.totalRuns}</span>
-                    <span className="score-sep">/</span>
-                    <span className="score-wickets">{innings.totalWickets}</span>
-                </div>
+                    <div className="neo-score-line" style={{ display: 'flex', alignItems: 'baseline' }}>
+                        <span className="score-runs" style={{ fontSize: '3rem' }}>{innings.totalRuns}</span>
+                        <span className="score-sep" style={{ fontSize: '2rem' }}>/</span>
+                        <span className="score-wickets" style={{ fontSize: '2.5rem' }}>{innings.totalWickets}</span>
+                        <div style={{ marginLeft: 'auto', textAlign: 'right' }}>
+                            <p className="neo-metric-value" style={{ fontSize: '1.2rem', margin: 0 }}>{overStr}</p>
+                            <p className="neo-metric-label" style={{ fontSize: '0.55rem', margin: 0 }}>OVERS</p>
+                        </div>
+                    </div>
 
-                <div className="neo-metrics">
-                    <div>
-                        <p className="neo-metric-value">{overStr}</p>
-                        <p className="neo-metric-label">OVERS</p>
-                    </div>
-                    <div>
-                        <p className="neo-metric-value">{crr}</p>
-                        <p className="neo-metric-label">CRR</p>
-                    </div>
-                    <div>
-                        <p className="neo-metric-value">{isSecondInnings ? runsNeeded : '-'}</p>
-                        <p className="neo-metric-label">NEED</p>
-                    </div>
-                    <div>
-                        <p className="neo-metric-value">{partnershipRuns}</p>
-                        <p className="neo-metric-label">P SHIP</p>
-                    </div>
-                </div>
-            </div>
-
-            <div className="recent-balls-parent neo-balls-wrap">
-                <div className="recent-balls-strip neo-balls-strip" ref={ballsStripRef}>
-                    {innings.balls.length === 0 ? (
-                        <p className="neo-empty">Waiting for first ball...</p>
-                    ) : (
-                        innings.balls.slice(-24).map((ball, idx) => (
-                            <div
-                                key={idx}
-                                className={`ball-circle neo-ball ${ball.isWicket ? 'neo-ball-w' : ''} ${ball.runs === 4 ? 'neo-ball-4' : ''} ${ball.runs === 6 ? 'neo-ball-6' : ''}`}
-                            >
-                                {ball.isWicket ? 'W' : (ball.extraType && ball.extraType !== 'NONE' ? `${ball.runs}${ball.extraType.toLowerCase()}` : ball.runs)}
+                    <div className="neo-metrics" style={{ marginTop: '0', display: 'flex', justifyContent: 'space-between', borderTop: '1px solid rgba(255,255,255,0.05)', paddingTop: '4px' }}>
+                        <div style={{ display: 'flex', gap: '12px' }}>
+                            <div>
+                                <span className="neo-metric-label" style={{ fontSize: '0.5rem' }}>CRR: </span>
+                                <span className="neo-metric-value" style={{ fontSize: '0.8rem' }}>{crr}</span>
                             </div>
-                        ))
-                    )}
-                </div>
-            </div>
-
-            <div className="neo-batters">
-                <Card className={`neo-player-card ${innings.strikerId ? 'active-player' : 'inactive-player'}`} onClick={() => !innings.strikerId && setBatsmanSelector('striker')}>
-                    <p className="neo-player-label">STRIKER *</p>
-                    <p className="neo-player-name">{striker ? striker.name : 'Select Striker'}</p>
-                    <p className="neo-player-main">{striker ? `${striker.runs} (${striker.balls})` : '-'}</p>
-                </Card>
-
-                <Button
-                    variant="secondary"
-                    onClick={swapBatsmen}
-                    disabled={!innings.strikerId || !innings.nonStrikerId || match.status === 'COMPLETED'}
-                    className="neo-swap-btn"
-                >
-                    <span className="neo-swap-icon">&#8646;</span>
-                </Button>
-
-                <Card className={`neo-player-card ${innings.nonStrikerId ? (innings.strikerId ? 'inactive-player' : '') : ''}`} onClick={() => !innings.nonStrikerId && setBatsmanSelector('nonStriker')}>
-                    <p className="neo-player-label">NON-STRIKER</p>
-                    <p className="neo-player-name">{nonStriker ? nonStriker.name : 'Select Non-Striker'}</p>
-                    <p className="neo-player-main">{nonStriker ? `${nonStriker.runs} (${nonStriker.balls})` : '-'}</p>
-                </Card>
-            </div>
-
-            <Card className="neo-bowler-card">
-                <div>
-                    <p className="neo-player-label">BOWLING</p>
-                    <p className="neo-player-name">{bowler ? bowler.name : 'No Bowler'}</p>
-                    <p className="neo-player-main">{bowler ? `${bowler.wickets}-${bowler.runs}-${bowler.overs}` : '-'}</p>
-                </div>
-                <div className="neo-bowler-side">
-                    {isSecondInnings && match.status === 'LIVE' && runsNeeded > 0 && ballsRemaining > 0 && (
-                        <p className="neo-rrr">RRR {reqRate}</p>
-                    )}
-                    <Button variant="secondary" onClick={() => setBowlerSelector(true)} className="neo-change-btn">CHANGE</Button>
-                </div>
-            </Card>
-
-            <div className="action-grid-wrapper neo-keypad-wrap">
-                {!innings.currentBowlerId && (
-                    <div className="neo-overlay-blocker">
-                        <Button onClick={() => setBowlerSelector(true)}>Select Bowler</Button>
+                            <div>
+                                <span className="neo-metric-label" style={{ fontSize: '0.5rem' }}>P/S: </span>
+                                <span className="neo-metric-value" style={{ fontSize: '0.8rem' }}>{partnershipRuns}</span>
+                            </div>
+                        </div>
+                        {isSecondInnings && (
+                            <div>
+                                <span className="neo-metric-label" style={{ fontSize: '0.5rem' }}>NEED: </span>
+                                <span className="neo-metric-value" style={{ fontSize: '0.8rem' }}>{runsNeeded}</span>
+                            </div>
+                        )}
                     </div>
-                )}
+                </div>
 
-                <div className="action-grid neo-keypad">
-                    {[
-                        { label: '0', val: 0 },
-                        { label: '1', val: 1 },
-                        { label: '2', val: 2 },
-                        { label: '3', val: 3 },
-                        { label: '4', val: 4 },
-                        { label: '6', val: 6 },
-                        { label: 'WD', val: 'WD' },
-                        { label: 'NB', val: 'NB' },
-                        { label: 'OUT', val: 'WICKET' }
-                    ].map((btn) => {
-                        const val = btn.val;
-                        const isExtra = val === 'WD' || val === 'NB';
-                        const isWicket = val === 'WICKET';
-                        const isRun = typeof val === 'number';
-                        const isBoundary = isRun && (val === 4 || val === 6);
+                <div className="recent-balls-parent neo-balls-wrap" style={{ margin: '0 -8px' }}>
+                    <div className="recent-balls-strip neo-balls-strip" ref={ballsStripRef} style={{ padding: '4px 8px' }}>
+                        {innings.balls.length === 0 ? (
+                            <p className="neo-empty" style={{ fontSize: '0.7rem' }}>Waiting for first ball...</p>
+                        ) : (
+                            innings.balls.slice(-24).map((ball, idx) => (
+                                <div
+                                    key={idx}
+                                    className={`ball-circle neo-ball ${ball.isWicket ? 'neo-ball-w' : ''} ${ball.runs === 4 ? 'neo-ball-4' : ''} ${ball.runs === 6 ? 'neo-ball-6' : ''}`}
+                                    style={{ width: '30px', height: '30px', minWidth: '30px', fontSize: '0.75rem' }}
+                                >
+                                    {ball.isWicket ? 'W' : (ball.extraType && ball.extraType !== 'NONE' ? `${ball.runs}${ball.extraType.toLowerCase().charAt(0)}` : ball.runs)}
+                                </div>
+                            ))
+                        )}
+                    </div>
+                </div>
 
-                        return (
-                            <Button
-                                key={btn.label}
-                                onClick={() => {
-                                    if (isExtra) setExtraSelector(val);
-                                    else if (isWicket) handleAddBall(0, 'NONE', true);
-                                    else handleAddBall(val);
-                                }}
-                                variant="secondary"
-                                className={`neo-key-btn ${isBoundary ? 'neo-key-boundary' : ''} ${isWicket ? 'neo-key-out' : ''} ${isExtra ? 'neo-key-extra' : ''}`}
-                                style={{ opacity: (!innings.currentBowlerId || match.status === 'COMPLETED') ? 0.4 : 1 }}
-                            >
-                                {btn.label}
-                            </Button>
-                        );
-                    })}
+                <div className="neo-player-rows">
+                    <div className={`neo-player-row ${innings.strikerId ? 'active' : ''}`} onClick={() => !innings.strikerId && setBatsmanSelector('striker')}>
+                        <div>
+                            <span className="neo-row-name">{striker ? striker.name : 'Select Striker'}</span>
+                            {innings.strikerId && <span style={{ marginLeft: '4px', color: 'var(--primary)', fontSize: '0.7rem' }}>*</span>}
+                        </div>
+                        <span className="neo-row-stats">{striker ? `${striker.runs} (${striker.balls})` : '-'}</span>
+                    </div>
+
+                    <div className={`neo-player-row ${innings.nonStrikerId ? '' : ''}`} onClick={() => !innings.nonStrikerId && setBatsmanSelector('nonStriker')}>
+                        <span className="neo-row-name">{nonStriker ? nonStriker.name : 'Select Non-Striker'}</span>
+                        <span className="neo-row-stats">{nonStriker ? `${nonStriker.runs} (${nonStriker.balls})` : '-'}</span>
+                    </div>
+
+                    <div style={{ display: 'flex', justifyContent: 'center', margin: '2px 0' }}>
+                        <span style={{ color: 'rgba(255, 255, 255, 0.7)', fontSize: '0.65rem' }}>
+                            Partnership: {partnershipRuns} ({partnershipBalls} balls)
+                        </span>
+                    </div>
+
+                    <div className="neo-player-row" style={{ background: 'rgba(255,100,100,0.03)', marginTop: '4px' }}>
+                        <div style={{ display: 'flex', alignItems: 'center' }}>
+                            <span className="neo-row-name" style={{ fontSize: '0.85rem' }}>{bowler ? bowler.name : 'No Bowler'}</span>
+                            <Button variant="secondary" onClick={() => setBowlerSelector(true)} style={{ height: '24px', padding: '0 8px', fontSize: '0.65rem', marginLeft: '8px', minWidth: '0' }}>CHANGE</Button>
+                        </div>
+                        <div style={{ textAlign: 'right' }}>
+                            <span className="neo-row-stats" style={{ fontSize: '0.85rem' }}>{bowler ? `${bowler.wickets}-${bowler.runs} (${bowler.overs})` : '-'}</span>
+                            {isSecondInnings && ballsRemaining > 0 && <div style={{ fontSize: '0.6rem', color: 'var(--accent)' }}>RRR {reqRate}</div>}
+                        </div>
+                    </div>
                 </div>
             </div>
 
-            <div className="neo-bottom-actions">
-                <Button
-                    variant="secondary"
-                    onClick={undoLastBall}
-                    disabled={!canUndo || match.status === 'COMPLETED'}
-                    className="neo-bottom-btn"
-                >
-                    Undo
-                </Button>
+            <div className="neo-fixed-bottom">
+                <div className="neo-keypad-wrap" style={{ position: 'relative' }}>
+                    {!innings.currentBowlerId && (
+                        <div className="neo-overlay-blocker" style={{ borderRadius: '12px' }}>
+                            <Button onClick={() => setBowlerSelector(true)}>Select Bowler</Button>
+                        </div>
+                    )}
 
-                {match.status === 'LIVE' && (
-                    <Button
-                        variant="secondary"
-                        onClick={async () => {
-                            if (window.confirm('Abandon match?')) {
-                                const { matchesDB } = await import('../utils/db');
-                                const updatedMatch = { ...match, status: 'COMPLETED', result: 'No Result (Abandoned)', winnerId: 'NO_RESULT', winnerName: 'No Result' };
-                                if (onUpdateMatch) onUpdateMatch(updatedMatch);
-                                await matchesDB.save(updatedMatch);
-                            }
-                        }}
-                        className="neo-bottom-btn neo-bottom-warning"
-                    >
-                        Abandon
-                    </Button>
-                )}
+                    <div className="action-grid neo-keypad" style={{ gridTemplateColumns: 'repeat(3, 1fr)', gap: '6px' }}>
+                        {keypadMode === 'STANDARD' ? (
+                            [
+                                { label: '0', val: 0 },
+                                { label: '1', val: 1 },
+                                { label: '2', val: 2 },
+                                { label: '3', val: 3 },
+                                { label: '4', val: 4 },
+                                { label: '6', val: 6 },
+                                { label: 'WD', mode: 'WD' },
+                                { label: 'NB', mode: 'NB' },
+                                { label: 'OUT', val: 'WICKET' }
+                            ].map((btn) => {
+                                const isWicket = btn.val === 'WICKET';
+                                const isBoundary = btn.val === 4 || btn.val === 6;
+                                const isMode = !!btn.mode;
+
+                                return (
+                                    <button
+                                        key={btn.label}
+                                        onClick={() => {
+                                            if (isMode) setKeypadMode(btn.mode);
+                                            else if (isWicket) handleAddBall(0, 'NONE', true);
+                                            else handleAddBall(btn.val);
+                                        }}
+                                        className={`neo-key-btn ${isBoundary ? 'neo-key-boundary' : ''} ${isWicket ? 'neo-key-out' : ''}`}
+                                        style={{ height: '64px', fontSize: '1.8rem', opacity: (!innings.currentBowlerId || match.status === 'COMPLETED') ? 0.4 : 1 }}
+                                    >
+                                        {btn.label}
+                                    </button>
+                                );
+                            })
+                        ) : (
+                            // Inline Extra Selection (WD/NB)
+                            [
+                                ... (keypadMode === 'WD' ? [0, 1, 2, 3, 4] : [0, 1, 2, 3, 4, 6]).map(r => ({ label: `+${r}`, val: r })),
+                                { label: 'BACK', mode: 'STANDARD' }
+                            ].map((btn, i) => (
+                                <button
+                                    key={i}
+                                    onClick={() => {
+                                        if (btn.mode) setKeypadMode('STANDARD');
+                                        else {
+                                            handleAddBall(btn.val, keypadMode);
+                                            setKeypadMode('STANDARD');
+                                        }
+                                    }}
+                                    className={`neo-key-btn ${btn.mode ? '' : 'neo-key-extra'}`}
+                                    style={{ height: '64px', fontSize: btn.mode ? '1rem' : '1.8rem' }}
+                                >
+                                    {btn.label}
+                                </button>
+                            ))
+                        )}
+                    </div>
+                </div>
+
+                <div className="neo-bottom-actions" style={{ gap: '6px' }}>
+                    <Button variant="secondary" onClick={undoLastBall} disabled={!canUndo} className="neo-bottom-btn" style={{ height: '36px', fontSize: '0.8rem' }}>Undo</Button>
+                    <Button variant="secondary" onClick={swapBatsmen} className="neo-bottom-btn" style={{ height: '36px', fontSize: '0.8rem' }}>Swap</Button>
+                    <Button variant="secondary" onClick={async () => {
+                        if (window.confirm('Abandon match?')) {
+                            const { matchesDB } = await import('../utils/db');
+                            const updatedMatch = { ...match, status: 'COMPLETED', result: 'No Result (Abandoned)', winnerId: 'NO_RESULT', winnerName: 'No Result' };
+                            if (onUpdateMatch) onUpdateMatch(updatedMatch);
+                            await matchesDB.save(updatedMatch);
+                        }
+                    }} className="neo-bottom-btn neo-bottom-warning" style={{ height: '36px', fontSize: '0.8rem' }}>Abandon</Button>
+                </div>
             </div>
 
             {match.status === 'COMPLETED' && (
@@ -293,55 +304,67 @@ export const ScoringDashboard = ({ initialMatch, onUpdateMatch }) => {
                 </p>
             )}
 
-            {extraSelector && (
-                <div style={{ position: 'fixed', top: 0, left: 0, right: 0, bottom: 0, background: 'rgba(0,0,0,0.85)', backdropFilter: 'blur(8px)', zIndex: 2000, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '15px' }} onClick={() => setExtraSelector(null)}>
-                    <Card style={{ width: '100%', maxWidth: '280px', background: 'var(--surface-light)', padding: '15px' }} onClick={e => e.stopPropagation()}>
-                        <h3 style={{ textAlign: 'center', marginBottom: '1rem', fontSize: '1.1rem' }}>{extraSelector === 'WD' ? 'Wide Ball' : 'No Ball'} runs</h3>
-                        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: '6px' }}>
-                            {(extraSelector === 'WD' ? [0, 1, 2, 3, 4] : [0, 1, 2, 3, 4, 6]).map(r => (
-                                <Button key={`ext-${r}`} onClick={() => handleExtraSelect(r)} style={{ height: '34px', fontSize: '0.85rem', padding: '0' }}>+{r}</Button>
-                            ))}
-                        </div>
-                        <Button variant="secondary" onClick={() => setExtraSelector(null)} style={{ margin: '1rem auto 0', display: 'block', width: 'auto', padding: '6px 20px', fontSize: '0.85rem' }}>Cancel</Button>
-                    </Card>
-                </div>
-            )}
-
+            {/* Compact Selectors */}
             {batsmanSelector && (
-                <div style={{ position: 'fixed', top: 0, left: 0, right: 0, bottom: 0, background: 'rgba(0,0,0,0.85)', backdropFilter: 'blur(8px)', zIndex: 2000, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '20px' }} onClick={() => setBatsmanSelector(null)}>
-                    <Card style={{ width: '100%', maxWidth: '350px', background: 'var(--surface-light)' }} onClick={e => e.stopPropagation()}>
-                        <h3 style={{ textAlign: 'center', marginBottom: '1.5rem' }}>Select {batsmanSelector === 'striker' ? 'Striker' : 'Non-Striker'}</h3>
-                        <div style={{ display: 'grid', gap: '10px', maxHeight: '300px', overflowY: 'auto' }}>
-                            {availablePlayers.map(p => (
-                                <Button key={p.id} onClick={() => handlePlayerSelect(p.id)} variant="secondary" style={{ justifyContent: 'flex-start', textAlign: 'left', padding: '15px' }}>{p.name}</Button>
+                <div className="modal-overlay" onClick={() => setBatsmanSelector(null)} style={{ background: 'rgba(5, 10, 20, 0.9)', backdropFilter: 'blur(15px)', zIndex: 3000 }}>
+                    <div className="modal-content glass-card" onClick={e => e.stopPropagation()} style={{ padding: '16px', background: 'rgba(255,255,255,0.03)', border: '1px solid var(--glass-border)', borderRadius: '24px' }}>
+                        <h3 className="neo-row-name" style={{ marginBottom: '12px', textAlign: 'center' }}>Select {batsmanSelector === 'striker' ? 'Striker' : 'Non-Striker'}</h3>
+                        <div className="team-grid" style={{ gridTemplateColumns: '1fr', gap: '8px' }}>
+                            {availablePlayers.map(player => (
+                                <div key={player.id} className="neo-player-row" onClick={() => handlePlayerSelect(player.id)}>
+                                    <span className="neo-row-name">{player.name}</span>
+                                    <span className="neo-row-stats">{player.role || 'Player'}</span>
+                                </div>
                             ))}
                         </div>
-                    </Card>
+                        <Button variant="secondary" onClick={() => setBatsmanSelector(null)} className="btn-block" style={{ marginTop: '12px' }}>Cancel</Button>
+                    </div>
                 </div>
             )}
 
             {bowlerSelector && (
-                <div style={{ position: 'fixed', top: 0, left: 0, right: 0, bottom: 0, background: 'rgba(0,0,0,0.85)', backdropFilter: 'blur(8px)', zIndex: 2000, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '20px' }} onClick={() => setBowlerSelector(false)}>
-                    <Card style={{ width: '100%', maxWidth: '350px', background: 'var(--surface-light)' }} onClick={e => e.stopPropagation()}>
-                        <h3 style={{ textAlign: 'center', marginBottom: '1.5rem' }}>Select Bowler</h3>
-                        <div style={{ display: 'grid', gap: '10px', maxHeight: '300px', overflowY: 'auto' }}>
-                            {getResolvedPlayers(bowlingTeam).filter(p => p.id !== (innings.balls.length > 0 && innings.totalBalls % 6 === 0 ? innings.balls[innings.balls.length - 1].bowlerId : null)).map(p => (
-                                <Button key={p.id} onClick={() => handleBowlerSelect(p.id)} variant="secondary" style={{ justifyContent: 'flex-start', textAlign: 'left', padding: '15px' }}>{p.name}</Button>
+                <div className="modal-overlay" onClick={() => setBowlerSelector(false)} style={{ background: 'rgba(5, 10, 20, 0.9)', backdropFilter: 'blur(15px)', zIndex: 3000 }}>
+                    <div className="modal-content glass-card" onClick={e => e.stopPropagation()} style={{ padding: '16px', background: 'rgba(255,255,255,0.03)', border: '1px solid var(--glass-border)', borderRadius: '24px' }}>
+                        <h3 className="neo-row-name" style={{ marginBottom: '12px', textAlign: 'center' }}>Select Bowler</h3>
+                        <div className="team-grid" style={{ gridTemplateColumns: '1fr', gap: '8px' }}>
+                            {getResolvedPlayers(bowlingTeam).filter(p => p.id !== (innings.balls.length > 0 && innings.totalBalls % 6 === 0 ? innings.balls[innings.balls.length - 1].bowlerId : null)).map(player => (
+                                <div key={player.id} className="neo-player-row" onClick={() => handleBowlerSelect(player.id)}>
+                                    <span className="neo-row-name">{player.name}</span>
+                                    <span className="neo-row-stats">{player.role || 'Player'}</span>
+                                </div>
                             ))}
                         </div>
-                    </Card>
+                        <Button variant="secondary" onClick={() => setBowlerSelector(false)} className="btn-block" style={{ marginTop: '12px' }}>Cancel</Button>
+                    </div>
                 </div>
             )}
 
+            {/* Innings / Match Overlays */}
             {match.isFirstInningsComplete && match.currentInningsIndex === 0 && (
-                <div style={{ position: 'fixed', top: 0, left: 0, right: 0, bottom: 0, background: 'rgba(0,0,0,0.9)', backdropFilter: 'blur(10px)', zIndex: 3000, display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', padding: '2rem', textAlign: 'center' }}>
-                    <h2 style={{ color: 'var(--primary)', marginBottom: '1rem' }}>First Innings Complete</h2>
-                    <h1 style={{ fontSize: '4rem', margin: 0 }}>{innings.totalRuns}/{innings.totalWickets}</h1>
-                    <Card style={{ margin: '2rem 0', background: 'var(--surface-light)', width: '100%', maxWidth: '300px' }}>
-                        <p style={{ color: 'var(--text-secondary)', fontSize: '0.9rem' }}>Target</p>
-                        <h2 style={{ fontSize: '2.5rem', margin: '0.5rem 0' }}>{innings.totalRuns + 1}</h2>
-                    </Card>
-                    <Button onClick={startSecondInnings} style={{ width: '100%', maxWidth: '300px', padding: '1.2rem', fontSize: '1.2rem' }}>Start Second Innings</Button>
+                <div className="modal-overlay" style={{ background: 'rgba(5, 10, 20, 0.95)', backdropFilter: 'blur(20px)', zIndex: 4000, flexDirection: 'column', gap: '20px' }}>
+                    <div style={{ textAlign: 'center' }}>
+                        <h2 className="neo-metric-label" style={{ fontSize: '1.2rem', color: 'var(--primary)' }}>INNINGS COMPLETE</h2>
+                        <h1 className="score-runs" style={{ fontSize: '4rem', margin: '10px 0' }}>{innings.totalRuns}/{innings.totalWickets}</h1>
+                        <p className="neo-row-name" style={{ opacity: 0.7 }}>Overs: {overStr}</p>
+                    </div>
+                    <div className="glass-card" style={{ padding: '20px', textAlign: 'center', width: '240px' }}>
+                        <p className="neo-metric-label" style={{ fontSize: '0.7rem' }}>TARGET</p>
+                        <h2 className="score-runs" style={{ fontSize: '2.5rem' }}>{innings.totalRuns + 1}</h2>
+                    </div>
+                    <Button onClick={startSecondInnings} className="btn-block" style={{ maxWidth: '280px', padding: '18px', fontSize: '1.1rem' }}>Start 2nd Innings</Button>
+                </div>
+            )}
+
+            {match.status === 'COMPLETED' && (
+                <div className="modal-overlay" style={{ background: 'rgba(5, 10, 20, 0.98)', backdropFilter: 'blur(25px)', zIndex: 5000, flexDirection: 'column', gap: '24px' }}>
+                    <div className="event-overlay" style={{ position: 'relative', top: 'auto', left: 'auto', background: 'none', height: 'auto' }}>
+                        <div className="event-text six" style={{ fontSize: '3.5rem', textShadow: '0 0 30px var(--primary)' }}>MATCH OVER</div>
+                    </div>
+                    <div className="glass-card" style={{ padding: '30px', textAlign: 'center', width: '85%', maxWidth: '340px', border: '1px solid var(--primary)' }}>
+                        <h3 className="neo-row-name" style={{ color: 'var(--primary)', fontSize: '1.4rem', marginBottom: '10px' }}>{match.winnerId === 'TIE' ? 'MATCH TIED' : `${match.winnerName || 'Winner'} WON`}</h3>
+                        <p className="neo-metric-label" style={{ fontSize: '0.9rem', color: '#fff' }}>{match.result}</p>
+                    </div>
+                    <Button onClick={() => window.location.reload()} className="btn-block" style={{ maxWidth: '280px' }}>Close Scoreboard</Button>
                 </div>
             )}
         </div>

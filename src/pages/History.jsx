@@ -53,11 +53,31 @@ export const History = ({ onSelectMatch }) => {
     }
 
     return (
-        <div className="history-screen" style={{ animation: 'fadeIn 0.5s ease-out' }}>
-            <h2 style={{ marginBottom: '1.5rem' }}>Match History</h2>
-            <div style={{ display: 'grid', gap: '1rem' }}>
+        <div className="history-screen" style={{ animation: 'fadeIn 0.6s ease-out' }}>
+            <h2 style={{
+                marginBottom: '2rem',
+                fontSize: '2.2rem',
+                fontFamily: 'var(--neo-font-ui)',
+                fontWeight: 800,
+                background: 'linear-gradient(135deg, #fff 0%, var(--primary) 100%)',
+                WebkitBackgroundClip: 'text',
+                WebkitTextFillColor: 'transparent',
+                letterSpacing: '-1px'
+            }}>
+                Match History
+            </h2>
+            <div style={{ display: 'grid', gap: '1.5rem' }}>
                 {matches.map(match => (
-                    <Card key={match.id} className="history-item" style={{ cursor: 'pointer', transition: 'transform 0.2s' }}>
+                    <div key={match.id} className="history-item glass-card"
+                        style={{
+                            cursor: 'pointer',
+                            transition: 'all 0.3s cubic-bezier(0.4, 0, 0.2, 1)',
+                            padding: '24px',
+                            borderLeft: '4px solid var(--primary)'
+                        }}
+                        onMouseOver={(e) => { e.currentTarget.style.transform = 'translateY(-5px) scale(1.02)'; e.currentTarget.style.boxShadow = '0 15px 35px rgba(0,0,0,0.4)'; }}
+                        onMouseOut={(e) => { e.currentTarget.style.transform = 'translateY(0) scale(1)'; e.currentTarget.style.boxShadow = 'none'; }}
+                    >
                         <div onClick={() => onSelectMatch(match)} style={{ position: 'relative' }}>
                             <button
                                 onClick={(e) => handleDeleteMatch(e, match.id)}
@@ -94,46 +114,41 @@ export const History = ({ onSelectMatch }) => {
                                     {match.oversPerInnings} Overs
                                 </span>
                             </div>
-                            <div style={{ display: 'flex', alignItems: 'center', gap: '1rem', marginBottom: '0.8rem' }}>
+                            <div style={{ display: 'flex', alignItems: 'center', gap: '1rem', marginBottom: '1.2rem' }}>
                                 <div
                                     style={{ flex: 1, textAlign: 'right', cursor: 'pointer', transition: 'opacity 0.2s' }}
                                     onClick={(e) => { e.stopPropagation(); onSelectMatch(match, match.teamA?.id); }}
                                     onMouseOver={(e) => e.currentTarget.style.opacity = '0.7'}
                                     onMouseOut={(e) => e.currentTarget.style.opacity = '1'}
                                 >
-                                    <h4 style={{ margin: 0, fontSize: '1.1rem' }}>{match.teamA?.name || 'Unknown'}</h4>
+                                    <h4 style={{ margin: 0, fontSize: '1.1rem', fontWeight: 700 }}>{match.teamA?.name || 'Unknown'}</h4>
                                 </div>
-                                <div
-                                    style={{ color: 'var(--text-secondary)', fontSize: '0.8rem', fontWeight: 'bold', cursor: 'pointer' }}
-                                    onClick={(e) => { e.stopPropagation(); onSelectMatch(match); }}
-                                >
-                                    vs
-                                </div>
+                                <div style={{ color: 'var(--text-secondary)', fontSize: '0.7rem', fontWeight: 900, opacity: 0.5, letterSpacing: '2px' }}>VS</div>
                                 <div
                                     style={{ flex: 1, cursor: 'pointer', transition: 'opacity 0.2s' }}
                                     onClick={(e) => { e.stopPropagation(); onSelectMatch(match, match.teamB?.id); }}
                                     onMouseOver={(e) => e.currentTarget.style.opacity = '0.7'}
                                     onMouseOut={(e) => e.currentTarget.style.opacity = '1'}
                                 >
-                                    <h4 style={{ margin: 0, fontSize: '1.1rem' }}>{match.teamB?.name || 'Unknown'}</h4>
+                                    <h4 style={{ margin: 0, fontSize: '1.1rem', fontWeight: 700 }}>{match.teamB?.name || 'Unknown'}</h4>
                                 </div>
                             </div>
                             <div style={{
                                 textAlign: 'center',
-                                padding: '8px',
-                                background: 'rgba(var(--primary-rgb), 0.1)',
-                                borderRadius: '8px',
+                                padding: '10px',
+                                background: 'rgba(255, 255, 255, 0.03)',
+                                borderRadius: '10px',
                                 color: 'var(--primary)',
-                                fontWeight: 'bold',
-                                fontSize: '0.9rem'
+                                fontWeight: '700',
+                                fontSize: '0.85rem',
+                                border: '1px solid var(--glass-border)'
                             }}>
                                 {match.result}
                             </div>
                         </div>
-
-                    </Card>
+                    </div>
                 ))}
             </div>
-        </div>
+        </div >
     );
 };
