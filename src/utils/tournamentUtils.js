@@ -57,12 +57,12 @@ export const splitTeamsIntoGroups = (teams, numGroups) => {
  * @param {string} format 'LEAGUE' or 'GROUPS_KNOCKOUT'
  * @returns {Array} Array of knockout fixtures
  */
-export const generateKnockoutFixtures = (standings, format = 'GROUPS_KNOCKOUT') => {
+export const generateKnockoutFixtures = (standings, format = 'GROUPS_KNOCKOUT', targetStage = 'SEMI_FINAL') => {
     const groupNames = Object.keys(standings);
     const knockouts = [];
     const timestamp = Date.now();
 
-    if (format === 'GROUPS_KNOCKOUT' && groupNames.length === 2) {
+    if (format === 'GROUPS_KNOCKOUT' && groupNames.length === 2 && targetStage === 'SEMI_FINAL') {
         // Standard: Top 2 from 2 groups -> Semi Finals
         // SF1: A1 vs B2, SF2: B1 vs A2
         const a1 = standings[groupNames[0]]?.[0];
@@ -78,7 +78,7 @@ export const generateKnockoutFixtures = (standings, format = 'GROUPS_KNOCKOUT') 
                 status: 'SCHEDULED',
                 matchId: null,
                 stage: 'SEMI_FINAL',
-                label: 'Semi Final 1 (A1 vs B2)'
+                label: `Semi Final 1 (${groupNames[0]} 1st vs ${groupNames[1]} 2nd)`
             });
         }
 
@@ -90,10 +90,10 @@ export const generateKnockoutFixtures = (standings, format = 'GROUPS_KNOCKOUT') 
                 status: 'SCHEDULED',
                 matchId: null,
                 stage: 'SEMI_FINAL',
-                label: 'Semi Final 2 (B1 vs A2)'
+                label: `Semi Final 2 (${groupNames[1]} 1st vs ${groupNames[0]} 2nd)`
             });
         }
-    } else if (format === 'GROUPS_KNOCKOUT' && groupNames.length === 4) {
+    } else if (format === 'GROUPS_KNOCKOUT' && groupNames.length === 4 && targetStage === 'QUARTER_FINAL') {
         // Quarter Finals: A1 vs B2, B1 vs A2, C1 vs D2, D1 vs C2
         const groups = groupNames.map(name => standings[name]);
         const pairs = [[0, 1], [1, 0], [2, 3], [3, 2]];
@@ -109,38 +109,59 @@ export const generateKnockoutFixtures = (standings, format = 'GROUPS_KNOCKOUT') 
                     status: 'SCHEDULED',
                     matchId: null,
                     stage: 'QUARTER_FINAL',
-                    label: `Quarter Final ${i + 1}`
+                    label: `Quarter Final ${i + 1} (${groupNames[g1Idx]} 1st vs ${groupNames[g2Idx]} 2nd)`
                 });
             }
         });
-    } else if (format === 'LEAGUE') {
-        // Top 4 from League -> Semi Finals
-        const teams = standings['Standings'] || [];
-        const t1 = teams[0];
-        const t2 = teams[1];
-        const t3 = teams[2];
-        const t4 = teams[3];
+    } else if (format === 'LEAGUE' || format === 'ROUND_ROBIN') {
+        const teams = standings['Standings'] || standings['League'] || [];
 
-        if (t1 && t4) {
-            knockouts.push({
-                id: `sf1-${timestamp}`,
-                team1Id: t1.id,
-                team2Id: t4.id,
-                status: 'SCHEDULED',
-                matchId: null,
-                stage: 'SEMI_FINAL',
-                label: 'Semi Final 1 (1st vs 4th)'
-            });
-        }
-        if (t2 && t3) {
-            knockouts.push({
-                id: `sf2-${timestamp}`,
-                team1Id: t2.id,
-                team2Id: t3.id,
-                status: 'SCHEDULED',
-                matchId: null,
-                stage: 'SEMI_FINAL',
-                label: 'Semi Final 2 (2nd vs 3rd)'
+        if (targetStage === 'SEMI_FINAL') {
+            // User Request: 1st vs 3rd, 2nd vs 4th
+            const t1 = teams[0];
+            const t2 = teams[1];
+            const t3 = teams[2];
+            const t4 = teams[3];
+
+            if (t1 && t3) {
+                knockouts.push({
+                    id: `sf1-${timestamp}`,
+                    team1Id: t1.id,
+                    team2Id: t3.id,
+                    status: 'SCHEDULED',
+                    matchId: null,
+                    stage: 'SEMI_FINAL',
+                    label: 'Semi Final 1 (1st vs 3rd)'
+                });
+            }
+            if (t2 && t4) {
+                knockouts.push({
+                    id: `sf2-${timestamp}`,
+                    team1Id: t2.id,
+                    team2Id: t4.id,
+                    status: 'SCHEDULED',
+                    matchId: null,
+                    stage: 'SEMI_FINAL',
+                    label: 'Semi Final 2 (2nd vs 4th)'
+                });
+            }
+        } else if (targetStage === 'QUARTER_FINAL') {
+            // Standard: 1v8, 2v7, 3v6, 4v5
+            const pairs = [[0, 7], [1, 6], [2, 5], [3, 4]];
+            pairs.forEach(([idx1, idx2], i) => {
+                const team1 = teams[idx1];
+                const team2 = teams[idx2];
+                if (team1 && team2) {
+                    knockouts.push({
+                        id: `qf${i + 1}-${timestamp}`,
+                        team1Id: team1.id,
+                        team2Id: team2.id,
+                        status: 'SCHEDULED',
+                        matchId: null,
+                        stage: 'QUARTER_FINAL',
+                        label: `Quarter Final ${i + 1} (${idx1 + 1}st vs ${idx2 + 1}th)`
+                    });
+                }
             });
         }
     }
