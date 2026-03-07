@@ -21,7 +21,7 @@ export const LiveViewer = ({ tournamentId, onHome }) => {
 
     // View State
     const [selectedMatchId, setSelectedMatchId] = useState(null);
-    const [activeTab, setActiveTab] = useState('LIVE'); // 'LIVE', 'MATCHES', 'TABLE', 'STATS', 'INFO'
+    const [activeTab, setActiveTab] = useState('MATCHES'); // Default to MATCHES to avoid blank screen
 
 
     useEffect(() => {
@@ -98,10 +98,12 @@ export const LiveViewer = ({ tournamentId, onHome }) => {
 
     useEffect(() => {
         if (mergedMatches.length > 0 && !selectedMatchId) {
+            // Priority 1: LIVE Match
             const liveMatch = mergedMatches.find(m => m.status === 'LIVE');
             if (liveMatch) {
                 setSelectedMatchId(liveMatch.id);
             } else {
+                // Priority 2: Closest Upcoming Match
                 const scheduled = [...mergedMatches]
                     .filter(m => m.status === 'SCHEDULED' || m.status === 'UPCOMING')
                     .sort((a, b) => new Date(a.date) - new Date(b.date));
@@ -109,6 +111,7 @@ export const LiveViewer = ({ tournamentId, onHome }) => {
                 if (scheduled.length > 0) {
                     setSelectedMatchId(scheduled[0].id);
                 } else {
+                    // Priority 3: Latest Completed Match
                     const completed = [...mergedMatches]
                         .filter(m => m.status === 'COMPLETED')
                         .sort((a, b) => new Date(b.date) - new Date(a.date));

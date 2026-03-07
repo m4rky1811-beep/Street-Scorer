@@ -4,6 +4,23 @@ import { MatchScorecard } from './MatchScorecard';
 export const MatchesTab = ({ matches, getTeamName, onSelectMatch, activeMatchId, tournament }) => {
     const [subTab, setSubTab] = useState('LIVE'); // LIVE, UPCOMING, RESULTS
     const [viewMatchId, setViewMatchId] = useState(null);
+    const [hasAutoSelected, setHasAutoSelected] = useState(false);
+
+    // Auto-select match on initial load if activeMatchId is provided
+    React.useEffect(() => {
+        if (activeMatchId && !viewMatchId && !hasAutoSelected) {
+            setViewMatchId(activeMatchId);
+            setHasAutoSelected(true);
+
+            // Set the appropriate sub-tab based on the active match status
+            const match = matches.find(m => m.id === activeMatchId);
+            if (match) {
+                if (match.status === 'LIVE') setSubTab('LIVE');
+                else if (match.status === 'COMPLETED') setSubTab('RESULTS');
+                else setSubTab('UPCOMING');
+            }
+        }
+    }, [activeMatchId, viewMatchId, hasAutoSelected, matches]);
 
     // If viewing a specific match detail
     if (viewMatchId) {
