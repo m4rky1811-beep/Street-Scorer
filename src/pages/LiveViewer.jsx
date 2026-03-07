@@ -136,7 +136,41 @@ export const LiveViewer = ({ tournamentId, onHome }) => {
 
     return (
         <div className="viewer-body">
-            <div style={{ maxWidth: '600px', margin: '0 auto', padding: '20px' }}>
+            <div style={{ maxWidth: '600px', margin: '0 auto', padding: '10px 20px' }}>
+                {/* Header with Back to Home */}
+                <header style={{
+                    display: 'flex',
+                    justifyContent: 'space-between',
+                    alignItems: 'center',
+                    marginBottom: '20px',
+                    padding: '10px 0',
+                    borderBottom: '1px solid var(--viewer-glass-border)'
+                }}>
+                    <button
+                        onClick={onHome}
+                        style={{
+                            background: 'rgba(27, 252, 194, 0.1)',
+                            border: '1px solid var(--viewer-neon-teal)',
+                            color: 'var(--viewer-neon-teal)',
+                            padding: '6px 12px',
+                            borderRadius: '8px',
+                            fontSize: '0.8rem',
+                            fontWeight: '700',
+                            cursor: 'pointer',
+                            display: 'flex',
+                            alignItems: 'center',
+                            gap: '5px',
+                            transition: 'all 0.3s ease'
+                        }}
+                        className="viewer-back-btn"
+                    >
+                        <span>🏠</span> MAIN APP
+                    </button>
+                    <div style={{ fontSize: '0.7rem', color: 'var(--viewer-neon-teal)', fontWeight: '800', letterSpacing: '2px', opacity: 0.8 }}>
+                        STREET SCORER
+                    </div>
+                </header>
+
                 {/* Content Area */}
                 <div style={{ marginBottom: '80px' }}>
                     {activeTab === 'MATCHES' && (
