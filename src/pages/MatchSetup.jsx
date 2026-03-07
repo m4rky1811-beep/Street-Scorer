@@ -93,6 +93,8 @@ export const MatchSetup = ({ onStartMatch, onNavigate, initialData }) => {
             tournamentId: initialData?.tournamentId || null,
             fixtureId: initialData?.fixtureId || null,
             stage: initialData?.stage || 'LEAGUE',
+            ownerUid: initialData?.ownerUid || null,
+            isPublic: initialData?.isPublic ?? true,
             date: Date.now(),
             status: 'LIVE',
             currentInningsIndex: 0,

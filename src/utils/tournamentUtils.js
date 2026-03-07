@@ -417,9 +417,12 @@ export const calculateTournamentLeaderboards = (matches, teams, playerMap = {}) 
         });
     });
 
-    const completedMatches = safeMatches.filter(m => m && m.status === 'COMPLETED');
+    const includeLive = playerMap?.includeLive === true;
+    const relevantMatches = safeMatches.filter(m =>
+        m && (m.status === 'COMPLETED' || (includeLive && m.status === 'LIVE'))
+    );
 
-    completedMatches.forEach(match => {
+    relevantMatches.forEach(match => {
         // Track which players participated in this match
         const playersInMatch = new Set();
 

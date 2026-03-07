@@ -506,7 +506,9 @@ export const TournamentDetail = ({ tournamentId, user, onBack, onStartMatch, onV
                                                                 team2: tournament.teams.find(t => t.id === fixture.team2Id),
                                                                 tournamentId: tournament.id,
                                                                 fixtureId: fixture.id,
-                                                                stage: fixture.stage
+                                                                stage: fixture.stage,
+                                                                ownerUid: tournament.ownerUid,
+                                                                isPublic: true
                                                             })}
                                                             style={{ padding: '6px 15px', fontSize: '0.85rem', background: tournament.themeColor }}
                                                         >

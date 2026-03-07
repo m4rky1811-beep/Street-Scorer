@@ -578,7 +578,7 @@ function App() {
         />
       )}
 
-      {currentScreen !== 'viewer' && (
+      {currentScreen !== 'viewer' && currentScreen !== 'scoring' && (
         <nav className="bottom-nav">
           <button className={`nav-item ${currentScreen === 'scoring' ? 'active' : ''}`} onClick={() => { setTournamentMatchData(null); if (activeMatch) setCurrentScreen('scoring'); else setCurrentScreen('match-setup'); }}>
             <svg className="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><circle cx="12" cy="12" r="10"></circle><path d="M12 2a7 7 0 1 0 10 10"></path></svg>

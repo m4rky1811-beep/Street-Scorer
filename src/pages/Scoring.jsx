@@ -134,7 +134,12 @@ export const ScoringDashboard = ({ initialMatch, onUpdateMatch }) => {
             <div className="neo-scroll-area">
                 <div className={`neo-hero ${pulseScore ? 'pulse-animation' : ''} ${activeAnimation ? `feedback-${activeAnimation.type.toLowerCase()}` : ''}`} style={{ borderRadius: '16px', padding: '10px 14px' }}>
                     <div className="neo-hero-row" style={{ marginBottom: '2px' }}>
-                        <p className="neo-matchup" style={{ fontSize: '0.8rem' }}>{matchup}</p>
+                        <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                            <button onClick={() => window.location.reload()} style={{ background: 'rgba(255,255,255,0.1)', border: 'none', borderRadius: '50%', width: '30px', height: '30px', display: 'flex', alignItems: 'center', justifyContent: 'center', color: 'white', cursor: 'pointer' }}>
+                                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"><path d="m3 9 9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"></path><polyline points="9 22 9 12 15 12 15 22"></polyline></svg>
+                            </button>
+                            <p className="neo-matchup" style={{ fontSize: '0.8rem' }}>{matchup}</p>
+                        </div>
                         <span className="neo-live-pill" style={{ fontSize: '0.6rem', padding: '2px 6px' }}>LIVE</span>
                     </div>
 
@@ -284,9 +289,29 @@ export const ScoringDashboard = ({ initialMatch, onUpdateMatch }) => {
                     </div>
                 </div>
 
-                <div className="neo-bottom-actions" style={{ gap: '6px' }}>
-                    <Button variant="secondary" onClick={undoLastBall} disabled={!canUndo} className="neo-bottom-btn" style={{ height: '36px', fontSize: '0.8rem' }}>Undo</Button>
-                    <Button variant="secondary" onClick={swapBatsmen} className="neo-bottom-btn" style={{ height: '36px', fontSize: '0.8rem' }}>Swap</Button>
+                <div className="neo-bottom-actions" style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: '6px' }}>
+                    <Button
+                        variant="primary"
+                        onClick={undoLastBall}
+                        disabled={!canUndo}
+                        className="neo-bottom-btn"
+                        style={{
+                            height: '64px',
+                            fontSize: '1rem',
+                            fontWeight: 'bold',
+                            background: 'linear-gradient(135deg, #374151 0%, #111827 100%)',
+                            border: '1px solid rgba(156, 163, 175, 0.3)',
+                            boxShadow: '0 4px 12px rgba(0,0,0,0.3)',
+                            padding: 0
+                        }}
+                    >
+                        <span style={{ display: 'block', fontSize: '1.2rem', marginBottom: '2px' }}>↩</span>
+                        <span style={{ fontSize: '0.7rem' }}>UNDO</span>
+                    </Button>
+                    <Button variant="secondary" onClick={swapBatsmen} className="neo-bottom-btn" style={{ height: '64px', fontSize: '0.8rem', padding: 0 }}>
+                        <span style={{ display: 'block', fontSize: '1.2rem', marginBottom: '2px' }}>🔄</span>
+                        <span style={{ fontSize: '0.7rem' }}>SWAP</span>
+                    </Button>
                     <Button variant="secondary" onClick={async () => {
                         if (window.confirm('Abandon match?')) {
                             const { matchesDB } = await import('../utils/db');
@@ -294,7 +319,10 @@ export const ScoringDashboard = ({ initialMatch, onUpdateMatch }) => {
                             if (onUpdateMatch) onUpdateMatch(updatedMatch);
                             await matchesDB.save(updatedMatch);
                         }
-                    }} className="neo-bottom-btn neo-bottom-warning" style={{ height: '36px', fontSize: '0.8rem' }}>Abandon</Button>
+                    }} className="neo-bottom-btn neo-bottom-warning" style={{ height: '64px', fontSize: '0.7rem', opacity: 0.7, padding: 0 }}>
+                        <span style={{ display: 'block', fontSize: '1rem', marginBottom: '2px' }}>⚠️</span>
+                        <span>ABANDON</span>
+                    </Button>
                 </div>
             </div>
 
