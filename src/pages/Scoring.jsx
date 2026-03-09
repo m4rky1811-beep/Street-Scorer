@@ -315,7 +315,7 @@ export const ScoringDashboard = ({ initialMatch, onUpdateMatch }) => {
                     <Button variant="secondary" onClick={async () => {
                         if (window.confirm('Abandon match?')) {
                             const { matchesDB } = await import('../utils/db');
-                            const updatedMatch = { ...match, status: 'COMPLETED', result: 'No Result (Abandoned)', winnerId: 'NO_RESULT', winnerName: 'No Result' };
+                            const updatedMatch = { ...match, status: 'COMPLETED', result: 'No Result (Abandoned)', winnerId: 'NO_RESULT', winnerName: 'No Result', completedAt: Date.now() };
                             if (onUpdateMatch) onUpdateMatch(updatedMatch);
                             await matchesDB.save(updatedMatch);
                         }

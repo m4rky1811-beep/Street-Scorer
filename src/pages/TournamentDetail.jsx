@@ -390,6 +390,13 @@ export const TournamentDetail = ({ tournamentId, user, onBack, onStartMatch, onV
             ['SEMI_FINAL', 'FINAL', 'QUARTER_FINAL'].includes(stageFilter);
 
         const isInitialStage = (stageFilter === 'GROUP_STAGE' || stageFilter === 'LEAGUE');
+
+        // Label Consolidation: Use "League" for single group, "Group Stage" for multiple groups
+        let displayLabel = stageFilter.replace('_', ' ');
+        if (isInitialStage) {
+            displayLabel = isGroupFormat ? 'GROUP STAGE' : 'LEAGUE';
+        }
+
         const canSchedule = isInitialStage && !isCompleted;
 
         // Stage Promotion logic for Fixtures Tab - Based on ALL fixtures in stage
@@ -409,7 +416,7 @@ export const TournamentDetail = ({ tournamentId, user, onBack, onStartMatch, onV
                             {stageFilter.replace('_', ' ')} Complete! What's next?
                         </p>
                         <div style={{ display: 'flex', gap: '10px', justifyContent: 'center' }}>
-                            {!hasQF && <Button size="small" onClick={() => handleGenerateKnockouts('QUARTER_FINAL')}>Generate Quarter-Finals</Button>}
+                            {!hasQF && !hasSF && <Button size="small" onClick={() => handleGenerateKnockouts('QUARTER_FINAL')}>Generate Quarter-Finals</Button>}
                             {!hasSF && <Button size="small" onClick={() => handleGenerateKnockouts('SEMI_FINAL')}>Generate Semi-Finals</Button>}
                         </div>
                     </div>
@@ -430,8 +437,30 @@ export const TournamentDetail = ({ tournamentId, user, onBack, onStartMatch, onV
             return null;
         };
 
-        // If it's not applicable and empty, hide it completely
-        if (!isApplicable && filteredFixtures.length === 0) return null;
+        // Dynamic Visibility: Hide the section if there are no matches AND no promotion available for this tab
+        if (filteredFixtures.length === 0) {
+            const promotion = renderStagePromotion();
+            const hasAnyUpcoming = tournament.fixtures.some(f => {
+                const associatedMatch = matches.find(m => m.fixtureId === f.id);
+                return !associatedMatch || (associatedMatch.status !== 'LIVE' && associatedMatch.status !== 'COMPLETED');
+            });
+
+            // Keep section if promotion is available (essential for "Generate Grand Final" button in UPCOMING)
+            if (promotion && fixtureSubTab === 'UPCOMING') {
+                return (
+                    <div key={stageFilter} style={{ marginBottom: '2rem' }}>
+                        {promotion}
+                    </div>
+                );
+            }
+
+            // Support "No matches scheduled yet" empty state only for initial stage in UPCOMING tab if NOTHING is scheduled
+            if (isInitialStage && fixtureSubTab === 'UPCOMING' && !hasAnyUpcoming && !champions) {
+                // Keep the initial stage header and empty state nudge
+            } else {
+                return null;
+            }
+        }
 
         // Group fixtures by groupName if available
         const grouped = filteredFixtures.reduce((acc, f) => {
@@ -445,7 +474,7 @@ export const TournamentDetail = ({ tournamentId, user, onBack, onStartMatch, onV
             <div key={stageFilter} style={{ marginBottom: '2rem' }}>
                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1.5rem', borderBottom: '1px solid rgba(255,255,255,0.05)', paddingBottom: '12px' }}>
                     <h3 style={{ textTransform: 'uppercase', fontSize: '0.85rem', color: tournament.themeColor || 'var(--primary)', margin: 0, letterSpacing: '1px' }}>
-                        {stageFilter.replace('_', ' ')}
+                        {displayLabel}
                     </h3>
                 </div>
 
@@ -456,116 +485,131 @@ export const TournamentDetail = ({ tournamentId, user, onBack, onStartMatch, onV
                     </div>
                 )}
 
-                {Object.entries(grouped).map(([groupTitle, groupFixtures]) => (
-                    <div key={groupTitle} style={{ marginBottom: '2rem' }}>
-                        {isGroupFormat && groupTitle !== 'General' && groupTitle !== 'League' && <h4 style={{ fontSize: '0.8rem', color: 'var(--text-secondary)', marginBottom: '1rem' }}>{groupTitle}</h4>}
-                        {groupFixtures.map((fixture, index) => {
-                            // Robust match finding
-                            const completedMatch = matches.find(m =>
-                                m && m.fixtureId === fixture.id &&
-                                m.stage === fixture.stage &&
-                                (m.teamA?.id === fixture.team1Id || m.teamA?.id === fixture.team2Id ||
-                                    m.teamB?.id === fixture.team1Id || m.teamB?.id === fixture.team2Id)
-                            );
-                            return (
-                                <Card
-                                    key={fixture.id}
-                                    className={completedMatch ? 'fixture-item completed' : 'fixture-item'}
-                                    style={{ marginBottom: '1rem', cursor: completedMatch ? 'pointer' : 'default' }}
-                                    onClick={() => {
-                                        if (completedMatch && onViewScorecard) onViewScorecard(completedMatch);
-                                    }}
-                                >
-                                    <div style={{ width: '100%' }}>
-                                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '8px' }}>
-                                            <div className="fixture-number">{fixture.label || `Match ${index + 1}`}</div>
-                                            {fixture.stage !== 'LEAGUE' && fixture.stage !== 'GROUP_STAGE' && (
-                                                <span className="badge" style={{ background: 'var(--accent)' }}>{fixture.stage}</span>
-                                            )}
-                                        </div>
-                                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                                            <div className="fixture-teams" style={{ display: 'flex', alignItems: 'center', gap: '15px', fontWeight: 'bold' }}>
-                                                <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-                                                    {(() => {
-                                                        const team = tournament.teams.find(t => t.id === fixture.team1Id);
-                                                        return <TeamAvatar name={team?.name} logoUrl={team?.logoUrl} color={team?.color} size="24px" fontSize="0.6rem" />;
-                                                    })()}
-                                                    <span style={{ fontSize: '1.1rem' }}>{getTeamName(fixture.team1Id)}</span>
-                                                </div>
-                                                <span className="vs">VS</span>
-                                                <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-                                                    <span style={{ fontSize: '1.1rem' }}>{getTeamName(fixture.team2Id)}</span>
-                                                    {(() => {
-                                                        const team = tournament.teams.find(t => t.id === fixture.team2Id);
-                                                        return <TeamAvatar name={team?.name} logoUrl={team?.logoUrl} color={team?.color} size="24px" fontSize="0.6rem" />;
-                                                    })()}
-                                                </div>
-                                            </div>
-                                            <div style={{ textAlign: 'right' }}>
-                                                {completedMatch ? (
-                                                    <div className="fixture-result">
-                                                        <span className="winner-label">{completedMatch.result}</span>
-                                                        <div className="score-summary">
-                                                            {completedMatch.innings?.[0]?.totalRuns || 0}/{completedMatch.innings?.[0]?.totalWickets || 0} •
-                                                            {completedMatch.innings?.[1]?.totalRuns || 0}/{completedMatch.innings?.[1]?.totalWickets || 0}
-                                                        </div>
-                                                        {completedMatch.winnerId === 'TIE' && (
-                                                            <Button
-                                                                variant="secondary"
-                                                                size="small"
-                                                                onClick={(e) => {
-                                                                    e.stopPropagation();
-                                                                    setSelectedFixtureForTie(fixture);
-                                                                    setShowTieResolver(true);
-                                                                }}
-                                                                style={{ marginTop: '8px', fontSize: '0.7rem', padding: '4px 8px' }}
-                                                            >
-                                                                Resolve Tie
-                                                            </Button>
-                                                        )}
-                                                    </div>
-                                                ) : (
-                                                    <div style={{ display: 'flex', gap: '8px', alignItems: 'center' }}>
-                                                        <Button
-                                                            variant="secondary"
-                                                            onClick={(e) => { e.stopPropagation(); handleDeleteFixture(fixture.id); }}
-                                                            style={{
-                                                                padding: '6px',
-                                                                minWidth: 'auto',
-                                                                background: 'rgba(239, 68, 68, 0.1)',
-                                                                color: '#ef4444',
-                                                                borderColor: 'rgba(239, 68, 68, 0.2)'
-                                                            }}
-                                                            title="Remove Fixture"
-                                                        >
-                                                            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M3 6h18"></path><path d="M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6"></path><path d="M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2"></path></svg>
-                                                        </Button>
-                                                        <Button
-                                                            variant="primary"
-                                                            onClick={() => onStartMatch({
-                                                                team1: tournament.teams.find(t => t.id === fixture.team1Id),
-                                                                team2: tournament.teams.find(t => t.id === fixture.team2Id),
-                                                                tournamentId: tournament.id,
-                                                                fixtureId: fixture.id,
-                                                                stage: fixture.stage,
-                                                                ownerUid: tournament.ownerUid,
-                                                                isPublic: true
-                                                            })}
-                                                            style={{ padding: '6px 15px', fontSize: '0.85rem', background: tournament.themeColor }}
-                                                        >
-                                                            Start
-                                                        </Button>
-                                                    </div>
+                {Object.entries(grouped).map(([groupTitle, groupFixtures]) => {
+                    // Sorting for PAST tab: Most recent matches on top
+                    const sortedFixtures = (fixtureSubTab === 'PAST')
+                        ? [...groupFixtures].sort((a, b) => {
+                            const matchA = matches.find(m => m.fixtureId === a.id);
+                            const matchB = matches.find(m => m.fixtureId === b.id);
+                            const timeA = matchA?.completedAt || matchA?.date || 0;
+                            const timeB = matchB?.completedAt || matchB?.date || 0;
+                            return timeB - timeA;
+                        })
+                        : groupFixtures;
+
+                    return (
+                        <div key={groupTitle} style={{ marginBottom: '2rem' }}>
+                            {isGroupFormat && groupTitle !== 'General' && groupTitle !== 'League' && <h4 style={{ fontSize: '0.8rem', color: 'var(--text-secondary)', marginBottom: '1rem' }}>{groupTitle}</h4>}
+                            {sortedFixtures.map((fixture, index) => {
+                                // Robust match finding
+                                const completedMatch = matches.find(m =>
+                                    m && m.fixtureId === fixture.id &&
+                                    m.stage === fixture.stage
+                                );
+                                return (
+                                    <Card
+                                        key={fixture.id}
+                                        className={completedMatch ? 'fixture-item completed' : 'fixture-item'}
+                                        style={{ marginBottom: '1rem', cursor: completedMatch ? 'pointer' : 'default' }}
+                                        onClick={() => {
+                                            if (completedMatch && onViewScorecard) onViewScorecard(completedMatch);
+                                        }}
+                                    >
+                                        <div style={{ width: '100%' }}>
+                                            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '8px' }}>
+                                                <div className="fixture-number">{fixture.label || `Match ${index + 1}`}</div>
+                                                {fixture.stage !== 'LEAGUE' && fixture.stage !== 'GROUP_STAGE' && (
+                                                    <span className="badge" style={{ background: 'var(--accent)' }}>{fixture.stage}</span>
                                                 )}
                                             </div>
+                                            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                                                <div className="fixture-teams" style={{ display: 'flex', alignItems: 'center', gap: '15px', fontWeight: 'bold' }}>
+                                                    <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                                                        {(() => {
+                                                            const team = tournament.teams.find(t => t.id === fixture.team1Id);
+                                                            return <TeamAvatar name={team?.name} logoUrl={team?.logoUrl} color={team?.color} size="24px" fontSize="0.6rem" />;
+                                                        })()}
+                                                        <span style={{ fontSize: '1.1rem' }}>{getTeamName(fixture.team1Id)}</span>
+                                                    </div>
+                                                    <span className="vs">VS</span>
+                                                    <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                                                        <span style={{ fontSize: '1.1rem' }}>{getTeamName(fixture.team2Id)}</span>
+                                                        {(() => {
+                                                            const team = tournament.teams.find(t => t.id === fixture.team2Id);
+                                                            return <TeamAvatar name={team?.name} logoUrl={team?.logoUrl} color={team?.color} size="24px" fontSize="0.6rem" />;
+                                                        })()}
+                                                    </div>
+                                                </div>
+                                                <div style={{ textAlign: 'right' }}>
+                                                    {completedMatch ? (
+                                                        <div className="fixture-result">
+                                                            <span className="winner-label">{completedMatch.result}</span>
+                                                            <div className="score-summary">
+                                                                {completedMatch.innings?.[0]?.totalRuns || 0}/{completedMatch.innings?.[0]?.totalWickets || 0} •
+                                                                {completedMatch.innings?.[1]?.totalRuns || 0}/{completedMatch.innings?.[1]?.totalWickets || 0}
+                                                            </div>
+                                                            {completedMatch.winnerId === 'TIE' && (
+                                                                <Button
+                                                                    variant="secondary"
+                                                                    size="small"
+                                                                    onClick={(e) => {
+                                                                        e.stopPropagation();
+                                                                        setSelectedFixtureForTie(fixture);
+                                                                        setShowTieResolver(true);
+                                                                    }}
+                                                                    style={{ marginTop: '8px', fontSize: '0.7rem', padding: '4px 8px' }}
+                                                                >
+                                                                    Resolve Tie
+                                                                </Button>
+                                                            )}
+                                                        </div>
+                                                    ) : (
+                                                        <div style={{ display: 'flex', gap: '8px', alignItems: 'center' }}>
+                                                            {fixtureSubTab === 'UPCOMING' && (
+                                                                <>
+                                                                    <Button
+                                                                        variant="secondary"
+                                                                        onClick={(e) => { e.stopPropagation(); handleDeleteFixture(fixture.id); }}
+                                                                        style={{
+                                                                            padding: '6px',
+                                                                            minWidth: 'auto',
+                                                                            background: 'rgba(239, 68, 68, 0.1)',
+                                                                            color: '#ef4444',
+                                                                            borderColor: 'rgba(239, 68, 68, 0.2)'
+                                                                        }}
+                                                                        title="Remove Fixture"
+                                                                    >
+                                                                        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M3 6h18"></path><path d="M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6"></path><path d="M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2"></path></svg>
+                                                                    </Button>
+                                                                    <Button
+                                                                        variant="primary"
+                                                                        onClick={() => onStartMatch({
+                                                                            team1: tournament.teams.find(t => t.id === fixture.team1Id),
+                                                                            team2: tournament.teams.find(t => t.id === fixture.team2Id),
+                                                                            tournamentId: tournament.id,
+                                                                            fixtureId: fixture.id,
+                                                                            stage: fixture.stage,
+                                                                            ownerUid: tournament.ownerUid,
+                                                                            isPublic: true
+                                                                        })}
+                                                                        style={{ padding: '6px 15px', fontSize: '0.85rem', background: tournament.themeColor }}
+                                                                    >
+                                                                        Start
+                                                                    </Button>
+                                                                </>
+                                                            )}
+                                                        </div>
+                                                    )}
+                                                </div>
+                                            </div>
                                         </div>
-                                    </div>
-                                </Card>
-                            );
-                        })}
-                    </div>
-                ))}
-                {renderStagePromotion()}
+                                    </Card>
+                                );
+                            })}
+                        </div>
+                    );
+                })}
+                {fixtureSubTab !== 'PAST' && renderStagePromotion()}
             </div>
         );
     };
@@ -858,11 +902,28 @@ export const TournamentDetail = ({ tournamentId, user, onBack, onStartMatch, onV
                             </Card>
                         )}
 
-                        {renderFixturesList('GROUP_STAGE')}
-                        {renderFixturesList('LEAGUE')}
-                        {renderFixturesList('QUARTER_FINAL')}
-                        {renderFixturesList('SEMI_FINAL')}
-                        {renderFixturesList('FINAL')}
+                        {/* Fixtures rendering order based on tab */}
+                        {(() => {
+                            // Consolidate initial stage rendering
+                            const initialStage = isGroupFormat ? 'GROUP_STAGE' : 'LEAGUE';
+                            const stages = [initialStage, 'QUARTER_FINAL', 'SEMI_FINAL', 'FINAL'];
+
+                            // For PAST tab, show most recent stages on top based on completion time
+                            let displayStages = [...stages];
+                            if (fixtureSubTab === 'PAST') {
+                                displayStages.sort((stageA, stageB) => {
+                                    const getLatestInStage = (s) => {
+                                        const stageFixIds = tournament.fixtures.filter(f => f.stage === s).map(f => f.id);
+                                        const stageMatches = matches.filter(m => s === m.stage);
+                                        if (stageMatches.length === 0) return 0;
+                                        return Math.max(...stageMatches.map(m => m.completedAt || m.date || 0));
+                                    };
+                                    return getLatestInStage(stageB) - getLatestInStage(stageA);
+                                });
+                            }
+
+                            return displayStages.map(stage => renderFixturesList(stage));
+                        })()}
 
                         {(tournament.fixtures || []).length > 0 &&
                             !['GROUP_STAGE', 'LEAGUE', 'QUARTER_FINAL', 'SEMI_FINAL', 'FINAL']

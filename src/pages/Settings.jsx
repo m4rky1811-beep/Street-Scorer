@@ -125,16 +125,23 @@ export const Settings = ({ user, userProfile, onEditProfile, animationsEnabled, 
                                     {(() => {
                                         if (!user) return scorerName;
 
-                                        const isPlayer = userProfile?.roles?.includes('player');
-                                        if (isPlayer && userProfile.battingStyle && userProfile.bowlingStyle) {
-                                            return `${userProfile.battingStyle.split('-')[0]} All-Rounder`;
-                                        } else if (isPlayer && userProfile.battingStyle) {
-                                            return `${userProfile.battingStyle.split('-')[0]} Batsman`;
-                                        } else if (isPlayer && userProfile.bowlingStyle) {
-                                            return `${userProfile.bowlingStyle.split('-')[0]} Bowler`;
+                                        const { playerType, battingStyle, bowlingStyle, fullName } = userProfile || {};
+
+                                        if (playerType) {
+                                            const typeLabel = playerType.charAt(0).toUpperCase() + playerType.slice(1);
+                                            const bat = battingStyle ? battingStyle.split('-')[0] : '';
+                                            const bowl = bowlingStyle ? bowlingStyle.split(' ')[0] : '';
+
+                                            if (playerType === 'all-rounder') {
+                                                return `${bat || 'Right'} Hand All-Rounder`;
+                                            } else if (playerType === 'batsman') {
+                                                return `${bat || 'Right'} Hand Batsman`;
+                                            } else if (playerType === 'bowler') {
+                                                return `${bowl || 'Right'} Arm Bowler`;
+                                            }
                                         }
 
-                                        return userProfile?.fullName || user.displayName || 'Set Profile';
+                                        return fullName || user.displayName || 'Set Profile';
                                     })()}
                                 </span>
                                 <span style={{ fontSize: '0.75rem', color: 'var(--text-secondary)', display: 'flex', alignItems: 'center', gap: '4px' }}>

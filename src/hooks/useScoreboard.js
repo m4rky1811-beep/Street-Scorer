@@ -154,12 +154,14 @@ export const useScoreboard = (initialMatch, onUpdate) => {
                 const target = newMatch.innings[0].totalRuns + 1;
                 if (innings.totalRuns >= target) {
                     newMatch.status = 'COMPLETED';
+                    newMatch.completedAt = Date.now();
                     newMatch.winnerId = battingTeam.id;
                     const totalWicketsPossible = battingTeam.players.length - 1;
                     const wicketsLeft = Math.max(0, totalWicketsPossible - innings.totalWickets);
                     newMatch.result = `${battingTeam.name} won by ${wicketsLeft} wicket${wicketsLeft !== 1 ? 's' : ''}`;
                 } else if (isAllOut || isOversDone) {
                     newMatch.status = 'COMPLETED';
+                    newMatch.completedAt = Date.now();
                     if (innings.totalRuns === target - 1) {
                         newMatch.result = "Match Tied";
                         newMatch.winnerId = 'TIE';

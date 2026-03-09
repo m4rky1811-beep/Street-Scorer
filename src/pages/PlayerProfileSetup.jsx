@@ -11,32 +11,28 @@ export const PlayerProfileSetup = ({ user, initialData, onComplete, onSkip }) =>
         dob: initialData?.dob || '',
         city: initialData?.city || '',
         profilePhotoUrl: initialData?.profilePhotoUrl || user?.photoURL || '',
-        roles: initialData?.roles || [],
+        playerType: initialData?.playerType || '',
         battingStyle: initialData?.battingStyle || '',
         bowlingStyle: initialData?.bowlingStyle || '',
-        jerseyNumber: initialData?.jerseyNumber || '',
-        scorerExperience: initialData?.scorerExperience || ''
+        jerseyNumber: initialData?.jerseyNumber || ''
     });
 
-    const rolesList = [
-        { id: 'player', label: 'Player', icon: '🏏' },
-        { id: 'scorer', label: 'Scorer', icon: '📊' },
-        { id: 'umpire', label: 'Umpire', icon: '☝️' },
-        { id: 'organizer', label: 'Organizer', icon: '📅' }
+    const playerTypesList = [
+        { id: 'batsman', label: 'Batsman', icon: '🏏' },
+        { id: 'bowler', label: 'Bowler', icon: '🥎' },
+        { id: 'all-rounder', label: 'All-rounder', icon: '⚡' }
     ];
 
-    const toggleRole = (roleId) => {
+    const selectPlayerType = (typeId) => {
         setFormData(prev => ({
             ...prev,
-            roles: prev.roles.includes(roleId)
-                ? prev.roles.filter(r => r !== roleId)
-                : [...prev.roles, roleId]
+            playerType: typeId
         }));
     };
 
     const handleSave = async () => {
-        if (!formData.fullName || formData.roles.length === 0) {
-            alert("Name and Role are required!");
+        if (!formData.fullName || !formData.playerType) {
+            alert("Name and Player Type are required!");
             return;
         }
 
@@ -49,11 +45,10 @@ export const PlayerProfileSetup = ({ user, initialData, onComplete, onSkip }) =>
                 dob: formData.dob || null,
                 city: formData.city || null,
                 profilePhotoUrl: formData.profilePhotoUrl || null,
-                roles: formData.roles,
-                battingStyle: formData.roles.includes('player') ? formData.battingStyle : null,
-                bowlingStyle: formData.roles.includes('player') ? formData.bowlingStyle : null,
-                jerseyNumber: (formData.roles.includes('player') && formData.jerseyNumber) ? parseInt(formData.jerseyNumber) : null,
-                scorerExperience: (formData.roles.includes('scorer') && formData.scorerExperience) ? parseInt(formData.scorerExperience) : null,
+                playerType: formData.playerType,
+                battingStyle: formData.battingStyle || null,
+                bowlingStyle: formData.bowlingStyle || null,
+                jerseyNumber: formData.jerseyNumber ? parseInt(formData.jerseyNumber) : null,
                 profileCompleted: true,
                 createdAt: serverTimestamp(),
                 updatedAt: serverTimestamp()
@@ -153,73 +148,57 @@ export const PlayerProfileSetup = ({ user, initialData, onComplete, onSkip }) =>
                         <div className="setup-section fade-in">
                             <h3 className="section-title">Step 2: Cricket Role</h3>
                             <div className="roles-grid">
-                                {rolesList.map(role => (
+                                {playerTypesList.map(type => (
                                     <div
-                                        key={role.id}
-                                        className={`role-card ${formData.roles.includes(role.id) ? 'selected' : ''}`}
-                                        onClick={() => toggleRole(role.id)}
+                                        key={type.id}
+                                        className={`role-card ${formData.playerType === type.id ? 'selected' : ''}`}
+                                        onClick={() => selectPlayerType(type.id)}
                                     >
-                                        <span className="role-icon">{role.icon}</span>
-                                        <span className="role-label">{role.label}</span>
+                                        <span className="role-icon">{type.icon}</span>
+                                        <span className="role-label">{type.label}</span>
                                     </div>
                                 ))}
                             </div>
 
-                            {formData.roles.includes('player') && (
-                                <div className="role-details fade-in">
-                                    <div className="input-row">
-                                        <div className="input-group">
-                                            <label>Batting Style</label>
-                                            <select
-                                                value={formData.battingStyle}
-                                                onChange={(e) => setFormData({ ...formData, battingStyle: e.target.value })}
-                                            >
-                                                <option value="">Select</option>
-                                                <option value="Right-hand">Right-hand</option>
-                                                <option value="Left-hand">Left-hand</option>
-                                            </select>
-                                        </div>
-                                        <div className="input-group">
-                                            <label>Bowling Style</label>
-                                            <select
-                                                value={formData.bowlingStyle}
-                                                onChange={(e) => setFormData({ ...formData, bowlingStyle: e.target.value })}
-                                            >
-                                                <option value="">Select</option>
-                                                <option value="Right-arm Fast">Right-arm Fast</option>
-                                                <option value="Right-arm Medium">Right-arm Medium</option>
-                                                <option value="Right-arm Spin">Right-arm Spin</option>
-                                                <option value="Left-arm Fast">Left-arm Fast</option>
-                                                <option value="Left-arm Medium">Left-arm Medium</option>
-                                                <option value="Left-arm Spin">Left-arm Spin</option>
-                                            </select>
-                                        </div>
+                            <div className="role-details fade-in">
+                                <div className="input-row">
+                                    <div className="input-group">
+                                        <label>Batting Style</label>
+                                        <select
+                                            value={formData.battingStyle}
+                                            onChange={(e) => setFormData({ ...formData, battingStyle: e.target.value })}
+                                        >
+                                            <option value="">Select</option>
+                                            <option value="Right-hand">Right-hand</option>
+                                            <option value="Left-hand">Left-hand</option>
+                                        </select>
                                     </div>
                                     <div className="input-group">
-                                        <label>Jersey Number</label>
-                                        <input
-                                            type="number"
-                                            placeholder="e.g. 7"
-                                            value={formData.jerseyNumber}
-                                            onChange={(e) => setFormData({ ...formData, jerseyNumber: e.target.value })}
-                                        />
+                                        <label>Bowling Style</label>
+                                        <select
+                                            value={formData.bowlingStyle}
+                                            onChange={(e) => setFormData({ ...formData, bowlingStyle: e.target.value })}
+                                        >
+                                            <option value="">Select</option>
+                                            <option value="Right-arm Fast">Right-arm Fast</option>
+                                            <option value="Right-arm Medium">Right-arm Medium</option>
+                                            <option value="Right-arm Spin">Right-arm Spin</option>
+                                            <option value="Left-arm Fast">Left-arm Fast</option>
+                                            <option value="Left-arm Medium">Left-arm Medium</option>
+                                            <option value="Left-arm Spin">Left-arm Spin</option>
+                                        </select>
                                     </div>
                                 </div>
-                            )}
-
-                            {formData.roles.includes('scorer') && (
-                                <div className="role-details fade-in">
-                                    <div className="input-group">
-                                        <label>Years of Scorer Experience</label>
-                                        <input
-                                            type="number"
-                                            placeholder="e.g. 2"
-                                            value={formData.scorerExperience}
-                                            onChange={(e) => setFormData({ ...formData, scorerExperience: e.target.value })}
-                                        />
-                                    </div>
+                                <div className="input-group">
+                                    <label>Jersey Number</label>
+                                    <input
+                                        type="number"
+                                        placeholder="e.g. 7"
+                                        value={formData.jerseyNumber}
+                                        onChange={(e) => setFormData({ ...formData, jerseyNumber: e.target.value })}
+                                    />
                                 </div>
-                            )}
+                            </div>
 
                             <div className="setup-actions">
                                 <Button className="btn-block" onClick={handleSave} disabled={loading}>
