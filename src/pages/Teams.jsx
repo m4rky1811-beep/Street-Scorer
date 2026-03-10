@@ -26,20 +26,9 @@ export const TeamList = ({ onSelectTeam, onAddTeam, onEditTeam, onSelectPlayer }
 
     return (
         <div className="team-list">
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '2rem' }}>
-                <h2 style={{
-                    margin: 0,
-                    fontSize: '2.2rem',
-                    fontFamily: 'var(--neo-font-ui)',
-                    fontWeight: 800,
-                    background: 'linear-gradient(135deg, #fff 0%, var(--primary) 100%)',
-                    WebkitBackgroundClip: 'text',
-                    WebkitTextFillColor: 'transparent',
-                    letterSpacing: '-1px'
-                }}>
-                    My Teams
-                </h2>
-                <Button onClick={onAddTeam} style={{ borderRadius: '20px', padding: '10px 20px', background: 'var(--primary)' }}>+ New Team</Button>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1.5rem' }}>
+                <h2>My Teams</h2>
+                <Button onClick={onAddTeam}>+ New Team</Button>
             </div>
 
             {teams.length === 0 ? (
@@ -51,17 +40,10 @@ export const TeamList = ({ onSelectTeam, onAddTeam, onEditTeam, onSelectPlayer }
                     <Button onClick={onAddTeam}>+ Create My First Team</Button>
                 </EmptyState>
             ) : (
-                <div style={{ display: 'grid', gap: '1.5rem' }}>
+                <div style={{ display: 'grid', gap: '1rem' }}>
                     {teams.map(team => (
-                        <div key={team.id} className="glass-card"
-                            style={{
-                                transition: 'all 0.3s ease',
-                                borderLeft: `5px solid ${team.color || 'var(--primary)'}`
-                            }}
-                            onMouseOver={(e) => { e.currentTarget.style.transform = 'translateY(-4px)'; e.currentTarget.style.boxShadow = '0 12px 30px rgba(0,0,0,0.3)'; }}
-                            onMouseOut={(e) => { e.currentTarget.style.transform = 'translateY(0)'; e.currentTarget.style.boxShadow = 'none'; }}
-                        >
-                            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1.2rem', borderBottom: '1px solid var(--glass-border)', paddingBottom: '0.8rem' }}>
+                        <Card key={team.id} className="team-card">
+                            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1rem', borderBottom: '1px solid var(--glass-border)', paddingBottom: '0.5rem' }}>
                                 <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
                                     <TeamAvatar name={team.name} logoUrl={team.logoUrl} color={team.color} />
                                     <h3 style={{ margin: 0 }}>{team.name}</h3>
@@ -86,14 +68,23 @@ export const TeamList = ({ onSelectTeam, onAddTeam, onEditTeam, onSelectPlayer }
                                         <div
                                             key={pId}
                                             onClick={() => onSelectPlayer && onSelectPlayer(pId)}
-                                            className="team-chip"
+                                            style={{
+                                                background: 'var(--glass)',
+                                                padding: '4px 10px',
+                                                borderRadius: '6px',
+                                                fontSize: '0.8rem',
+                                                cursor: 'pointer',
+                                                border: '1px solid var(--glass-border)',
+                                                transition: 'all 0.2s'
+                                            }}
+                                            className="player-chip-hover"
                                         >
                                             👤 {p.name}
                                         </div>
                                     );
                                 })}
                             </div>
-                        </div>
+                        </Card>
                     ))}
                 </div>
             )
@@ -382,8 +373,8 @@ export const TeamForm = ({ onSave, onCancel, teamToEdit = null }) => {
     };
 
     return (
-        <div className="team-form" style={{ paddingBottom: '2rem', animation: 'fadeIn 0.4s ease-out' }}>
-            <h2 style={{ marginBottom: '1.5rem', letterSpacing: '-0.5px' }}>{teamToEdit ? 'Edit Team' : 'Create New Team'}</h2>
+        <div className="team-form" style={{ paddingBottom: '2rem' }}>
+            <h2 style={{ marginBottom: '1.5rem' }}>{teamToEdit ? 'Edit Team' : 'Create New Team'}</h2>
 
             {error && <div className="error-banner" style={{ background: 'rgba(244, 67, 54, 0.1)', color: 'var(--error)', padding: '12px', borderRadius: '8px', marginBottom: '1rem', border: '1px solid var(--error)' }}>{error}</div>}
             {success && <div className="success-banner" style={{ background: 'rgba(16, 185, 129, 0.1)', color: 'var(--success)', padding: '12px', borderRadius: '8px', marginBottom: '1rem', border: '1px solid var(--success)', textAlign: 'center' }}>Team saved successfully!</div>}
@@ -406,10 +397,10 @@ export const TeamForm = ({ onSave, onCancel, teamToEdit = null }) => {
 
                 <div style={{ marginTop: '2rem' }}>
                     <h3 style={{ marginBottom: '0.5rem' }}>Players</h3>
-                    <p style={{ fontSize: '0.85rem', color: 'var(--text-secondary)', marginBottom: '1.5rem', fontWeight: 500 }}>Add at least 2 players to the team.</p>
+                    <p style={{ fontSize: '0.85rem', color: 'var(--text-secondary)', marginBottom: '1.5rem' }}>Add at least 2 players to the team.</p>
 
                     {players.map((p, index) => (
-                        <div key={index} className="glass-card" style={{ marginBottom: '1.5rem', padding: '20px' }}>
+                        <Card key={index} style={{ marginBottom: '1.5rem', padding: '15px' }}>
                             <div style={{ display: 'flex', gap: '8px', marginBottom: '1rem' }}>
                                 <button
                                     type="button"
@@ -531,7 +522,7 @@ export const TeamForm = ({ onSave, onCancel, teamToEdit = null }) => {
                                     Remove Player
                                 </button>
                             )}
-                        </div>
+                        </Card>
                     ))}
 
                     {!isSaving && !success && (

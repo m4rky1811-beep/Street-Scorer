@@ -51,12 +51,28 @@ function App() {
   // 2. Detection for Join Team Link
   const getJoinData = () => {
     const params = new URLSearchParams(window.location.search);
-    const teamId = params.get('teamId');
+    const teamId = params.get('join');
     const token = params.get('token');
-    return (teamId && token) ? { teamId, token } : null;
+    if (teamId && token) return { teamId, token };
+    return null;
   };
 
   const joinData = getJoinData();
+
+  if (viewerId) {
+    return (
+      <div className="app-container">
+        <div style={{ background: 'var(--accent)', color: 'black', textAlign: 'center', fontSize: '0.6rem', fontWeight: 'bold' }}>VERSION 1.0.6 - VIEWER MODE</div>
+        <LiveViewer
+          tournamentId={viewerId}
+          onHome={() => {
+            window.location.href = window.location.origin; // Force clean state
+          }}
+        />
+      </div>
+    );
+  }
+
   const [currentScreen, setCurrentScreen] = useState(joinData ? 'join-team' : 'welcome');
   const [activeMatch, setActiveMatch] = useState(null);
   const [viewedMatch, setViewedMatch] = useState(null);
@@ -253,18 +269,8 @@ function App() {
           <div className={`welcome-screen ${isEntryMode ? 'entry-animation' : ''}`} style={{ position: 'relative', zIndex: 1 }}>
             {isEntryMode && <div className="entry-canvas" />}
 
-            <div className="entry-header" style={{ marginBottom: '3.5rem', textAlign: 'center' }}>
-              <h2 style={{
-                fontSize: isEntryMode ? '3rem' : '1.8rem',
-                fontWeight: 900,
-                marginBottom: '0.5rem',
-                lineHeight: 1.1,
-                fontFamily: 'var(--neo-font-ui)',
-                background: 'linear-gradient(135deg, #fff 0%, var(--primary) 100%)',
-                WebkitBackgroundClip: 'text',
-                WebkitTextFillColor: 'transparent',
-                letterSpacing: '-1.5px'
-              }}>
+            <div className="entry-header" style={{ marginBottom: '3rem', textAlign: 'center' }}>
+              <h2 style={{ fontSize: isEntryMode ? '2.5rem' : '1.8rem', fontWeight: 900, marginBottom: '0.5rem', lineHeight: 1.1 }}>
                 Live Cricket.<br />
                 <span style={{ color: 'var(--stadium-highlight)' }}>Anywhere.</span>
               </h2>
@@ -483,20 +489,6 @@ function App() {
     return () => clearInterval(interval);
   }, []);
 
-  if (viewerId) {
-    return (
-      <div className="app-container">
-        <div style={{ background: 'var(--accent)', color: 'black', textAlign: 'center', fontSize: '0.6rem', fontWeight: 'bold' }}>VERSION 1.3.0 - VIEWER MODE</div>
-        <LiveViewer
-          tournamentId={viewerId}
-          onHome={() => {
-            window.location.href = window.location.origin;
-          }}
-        />
-      </div>
-    );
-  }
-
   return (
     <div className={`app-container ${!animationsEnabled ? 'animations-disabled' : ''} ${(currentScreen === 'scoring' && activeMatch?.status === 'LIVE') ? 'scoring-active' : ''}`}>
       {!onboardingCompleted && (
@@ -578,7 +570,7 @@ function App() {
         />
       )}
 
-      {currentScreen !== 'viewer' && currentScreen !== 'scoring' && (
+      {currentScreen !== 'viewer' && (
         <nav className="bottom-nav">
           <button className={`nav-item ${currentScreen === 'scoring' ? 'active' : ''}`} onClick={() => { setTournamentMatchData(null); if (activeMatch) setCurrentScreen('scoring'); else setCurrentScreen('match-setup'); }}>
             <svg className="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><circle cx="12" cy="12" r="10"></circle><path d="M12 2a7 7 0 1 0 10 10"></path></svg>

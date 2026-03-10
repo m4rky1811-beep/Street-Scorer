@@ -254,7 +254,6 @@ export const matchesDB = {
         try {
             ensureOwnerUid(match);
             match.isDirty = !skipSync ? 1 : 0;
-            match.isPublic = true; // Ensure matches are viewable in LiveViewer
             const db = await initDB();
             const result = await db.put('matches', match);
 

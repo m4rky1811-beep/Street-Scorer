@@ -28,7 +28,7 @@ export const MatchSummary = ({ match, onHome, onNewMatch, onViewScorecard, onDow
     const tossWinner = match.tossWinnerTeamId === match.teamA.id ? match.teamA : match.teamB;
 
     return (
-        <div className="match-summary" style={{ animation: 'fadeIn 0.8s ease-out', paddingBottom: '2rem' }}>
+        <div className="match-summary" style={{ animation: 'fadeIn 0.6s ease-out' }}>
             {onBack && (
                 <Button variant="secondary" onClick={onBack} style={{ width: 'auto', marginBottom: '1rem', padding: '8px 15px', fontSize: '0.8rem' }}>
                     ← Back to History
@@ -39,14 +39,12 @@ export const MatchSummary = ({ match, onHome, onNewMatch, onViewScorecard, onDow
                     Match Completed
                 </div>
                 <h1 style={{
-                    fontSize: '3rem',
-                    background: 'linear-gradient(135deg, #fff 0%, var(--primary) 100%)',
+                    fontSize: '2.5rem',
+                    background: 'linear-gradient(45deg, var(--primary), var(--accent))',
                     WebkitBackgroundClip: 'text',
                     WebkitTextFillColor: 'transparent',
                     marginBottom: '0.5rem',
-                    lineHeight: '1.1',
-                    letterSpacing: '-1px',
-                    fontWeight: 900
+                    lineHeight: '1.2'
                 }}>
                     {match.result}
                 </h1>
@@ -66,27 +64,35 @@ export const MatchSummary = ({ match, onHome, onNewMatch, onViewScorecard, onDow
                     return (
                         <div key={idx}
                             onClick={() => onViewScorecard && onViewScorecard(team.id)}
-                            className="glass-card"
                             style={{
-                                padding: '20px 25px',
+                                background: 'rgba(255,255,255,0.02)',
+                                borderRadius: '12px',
+                                padding: '15px 20px',
+                                border: '1px solid var(--glass-border)',
                                 position: 'relative',
                                 overflow: 'hidden',
                                 display: 'flex',
                                 justifyContent: 'space-between',
                                 alignItems: 'center',
                                 cursor: 'pointer',
-                                transition: 'all 0.3s cubic-bezier(0.4, 0, 0.2, 1)',
-                                border: '1px solid var(--glass-border)',
-                                borderLeft: `5px solid ${idx === 0 ? 'var(--primary)' : 'var(--accent)'}`
+                                transition: 'transform 0.2s, background 0.2s'
                             }}
-                            onMouseOver={(e) => { e.currentTarget.style.transform = 'translateY(-4px) scale(1.02)'; e.currentTarget.style.boxShadow = '0 10px 30px rgba(0,0,0,0.3)'; }}
-                            onMouseOut={(e) => { e.currentTarget.style.transform = 'translateY(0) scale(1)'; e.currentTarget.style.boxShadow = 'none'; }}
+                            onMouseOver={(e) => { e.currentTarget.style.background = 'rgba(255,255,255,0.04)'; e.currentTarget.style.transform = 'scale(1.02)'; }}
+                            onMouseOut={(e) => { e.currentTarget.style.background = 'rgba(255,255,255,0.02)'; e.currentTarget.style.transform = 'scale(1)'; }}
                         >
+                            <div style={{
+                                position: 'absolute',
+                                left: 0,
+                                top: 0,
+                                bottom: 0,
+                                width: '4px',
+                                background: idx === 0 ? 'var(--primary)' : 'var(--accent)'
+                            }} />
                             <div>
-                                <p style={{ fontSize: '0.7rem', color: 'var(--text-secondary)', textTransform: 'uppercase', letterSpacing: '1.5px', marginBottom: '6px', fontWeight: 600 }}>
+                                <p style={{ fontSize: '0.65rem', color: 'var(--text-secondary)', textTransform: 'uppercase', letterSpacing: '1px', marginBottom: '4px' }}>
                                     {idx === 0 ? 'First Innings' : 'Second Innings'}
                                 </p>
-                                <h3 style={{ margin: 0, fontSize: '1.25rem', fontWeight: '900', letterSpacing: '-0.5px' }}>{team.name}</h3>
+                                <h3 style={{ margin: 0, fontSize: '1.1rem', fontWeight: '800' }}>{team.name}</h3>
                             </div>
                             <div style={{ textAlign: 'right' }}>
                                 <div style={{ fontSize: '1.6rem', fontWeight: '900', color: 'white' }}>

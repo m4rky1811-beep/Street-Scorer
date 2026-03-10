@@ -62,7 +62,6 @@ export const Tournaments = ({ onSelectTournament }) => {
             fixtures: [],
             themeColor: newTournament.themeColor,
             currentStage: newTournament.format === 'LEAGUE' ? 'LEAGUE' : 'GROUP_STAGE',
-            isPublic: true,
             createdAt: new Date().toISOString()
         };
 

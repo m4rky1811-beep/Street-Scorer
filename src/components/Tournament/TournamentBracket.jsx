@@ -1,35 +1,13 @@
-import React, { useEffect, useState } from 'react';
+import React from 'react';
 import { Card, Button, TeamAvatar } from '../Common';
-import './TournamentBracket.css';
-
-const Confetti = () => {
-    return (
-        <div className="confetti-container">
-            {[...Array(50)].map((_, i) => (
-                <div
-                    key={i}
-                    className="confetti-piece"
-                    style={{
-                        left: `${Math.random() * 100}%`,
-                        backgroundColor: ['#FFD700', '#FFA500', '#FF4500', '#FFFFFF', '#00FF00'][Math.floor(Math.random() * 5)],
-                        animationDelay: `${Math.random() * 4}s`,
-                        animationDuration: `${2 + Math.random() * 3}s`
-                    }}
-                />
-            ))}
-        </div>
-    );
-};
 
 export const TournamentBracket = ({ rounds, teams, onStartMatch, tournament, onGenerateKnockouts, onGenerateFinal, onDeleteFixture }) => {
     console.log("[TournamentBracket] Rendering with rounds:", rounds, "teams:", teams?.length);
 
     try {
-        const hasRounds = Object.keys(rounds || {}).length > 0;
+        const getTeamName = (id) => teams?.find(t => t.id === id)?.name || 'TBD';
 
-        const finalRound = rounds?.FINAL || Object.values(rounds).find(r => r.name?.toLowerCase().includes('final') && !r.name?.toLowerCase().includes('semi'));
-        const finalMatchItem = finalRound?.matches?.[0];
-        const isConcluded = finalMatchItem?.match?.status === 'COMPLETED' && finalMatchItem.match.winnerId;
+        const hasRounds = Object.keys(rounds || {}).length > 0;
 
         if (!hasRounds) {
             return (
@@ -40,13 +18,11 @@ export const TournamentBracket = ({ rounds, teams, onStartMatch, tournament, onG
                         Once group or league matches are complete, you can generate knockout stages here.
                     </p>
 
-                    {!isConcluded && (
-                        tournament?.currentStage !== 'KNOCKOUT_STAGE' ? (
-                            <Button onClick={onGenerateKnockouts} variant="primary">Generate Semi-Finals</Button>
-                        ) : (
-                            !tournament?.fixtures?.some(f => f.stage === 'FINAL') && (
-                                <Button onClick={onGenerateFinal} variant="primary">Generate Grand Final</Button>
-                            )
+                    {tournament?.currentStage !== 'KNOCKOUT_STAGE' ? (
+                        <Button onClick={onGenerateKnockouts} variant="primary">Generate Semi-Finals</Button>
+                    ) : (
+                        !tournament?.fixtures?.some(f => f.stage === 'FINAL') && (
+                            <Button onClick={onGenerateFinal} variant="primary">Generate Grand Final</Button>
                         )
                     )}
                 </div>
@@ -61,20 +37,10 @@ export const TournamentBracket = ({ rounds, teams, onStartMatch, tournament, onG
                     overflowX: 'auto',
                     alignItems: 'center',
                     minHeight: '400px',
-                    padding: '40px 20px',
-                    position: 'relative'
+                    paddingBottom: '20px'
                 }}>
-                    {Object.entries(rounds || {}).map(([stage, data], roundIdx, allRounds) => (
-                        <div key={stage} className="bracket-round" style={{ flex: '1', minWidth: '240px', position: 'relative' }}>
-                            {/* Trail Connectors to Next Round */}
-                            {roundIdx < allRounds.length - 1 && (
-                                <div className="bracket-connector" style={{
-                                    right: '-40px',
-                                    top: '50%',
-                                    width: '40px',
-                                    height: '2px'
-                                }} />
-                            )}
+                    {Object.entries(rounds || {}).map(([stage, data]) => (
+                        <div key={stage} className="bracket-round" style={{ flex: '1', minWidth: '240px' }}>
                             <h4 style={{
                                 textAlign: 'center',
                                 fontSize: '0.8rem',
@@ -131,7 +97,7 @@ export const TournamentBracket = ({ rounds, teams, onStartMatch, tournament, onG
                                                     </div>
                                                 </div>
 
-                                                {!match && !isConcluded && (
+                                                {!match && (
                                                     <div style={{ display: 'flex', gap: '8px', marginTop: '10px' }}>
                                                         <Button
                                                             variant="secondary"
@@ -179,35 +145,7 @@ export const TournamentBracket = ({ rounds, teams, onStartMatch, tournament, onG
                     ))}
                 </div>
 
-                {/* Champion Reveal Section */}
-                {(() => {
-                    const finalRound = rounds?.FINAL || Object.values(rounds).find(r => r.name?.toLowerCase().includes('final') && !r.name?.toLowerCase().includes('semi'));
-                    const finalMatch = finalRound?.matches?.[0];
-                    if (finalMatch?.match?.status === 'COMPLETED' && finalMatch.match.winnerId) {
-                        const winner = teams?.find(t => t.id === finalMatch.match.winnerId);
-                        return (
-                            <div className="champion-reveal-container">
-                                <Confetti />
-                                <div style={{ fontSize: '0.8rem', color: 'var(--primary)', fontWeight: 'bold', letterSpacing: '2px', marginBottom: '15px' }}>
-                                    🏆 GRAND CHAMPION 🏆
-                                </div>
-                                <div className="champion-card">
-                                    <div className="golden-glow" />
-                                    <div style={{ position: 'relative', display: 'flex', alignItems: 'center', gap: '15px' }}>
-                                        <TeamAvatar name={winner?.name} logoUrl={winner?.logoUrl} color={winner?.color} size="50px" fontSize="1.2rem" />
-                                        <div style={{ textAlign: 'left' }}>
-                                            <div style={{ fontSize: '1.4rem', fontWeight: '900', textTransform: 'uppercase' }}>{winner?.name}</div>
-                                            <div style={{ fontSize: '0.7rem', opacity: 0.8 }}>Tournament Winners</div>
-                                        </div>
-                                    </div>
-                                </div>
-                            </div>
-                        );
-                    }
-                    return null;
-                })()}
-
-                {!isConcluded && tournament?.currentStage === 'KNOCKOUT_STAGE' && !tournament?.fixtures?.some(f => f.stage === 'FINAL') && (
+                {tournament?.currentStage === 'KNOCKOUT_STAGE' && !tournament?.fixtures?.some(f => f.stage === 'FINAL') && (
                     <div style={{ textAlign: 'center', marginTop: '30px', borderTop: '1px solid var(--glass-border)', paddingTop: '20px' }}>
                         <Button onClick={onGenerateFinal} variant="secondary">Generate Grand Final</Button>
                     </div>
