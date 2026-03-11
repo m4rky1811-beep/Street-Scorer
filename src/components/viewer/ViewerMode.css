@@ -1,0 +1,579 @@
+:root {
+    --viewer-bg-dark: #050a0e;
+    --viewer-card-bg: rgba(16, 24, 32, 0.7);
+    --viewer-glass-border: rgba(255, 255, 255, 0.08);
+    --viewer-neon-green: #2df3bd;
+    --viewer-neon-teal: #1bc7b1;
+    --viewer-neon-red: #ff2666;
+    --viewer-neon-yellow: #ffca5d;
+    --viewer-text-main: #f8fafc;
+    --viewer-text-muted: rgba(248, 250, 252, 0.5);
+    --viewer-glow-green: 0 0 15px rgba(45, 243, 189, 0.25);
+    --viewer-glow-red: 0 0 15px rgba(255, 38, 102, 0.3);
+}
+
+.viewer-body {
+    background: radial-gradient(circle at top center, #0a1b24 0%, #050a0e 100%);
+    color: var(--viewer-text-main);
+    min-height: 100vh;
+    font-family: 'Rajdhani', sans-serif;
+    padding-bottom: 80px;
+    /* Space for bottom nav */
+}
+
+/* Glassmorphism Cards */
+.viewer-card {
+    background: var(--viewer-card-bg);
+    backdrop-filter: blur(12px);
+    -webkit-backdrop-filter: blur(12px);
+    border: 1px solid var(--viewer-glass-border);
+    border-radius: 20px;
+    padding: 16px;
+    margin-bottom: 12px;
+}
+
+.viewer-card-glow {
+    border-color: rgba(45, 243, 189, 0.2);
+    box-shadow: 0 4px 24px rgba(0, 0, 0, 0.4), inset 0 0 20px rgba(45, 243, 189, 0.03);
+}
+
+/* Scoreboard Styling */
+.score-header {
+    display: flex;
+    justify-content: space-between;
+    align-items: flex-start;
+    margin-bottom: 20px;
+}
+
+.main-score {
+    font-family: 'Teko', sans-serif;
+    font-size: 5rem;
+    line-height: 1;
+    font-weight: 700;
+    color: var(--viewer-text-main);
+    display: flex;
+    align-items: baseline;
+}
+
+.main-score .wickets {
+    color: var(--viewer-neon-teal);
+    font-size: 4rem;
+}
+
+.overs-display {
+    text-align: right;
+    font-family: 'Teko', sans-serif;
+}
+
+.overs-value {
+    font-size: 2.2rem;
+    color: var(--viewer-neon-teal);
+    line-height: 1;
+}
+
+.overs-label {
+    font-size: 0.8rem;
+    letter-spacing: 2px;
+    color: var(--viewer-text-muted);
+    text-transform: uppercase;
+}
+
+/* Live Badge */
+.live-indicator {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    background: rgba(255, 38, 102, 0.1);
+    border: 1px solid rgba(255, 38, 102, 0.3);
+    color: var(--viewer-neon-red);
+    padding: 4px 12px;
+    border-radius: 12px;
+    font-size: 0.75rem;
+    font-weight: 800;
+    letter-spacing: 1.5px;
+    box-shadow: var(--viewer-glow-red);
+    animation: pulse-red 2s infinite;
+}
+
+@keyframes pulse-red {
+    0% {
+        opacity: 1;
+    }
+
+    50% {
+        opacity: 0.7;
+    }
+
+    100% {
+        opacity: 1;
+    }
+}
+
+/* Stats Row (CRR / PROJ) */
+.stats-row {
+    display: flex;
+    gap: 16px;
+    margin-top: 10px;
+    padding-top: 10px;
+    border-top: 1px solid var(--viewer-glass-border);
+}
+
+.stat-item {
+    font-size: 0.9rem;
+    color: var(--viewer-text-muted);
+}
+
+.stat-value {
+    color: var(--viewer-neon-teal);
+    font-weight: 700;
+}
+
+/* Partnership Bar */
+.partnership-container {
+    margin: 20px 0;
+}
+
+.partnership-label {
+    text-align: center;
+    font-size: 0.8rem;
+    color: var(--viewer-text-muted);
+    margin-bottom: 8px;
+}
+
+.partnership-label span {
+    color: var(--viewer-text-main);
+    font-weight: 700;
+}
+
+.progress-track {
+    height: 12px;
+    background: rgba(255, 255, 255, 0.05);
+    border-radius: 99px;
+    overflow: hidden;
+    position: relative;
+    border: 1px solid var(--viewer-glass-border);
+}
+
+.progress-fill {
+    height: 100%;
+    background: linear-gradient(90deg, #1bc7b1 0%, #2df3bd 100%);
+    border-radius: 99px;
+    transition: width 0.5s ease-out;
+    box-shadow: var(--viewer-glow-green);
+}
+
+/* Ball Timeline */
+.ball-timeline {
+    display: flex;
+    gap: 8px;
+    overflow-x: auto;
+    padding: 4px 0 12px;
+    scrollbar-width: none;
+}
+
+.ball-item {
+    min-width: 40px;
+    height: 40px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    background: rgba(255, 255, 255, 0.05);
+    border: 1px solid var(--viewer-glass-border);
+    border-radius: 10px;
+    font-weight: 700;
+    font-size: 0.9rem;
+    flex-shrink: 0;
+}
+
+.ball-4 {
+    background: rgba(255, 202, 93, 0.15);
+    border-color: var(--viewer-neon-yellow);
+    color: var(--viewer-neon-yellow);
+}
+
+.ball-6 {
+    background: rgba(255, 202, 93, 0.25);
+    border-color: var(--viewer-neon-yellow);
+    color: var(--viewer-neon-yellow);
+    box-shadow: 0 0 10px rgba(255, 202, 93, 0.2);
+}
+
+.ball-w {
+    background: rgba(255, 38, 102, 0.15);
+    border-color: var(--viewer-neon-red);
+    color: var(--viewer-neon-red);
+}
+
+/* Bottom Navigation */
+.viewer-nav {
+    position: fixed;
+    bottom: 0;
+    left: 0;
+    right: 0;
+    background: rgba(5, 10, 14, 0.8);
+    backdrop-filter: blur(20px);
+    -webkit-backdrop-filter: blur(20px);
+    border-top: 1px solid var(--viewer-glass-border);
+    display: flex;
+    justify-content: space-around;
+    padding: 10px 0 calc(10px + env(safe-area-inset-bottom));
+    z-index: 1000;
+}
+
+.nav-item {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 4px;
+    background: none;
+    border: none;
+    color: var(--viewer-text-muted);
+    font-family: 'Rajdhani', sans-serif;
+    font-weight: 600;
+    font-size: 0.7rem;
+    letter-spacing: 1px;
+    transition: all 0.2s;
+}
+
+.nav-item.active {
+    color: var(--viewer-neon-teal);
+    text-shadow: var(--viewer-glow-green);
+}
+
+.nav-icon {
+    font-size: 1.2rem;
+    margin-bottom: 2px;
+}
+
+.nav-indicator {
+    width: 20px;
+    height: 2px;
+    background: var(--viewer-neon-teal);
+    border-radius: 2px;
+    position: absolute;
+    top: 0;
+    box-shadow: var(--viewer-glow-green);
+    display: none;
+}
+
+.nav-item.active .nav-indicator {
+    display: block;
+}
+
+/* Table styling */
+.neo-table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 0.9rem;
+}
+
+.neo-table th {
+    text-align: left;
+    padding: 12px 8px;
+    color: var(--viewer-text-muted);
+    font-weight: 500;
+    text-transform: uppercase;
+    font-size: 0.75rem;
+    letter-spacing: 1px;
+}
+
+.neo-table td {
+    padding: 12px 8px;
+    border-top: 1px solid var(--viewer-glass-border);
+}
+
+.table-row-highlight {
+    background: rgba(45, 243, 189, 0.05);
+    border: 1px solid rgba(45, 243, 189, 0.2);
+}
+
+/* Match Cards */
+.match-card {
+    border-left: 4px solid transparent;
+    transition: all 0.3s;
+}
+
+.match-card.active {
+    border-left-color: var(--viewer-neon-teal);
+    box-shadow: inset 10px 0 20px rgba(45, 243, 189, 0.05);
+}
+
+.match-venue {
+    font-size: 0.75rem;
+    color: var(--viewer-text-muted);
+    text-transform: uppercase;
+    letter-spacing: 1px;
+    margin-bottom: 4px;
+}
+
+/* Match Details / Full Scorecard */
+.score-info-row {
+    margin-top: 12px;
+    padding-top: 12px;
+    border-top: 1px solid var(--viewer-glass-border);
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+}
+
+.rrr-text {
+    font-size: 1.1rem;
+    font-weight: 800;
+    color: var(--viewer-neon-teal);
+    letter-spacing: 1px;
+}
+
+.need-text {
+    font-size: 0.85rem;
+    color: var(--viewer-text-muted);
+    font-weight: 600;
+}
+
+.scorecard-section {
+    margin-top: 24px;
+}
+
+.scorecard-title {
+    font-size: 0.8rem;
+    text-transform: uppercase;
+    letter-spacing: 2px;
+    color: var(--viewer-neon-teal);
+    margin-bottom: 12px;
+    font-weight: 700;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+}
+
+.scorecard-scroll {
+    overflow-x: auto;
+    margin: 0 -16px;
+    padding: 0 16px;
+    scrollbar-width: none;
+}
+
+.scorecard-scroll::-webkit-scrollbar {
+    display: none;
+}
+
+.scorecard-table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 0.85rem;
+    min-width: 450px;
+}
+
+.scorecard-table th {
+    text-align: left;
+    color: var(--viewer-text-muted);
+    padding: 12px 8px;
+    border-bottom: 1px solid var(--viewer-glass-border);
+    font-size: 0.7rem;
+    font-weight: 600;
+    letter-spacing: 1px;
+}
+
+.scorecard-table td {
+    padding: 12px 8px;
+    border-bottom: 1px solid rgba(255, 255, 255, 0.03);
+}
+
+.scorecard-table .num {
+    text-align: right;
+    font-weight: 700;
+}
+
+.scorecard-table .highlight {
+    color: var(--viewer-neon-teal);
+}
+
+.scorecard-table .muted {
+    font-size: 0.75rem;
+    color: var(--viewer-text-muted);
+}
+
+.scorecard-table .status-text {
+    font-size: 0.75rem;
+    opacity: 0.6;
+    font-weight: 500;
+}
+
+/* Fall of Wickets */
+.fow-container {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    margin-top: 12px;
+}
+
+.fow-item {
+    background: rgba(255, 255, 255, 0.03);
+    padding: 6px 12px;
+    border-radius: 8px;
+    font-size: 0.75rem;
+    border: 1px solid var(--viewer-glass-border);
+    color: var(--viewer-text-muted);
+}
+
+.fow-item span {
+    color: var(--viewer-neon-red);
+    font-weight: 800;
+    margin-right: 6px;
+}
+
+/* Sub-tabs Component */
+.viewer-subtabs {
+    display: flex;
+    gap: 8px;
+    margin-bottom: 20px;
+    background: rgba(255, 255, 255, 0.03);
+    padding: 4px;
+    border-radius: 14px;
+    border: 1px solid var(--viewer-glass-border);
+}
+
+.viewer-subtab-btn {
+    flex: 1;
+    padding: 10px;
+    border: none;
+    background: transparent;
+    color: var(--viewer-text-muted);
+    border-radius: 10px;
+    font-weight: 700;
+    font-family: 'Rajdhani', sans-serif;
+    font-size: 0.75rem;
+    letter-spacing: 1px;
+    cursor: pointer;
+    transition: all 0.2s cubic-bezier(0.4, 0, 0.2, 1);
+}
+
+.viewer-subtab-btn.active {
+    background: rgba(27, 252, 194, 0.15);
+    color: var(--viewer-neon-teal);
+    box-shadow: inset 0 0 10px rgba(27, 252, 194, 0.1);
+}
+
+/* Result Card */
+.result-banner {
+    text-align: center;
+    border: 1px solid rgba(27, 252, 194, 0.4);
+    background: linear-gradient(180deg, rgba(27, 252, 194, 0.08) 0%, rgba(27, 252, 194, 0.02) 100%);
+    padding: 16px;
+    margin-bottom: 24px;
+    border-radius: 16px;
+}
+
+.result-text {
+    font-weight: 800;
+    font-size: 1.2rem;
+    color: var(--viewer-neon-teal);
+    text-shadow: 0 0 10px rgba(27, 252, 194, 0.2);
+}
+
+/* Collapsible Sections */
+.collapsible-section {
+    margin-bottom: 8px;
+}
+
+.collapsible-header {
+    width: 100%;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    background: rgba(255, 255, 255, 0.03);
+    border: 1px solid var(--viewer-glass-border);
+    border-radius: 12px;
+    padding: 14px 18px;
+    color: var(--viewer-text-main);
+    font-family: 'Rajdhani', sans-serif;
+    font-weight: 700;
+    font-size: 0.9rem;
+    letter-spacing: 1px;
+    cursor: pointer;
+    transition: all 0.2s;
+    user-select: none;
+}
+
+.collapsible-header:hover {
+    background: rgba(255, 255, 255, 0.06);
+    border-color: rgba(27, 252, 194, 0.3);
+}
+
+.collapsible-header.active {
+    border-bottom-left-radius: 0;
+    border-bottom-right-radius: 0;
+    border-color: rgba(27, 252, 194, 0.5);
+    background: rgba(27, 252, 194, 0.03);
+}
+
+.collapsible-icon {
+    font-size: 0.7rem;
+    color: var(--viewer-neon-teal);
+    transition: transform 0.3s cubic-bezier(0.4, 0, 0.2, 1);
+}
+
+.collapsible-header.active .collapsible-icon {
+    transform: rotate(180deg);
+}
+
+.collapsible-content {
+    background: rgba(16, 24, 32, 0.4);
+    border: 1px solid var(--viewer-glass-border);
+    border-top: none;
+    border-bottom-left-radius: 12px;
+    border-bottom-right-radius: 12px;
+    padding: 16px;
+    animation: slideDown 0.3s ease-out;
+}
+
+@keyframes slideDown {
+    from {
+        opacity: 0;
+        transform: translateY(-10px);
+    }
+
+    to {
+        opacity: 1;
+        transform: translateY(0);
+    }
+}
+
+/* Active Innings & Result Banner */
+.live-badge {
+    box-shadow: 0 0 10px rgba(27, 252, 194, 0.4);
+    text-transform: uppercase;
+    letter-spacing: 0.5px;
+}
+
+.result-banner {
+    background: rgba(27, 252, 194, 0.1);
+    border: 1px solid var(--viewer-neon-teal);
+    padding: 16px;
+    text-align: center;
+    box-shadow: 0 0 20px rgba(27, 252, 194, 0.15);
+}
+
+.result-text {
+    font-family: 'Rajdhani', sans-serif;
+    font-weight: 800;
+    color: var(--viewer-neon-teal);
+    text-shadow: 0 0 10px rgba(27, 252, 194, 0.3);
+    text-transform: uppercase;
+    letter-spacing: 1px;
+}
+
+.viewer-back-btn:hover {
+    background: rgba(27, 252, 194, 0.2) !important;
+    transform: translateY(-2px);
+    box-shadow: 0 4px 15px rgba(27, 252, 194, 0.2);
+}
+
+.viewer-back-btn:active {
+    transform: translateY(0);
+}
+
+.total-row td {
+    border-top: 1px solid var(--viewer-glass-border);
+    padding-top: 12px !important;
+    background: rgba(255, 255, 255, 0.02);
+}

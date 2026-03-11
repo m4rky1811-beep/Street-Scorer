@@ -1,0 +1,633 @@
+import React, { useState, useEffect } from 'react';
+import './App.css';
+import { TeamList, TeamForm } from './pages/Teams';
+import { MatchSetup } from './pages/MatchSetup';
+import { ScoringDashboard } from './pages/Scoring';
+import { MatchSummary } from './pages/Summary';
+import { Scorecard } from './pages/Scorecard';
+import { History } from './pages/History';
+import { Auction } from './pages/Auction';
+import { Settings } from './pages/Settings';
+import { Tournaments } from './pages/Tournaments';
+import { TournamentDetail } from './pages/TournamentDetail';
+import { LiveViewer } from './pages/LiveViewer';
+import { PlayerProfile } from './pages/PlayerProfile';
+import { MyProfile } from './pages/MyProfile';
+import { Onboarding } from './pages/Onboarding';
+import { PlayerProfileSetup } from './pages/PlayerProfileSetup';
+import { JoinTeam } from './pages/JoinTeam';
+import { MigrationPrompt } from './components/MigrationPrompt';
+import { matchesDB, tournamentsDB, playersDB, teamsDB, mergeUserData } from './utils/db';
+import { subscribeToAuthChanges } from './utils/authService';
+import { pullUserData } from './utils/syncService';
+import { initSyncQueue, processSyncQueue } from './utils/syncQueue';
+import { initDB } from './utils/db';
+import { doc, getDoc } from 'firebase/firestore';
+import { db } from './firebase';
+
+function App() {
+  // 1. EARLY EXIT: Detection for Live Viewer Mode
+  // We check before any state initialization to keep it lean.
+  const getViewerId = () => {
+    const path = window.location.pathname;
+    const hash = window.location.hash;
+
+    // Helper to clean ID from path/hash part
+    const extractId = (str, prefix) => {
+      if (!str.includes(prefix)) return null;
+      const part = str.split(prefix)[1];
+      // Capture everything until first / or ? or #
+      const id = part.split(/[/?#]/)[0];
+      return id || null;
+    };
+
+    return extractId(path, '/v/') ||
+      extractId(path, '/live/') ||
+      extractId(hash, '/v/') ||
+      extractId(hash, '/live/');
+  };
+
+  const viewerId = getViewerId();
+
+  // 2. Detection for Join Team Link
+  const getJoinData = () => {
+    const params = new URLSearchParams(window.location.search);
+    const teamId = params.get('teamId');
+    const token = params.get('token');
+    return (teamId && token) ? { teamId, token } : null;
+  };
+
+  const joinData = getJoinData();
+  const [currentScreen, setCurrentScreen] = useState(joinData ? 'join-team' : 'welcome');
+  const [activeMatch, setActiveMatch] = useState(null);
+  const [viewedMatch, setViewedMatch] = useState(null);
+  const [selectedTournament, setSelectedTournament] = useState(null);
+  const [viewedPlayerId, setViewedPlayerId] = useState(null);
+  const [viewedTeam, setViewedTeam] = useState(null);
+  const [editingTeam, setEditingTeam] = useState(null);
+  const [selectedTeamId, setSelectedTeamId] = useState(null);
+  const [isTeamLocked, setIsTeamLocked] = useState(false);
+  const [tournamentMatchData, setTournamentMatchData] = useState(null);
+  const [user, setUser] = useState(null);
+  const [pendingMigration, setPendingMigration] = useState(false);
+  const [shouldDownloadScorecard, setShouldDownloadScorecard] = useState(false);
+  const [animationsEnabled, setAnimationsEnabled] = useState(() => {
+    try {
+      const saved = localStorage.getItem('animationsEnabled');
+      return saved === null ? true : saved === 'true';
+    } catch (e) {
+      console.warn("localStorage not accessible:", e);
+      return true;
+    }
+  });
+
+  const [pendingCount, setPendingCount] = useState(0);
+
+  const [profileStatus, setProfileStatus] = useState('checking'); // 'checking', 'incomplete', 'complete', 'skipped'
+  const [hasPromptedProfile, setHasPromptedProfile] = useState(false);
+  const [userProfile, setUserProfile] = useState(null);
+
+  const [onboardingCompleted, setOnboardingCompleted] = useState(() => {
+    try {
+      return localStorage.getItem('onboardingCompleted') === 'true';
+    } catch (e) {
+      return false;
+    }
+  });
+
+  useEffect(() => {
+    // Initialize DB and Check for ongoing match on mount
+    const init = async () => {
+      try {
+        const { initDB } = await import('./utils/db');
+        await initDB();
+
+        const matches = await matchesDB.getAll();
+        const liveMatch = matches.find(m => m.status === 'LIVE');
+        if (liveMatch) {
+          setActiveMatch(liveMatch);
+        }
+      } catch (error) {
+        console.error("Failed to initialize app storage:", error);
+      }
+    };
+    init();
+    initSyncQueue(); // Start background sync manager
+  }, []);
+
+  // Lock body scroll when ONLY on ACTIVE scoring screen (Live)
+  useEffect(() => {
+    const isLiveScoring = currentScreen === 'scoring' && activeMatch?.status === 'LIVE';
+    if (isLiveScoring) {
+      document.body.style.overflow = 'hidden';
+      document.body.style.height = '100dvh';
+      document.body.style.position = 'fixed';
+      document.body.style.width = '100%';
+    } else {
+      document.body.style.overflow = '';
+      document.body.style.height = '';
+      document.body.style.position = '';
+      document.body.style.width = '';
+    }
+    return () => {
+      document.body.style.overflow = '';
+      document.body.style.height = '';
+      document.body.style.position = '';
+      document.body.style.width = '';
+    };
+  }, [currentScreen, activeMatch?.status]);
+
+  // Sync status listener
+  useEffect(() => {
+    const checkSyncStatus = async () => {
+      try {
+        const db = await initDB();
+        let totalDirty = 0;
+        for (const storeName of ['players', 'teams', 'matches', 'tournaments']) {
+          const count = await db.countFromIndex(storeName, 'isDirty', 1);
+          totalDirty += count;
+        }
+        setPendingCount(totalDirty);
+      } catch (e) { }
+    };
+
+    const interval = setInterval(checkSyncStatus, 10000); // Check every 10s
+    checkSyncStatus();
+    return () => clearInterval(interval);
+  }, []);
+
+  useEffect(() => {
+    const unsubscribe = subscribeToAuthChanges(async (authUser) => {
+      const prevUser = user;
+      setUser(authUser);
+
+      if (authUser) {
+        // Only check profile if not already prompted this session
+        if (!hasPromptedProfile) {
+          try {
+            const userRef = doc(db, 'users', authUser.uid);
+            const userSnap = await getDoc(userRef);
+
+            if (userSnap.exists()) {
+              const data = userSnap.data();
+              setUserProfile(data);
+              setProfileStatus(
+                data.profileCompleted
+                  ? 'complete'
+                  : data.profileSetupDismissed
+                    ? 'skipped'
+                    : 'incomplete'
+              );
+            } else {
+              setProfileStatus('incomplete');
+            }
+          } catch (err) {
+            console.error("[App] Profile Check Error:", err);
+            // Non-blocking Flow: default to 'skipped' on error
+            setProfileStatus('skipped');
+          }
+        } else {
+          // If already prompted this session, we don't need to re-check status for redirection purposes
+          // But we should set checking to skipped/complete if it was pending
+          if (profileStatus === 'checking') setProfileStatus('skipped');
+        }
+
+        // Trigger migration check OR initial sync on login
+        if (!prevUser) {
+          try {
+            const players = await playersDB.getAll();
+            const unlinkedPlayers = players.filter(p => !p.ownerUid);
+            const teams = await teamsDB.getAll();
+            const unlinkedTeams = teams.filter(t => !t.ownerUid);
+
+            if (unlinkedPlayers.length > 0 || unlinkedTeams.length > 0) {
+              setPendingMigration(true);
+            } else {
+              // New user or clean device: attempt initial sync pull
+              console.log("[App] Attempting initial data pull...");
+              const cloudData = await pullUserData(authUser);
+              if (cloudData) {
+                await mergeUserData(cloudData);
+              }
+            }
+          } catch (err) {
+            console.error("Migration/Sync Check Error:", err);
+          }
+        }
+      } else {
+        setProfileStatus('complete'); // Reset for non-logged in users
+        setUserProfile(null);
+      }
+    });
+    return () => unsubscribe();
+  }, [user, hasPromptedProfile]);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem('animationsEnabled', animationsEnabled);
+    } catch (e) {
+      console.warn("Could not save to localStorage:", e);
+    }
+  }, [animationsEnabled]);
+
+  const handleStartMatch = (match) => {
+    setActiveMatch(match);
+    setViewedMatch(match);
+    setCurrentScreen('scoring');
+  };
+
+  const handleNewMatchClick = async () => {
+    if (activeMatch && activeMatch.status === 'LIVE') {
+      const confirmDiscard = window.confirm(
+        "A match is already in progress. Starting a new match will discard the current one. Do you want to proceed?"
+      );
+      if (confirmDiscard) {
+        await matchesDB.delete(activeMatch.id);
+        setActiveMatch(null);
+        setViewedMatch(null);
+        setCurrentScreen('match-setup');
+      }
+    } else {
+      setCurrentScreen('match-setup');
+    }
+  };
+
+  const renderScreen = () => {
+    switch (currentScreen) {
+      case 'welcome': {
+        const isEntryMode = !activeMatch || activeMatch.status !== 'LIVE';
+        return (
+          <div className={`welcome-screen ${isEntryMode ? 'entry-animation' : ''}`} style={{ position: 'relative', zIndex: 1 }}>
+            {isEntryMode && <div className="entry-canvas" />}
+
+            <div className="entry-header" style={{ marginBottom: '3.5rem', textAlign: 'center' }}>
+              <h2 style={{
+                fontSize: isEntryMode ? '3rem' : '1.8rem',
+                fontWeight: 900,
+                marginBottom: '0.5rem',
+                lineHeight: 1.1,
+                fontFamily: 'var(--neo-font-ui)',
+                background: 'linear-gradient(135deg, #fff 0%, var(--primary) 100%)',
+                WebkitBackgroundClip: 'text',
+                WebkitTextFillColor: 'transparent',
+                letterSpacing: '-1.5px'
+              }}>
+                Live Cricket.<br />
+                <span style={{ color: 'var(--stadium-highlight)' }}>Anywhere.</span>
+              </h2>
+              <p style={{ color: 'var(--text-secondary)', fontSize: '0.9rem', opacity: 0.8 }}>
+                The ultimate companion for the streets and the stands.
+              </p>
+            </div>
+
+            <div style={{ display: 'grid', gap: '1rem' }}>
+              {activeMatch && activeMatch.status === 'LIVE' && (
+                <Button className="btn-block" onClick={() => setCurrentScreen('scoring')} style={{ backgroundColor: 'var(--success)', color: 'white' }}>
+                  Resume Match
+                </Button>
+              )}
+              <Button className="btn-block" onClick={handleNewMatchClick} style={{ border: isEntryMode ? '1px solid var(--stadium-highlight)' : 'none', background: isEntryMode ? 'rgba(74, 222, 128, 0.1)' : 'var(--primary)' }}>
+                Start Scoring
+              </Button>
+              <Button className="btn-block" variant="secondary" onClick={() => setCurrentScreen('tournaments')}>🏆 View Tournaments</Button>
+              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '1rem' }}>
+                <Button className="btn-block" variant="secondary" onClick={() => setCurrentScreen('auction')} style={{ padding: '12px', fontSize: '0.8rem' }}>🔥 Auction</Button>
+                <Button className="btn-block" variant="secondary" onClick={() => setCurrentScreen('teams')} style={{ padding: '12px', fontSize: '0.8rem' }}>Manage Teams</Button>
+              </div>
+            </div>
+          </div>
+        );
+      }
+      case 'player-profile':
+        return <PlayerProfile
+          playerId={viewedPlayerId}
+          onBack={() => {
+            // If we came from a scorecard/history, we might want to go back there
+            // But 'teams' is the safest default for a central profile
+            setCurrentScreen('teams');
+          }}
+        />;
+      case 'teams':
+        return <TeamList
+          onSelectTeam={(team) => { setViewedTeam(team); setCurrentScreen('team-detail'); }}
+          onAddTeam={() => { setEditingTeam(null); setIsTeamLocked(false); setCurrentScreen('team-form'); }}
+          onEditTeam={async (team) => {
+            setEditingTeam(team);
+            setCurrentScreen('team-form');
+          }}
+          onSelectPlayer={(id) => { setViewedPlayerId(id); setCurrentScreen('player-profile'); }}
+        />;
+      case 'team-form':
+        return <TeamForm
+          onSave={() => { setEditingTeam(null); setCurrentScreen('teams'); }}
+          onCancel={() => { setEditingTeam(null); setCurrentScreen('teams'); }}
+          teamToEdit={editingTeam}
+        />;
+      case 'match-setup':
+        return <MatchSetup
+          key={tournamentMatchData ? `tour-${tournamentMatchData.tournamentId}-${tournamentMatchData.fixtureId}` : 'manual'}
+          onStartMatch={handleStartMatch}
+          onNavigate={setCurrentScreen}
+          initialData={tournamentMatchData}
+        />;
+      case 'scoring':
+        if (activeMatch && activeMatch.status === 'COMPLETED') {
+          if (!viewedMatch || viewedMatch.id !== activeMatch.id) {
+            setViewedMatch(activeMatch);
+          }
+          return (
+            <MatchSummary
+              match={activeMatch}
+              onHome={() => { setActiveMatch(null); setViewedMatch(null); setCurrentScreen('welcome'); }}
+              onNewMatch={() => { setActiveMatch(null); setViewedMatch(null); setCurrentScreen('match-setup'); }}
+              onViewScorecard={(teamId) => {
+                setSelectedTeamId(teamId || selectedTeamId);
+                setCurrentScreen('scorecard');
+              }}
+              onDownloadScorecard={() => { setShouldDownloadScorecard(true); setCurrentScreen('scorecard'); }}
+              onBackToTournament={activeMatch.tournamentId ? () => {
+                setActiveMatch(null);
+                setViewedMatch(null);
+                setSelectedTeamId(null);
+                setCurrentScreen('tournament-detail');
+              } : null}
+            />
+          );
+        }
+        return <ScoringDashboard initialMatch={activeMatch} onUpdateMatch={(match) => { setActiveMatch(match); setViewedMatch(match); }} />;
+      case 'match-summary':
+        return (
+          <MatchSummary
+            match={viewedMatch}
+            onHome={() => { setActiveMatch(null); setViewedMatch(null); setSelectedTeamId(null); setCurrentScreen('welcome'); }}
+            onNewMatch={() => { setActiveMatch(null); setViewedMatch(null); setSelectedTeamId(null); setCurrentScreen('match-setup'); }}
+            onViewScorecard={(teamId) => {
+              setSelectedTeamId(teamId || selectedTeamId);
+              setCurrentScreen('scorecard');
+            }}
+            onDownloadScorecard={() => { setShouldDownloadScorecard(true); setCurrentScreen('scorecard'); }}
+            onBack={() => { setViewedMatch(null); setSelectedTeamId(null); setCurrentScreen('history'); }}
+            onBackToTournament={viewedMatch.tournamentId ? () => {
+              setCurrentScreen('tournament-detail');
+              setViewedMatch(null);
+              setSelectedTeamId(null);
+            } : null}
+          />
+        );
+      case 'scorecard':
+        return <Scorecard
+          match={viewedMatch}
+          selectedTeamId={selectedTeamId}
+          downloadOnMount={shouldDownloadScorecard}
+          onDownloadComplete={() => setShouldDownloadScorecard(false)}
+          onSelectPlayer={(id) => { setViewedPlayerId(id); setCurrentScreen('player-profile'); }}
+          onBack={() => {
+            setShouldDownloadScorecard(false);
+            if (activeMatch && viewedMatch && activeMatch.id === viewedMatch.id && activeMatch.status === 'COMPLETED') {
+              setCurrentScreen('scoring');
+            } else if (viewedMatch && viewedMatch.status === 'COMPLETED') {
+              setCurrentScreen('match-summary');
+            } else {
+              setCurrentScreen('scoring');
+            }
+          }} />;
+      case 'history':
+        return <History user={user} userProfile={userProfile} onSelectMatch={(match, teamId) => {
+          setViewedMatch(match);
+          setSelectedTeamId(teamId || null);
+          setCurrentScreen('match-summary');
+        }} />;
+      case 'auction':
+        return <Auction onHome={() => setCurrentScreen('welcome')} />;
+      case 'tournaments':
+        return <Tournaments
+          onSelectTournament={(tour) => {
+            setSelectedTournament(tour);
+            setCurrentScreen('tournament-detail');
+          }}
+        />;
+      case 'tournament-detail':
+        return <TournamentDetail
+          tournamentId={selectedTournament?.id}
+          user={user}
+          onBack={() => setCurrentScreen('tournaments')}
+          onStartMatch={(matchData) => {
+            setTournamentMatchData(matchData);
+            setCurrentScreen('match-setup');
+          }}
+          onViewScorecard={(match) => {
+            setViewedMatch(match);
+            setSelectedTeamId(null);
+            setShouldDownloadScorecard(false);
+            setCurrentScreen('scorecard');
+          }}
+        />;
+      case 'more':
+        return (
+          <Settings
+            user={user}
+            userProfile={userProfile}
+            onEditProfile={() => setCurrentScreen('my-profile')}
+            animationsEnabled={animationsEnabled}
+            onToggleAnimations={setAnimationsEnabled}
+            onResetComplete={() => {
+              setActiveMatch(null);
+              setViewedMatch(null);
+              setCurrentScreen('welcome');
+            }}
+          />
+        );
+      case 'my-profile':
+        return <MyProfile
+          user={user}
+          userProfile={userProfile}
+          onBack={() => setCurrentScreen('more')}
+          onEdit={() => setCurrentScreen('player-profile-setup')}
+        />;
+      case 'player-profile-setup':
+        return <PlayerProfileSetup
+          user={user}
+          initialData={userProfile}
+          onComplete={(profile) => {
+            setUserProfile(profile);
+            setProfileStatus('complete');
+            setHasPromptedProfile(true);
+            setCurrentScreen('my-profile');
+          }}
+          onSkip={() => {
+            setProfileStatus('skipped');
+            setHasPromptedProfile(true);
+            setCurrentScreen('my-profile');
+          }}
+        />;
+      case 'join-team':
+        return (
+          <JoinTeam
+            teamId={joinData?.teamId}
+            token={joinData?.token}
+            onFinish={() => {
+              // Clear URL params
+              window.history.replaceState({}, document.title, window.location.pathname);
+              setCurrentScreen('welcome');
+            }}
+          />
+        );
+      default:
+        return <div>Coming Soon...</div>;
+    }
+  };
+
+  // Sync status listener
+  useEffect(() => {
+    const checkSyncStatus = async () => {
+      try {
+        const db = await initDB();
+        let totalDirty = 0;
+        for (const storeName of ['players', 'teams', 'matches', 'tournaments']) {
+          const all = await db.getAll(storeName);
+          const count = all.filter(item => item && (item.isDirty === 1 || item.isDirty === true)).length;
+          totalDirty += count;
+        }
+        setPendingCount(totalDirty);
+      } catch (e) { }
+    };
+
+    const interval = setInterval(checkSyncStatus, 10000); // Check every 10s
+    checkSyncStatus();
+    return () => clearInterval(interval);
+  }, []);
+
+  if (viewerId) {
+    return (
+      <div className="app-container">
+        <div style={{ background: 'var(--accent)', color: 'black', textAlign: 'center', fontSize: '0.6rem', fontWeight: 'bold' }}>VERSION 1.3.0 - VIEWER MODE</div>
+        <LiveViewer
+          tournamentId={viewerId}
+          onHome={() => {
+            window.location.href = window.location.origin;
+          }}
+        />
+      </div>
+    );
+  }
+
+  return (
+    <div className={`app-container ${!animationsEnabled ? 'animations-disabled' : ''} ${(currentScreen === 'scoring' && activeMatch?.status === 'LIVE') ? 'scoring-active' : ''}`}>
+      {!onboardingCompleted && (
+        <Onboarding onComplete={() => {
+          setOnboardingCompleted(true);
+          try {
+            localStorage.setItem('onboardingCompleted', 'true');
+          } catch (e) {
+            console.warn("Could not save onboarding state:", e);
+          }
+        }} />
+      )}
+      <div style={{ background: 'var(--accent)', color: 'black', textAlign: 'center', fontSize: '0.6rem', fontWeight: 'bold' }}>VERSION 1.3.0 - INVITE SYSTEM RELEASE</div>
+      <header className="main-header">
+        <h1 className="logo" onClick={() => setCurrentScreen('welcome')} style={{ cursor: 'pointer', display: 'flex', alignItems: 'center', gap: '8px' }}>
+          <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"><path d="m3 9 9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"></path><polyline points="9 22 9 12 15 12 15 22"></polyline></svg>
+          <div>Street<span>Scorer</span></div>
+        </h1>
+
+        <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
+          {user && (
+            <div style={{ display: 'flex', alignItems: 'center', gap: '8px', background: 'rgba(255,255,255,0.05)', padding: '4px 10px', borderRadius: '20px', border: '1px solid rgba(255,255,255,0.1)' }}>
+              <span style={{ fontSize: '0.75rem', fontWeight: 600, color: 'var(--text-secondary)' }}>
+                Hi, {(userProfile?.fullName || user.displayName || 'Friend').split(' ')[0]}
+              </span>
+              {(userProfile?.profilePhotoUrl || user.photoURL) ? (
+                <img
+                  src={userProfile?.profilePhotoUrl || user.photoURL}
+                  alt="Avatar"
+                  style={{ width: '20px', height: '20px', borderRadius: '50%', objectFit: 'cover', border: '1px solid var(--stadium-highlight)' }}
+                />
+              ) : (
+                <div style={{ fontSize: '0.8rem' }}>👤</div>
+              )}
+            </div>
+          )}
+
+          {pendingCount > 0 && (
+            <div className="sync-indicator" title={`${pendingCount} items pending sync`} onClick={processSyncQueue}>
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round" className="spinning"><path d="M21 12a9 9 0 1 1-6.21-8.58"></path><path d="M22 2v6h-6"></path></svg>
+              <span style={{ fontSize: '0.65rem', fontWeight: 'bold' }}>{pendingCount}</span>
+            </div>
+          )}
+        </div>
+      </header>
+
+      <main className={`content ${(currentScreen === 'scoring' && activeMatch?.status === 'LIVE') ? 'scoring-layout-active' : ''}`}>
+        <div className={`container ${(currentScreen === 'scoring' && activeMatch?.status === 'LIVE') ? 'scoring-container-active' : ''}`}>
+          {/* Profile Setup Onboarding Logic */}
+          {profileStatus === 'checking' && user && (
+            <div style={{ position: 'fixed', top: '10px', right: '10px', zIndex: 3000, background: 'rgba(0,0,0,0.5)', padding: '4px 8px', borderRadius: '12px', fontSize: '0.6rem', color: 'var(--stadium-highlight)', display: 'flex', alignItems: 'center', gap: '6px' }}>
+              <div className="spinning" style={{ width: '10px', height: '10px', border: '2px solid var(--stadium-highlight)', borderTopColor: 'transparent', borderRadius: '50%' }} />
+              Syncing Profile...
+            </div>
+          )}
+
+          {profileStatus === 'incomplete' && user && !hasPromptedProfile && currentScreen !== 'player-profile-setup' ? (
+            <PlayerProfileSetup
+              user={user}
+              initialData={userProfile}
+              onComplete={(profile) => {
+                setUserProfile(profile);
+                setProfileStatus('complete');
+                setHasPromptedProfile(true);
+              }}
+              onSkip={() => {
+                setProfileStatus('skipped');
+                setHasPromptedProfile(true);
+              }}
+            />
+          ) : renderScreen()}
+        </div>
+      </main>
+
+      {pendingMigration && user && (
+        <MigrationPrompt
+          user={user}
+          onComplete={() => setPendingMigration(false)}
+        />
+      )}
+
+      {currentScreen !== 'viewer' && currentScreen !== 'scoring' && (
+        <nav className="bottom-nav">
+          <button className={`nav-item ${currentScreen === 'scoring' ? 'active' : ''}`} onClick={() => { setTournamentMatchData(null); if (activeMatch) setCurrentScreen('scoring'); else setCurrentScreen('match-setup'); }}>
+            <svg className="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><circle cx="12" cy="12" r="10"></circle><path d="M12 2a7 7 0 1 0 10 10"></path></svg>
+            <span>Scoring</span>
+          </button>
+          <button className={`nav-item ${currentScreen === 'tournaments' || currentScreen === 'tournament-detail' ? 'active' : ''}`} onClick={() => { setTournamentMatchData(null); setCurrentScreen('tournaments'); }}>
+            <svg className="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M6 9H4.5a2.5 2.5 0 0 1 0-5H6"></path><path d="M18 9h1.5a2.5 2.5 0 0 0 0-5H18"></path><path d="M4 22h16"></path><path d="M10 14.66V17c0 .55-.47.98-.97 1.21C7.85 18.75 7 20.24 7 22"></path><path d="M14 14.66V17c0 .55.47.98.97 1.21C16.15 18.75 17 20.24 17 22"></path><path d="M18 2H6v7a6 6 0 0 0 12 0V2Z"></path></svg>
+            <span>Tournaments</span>
+          </button>
+          <button className={`nav-item ${currentScreen.startsWith('team') ? 'active' : ''}`} onClick={() => { setTournamentMatchData(null); setCurrentScreen('teams'); }}>
+            <svg className="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"></path><circle cx="9" cy="7" r="4"></circle><path d="M23 21v-2a4 4 0 0 0-3-3.87"></path><path d="M16 3.13a4 4 0 0 1 0 7.75"></path></svg>
+            <span>Teams</span>
+          </button>
+          <button className={`nav-item ${currentScreen === 'history' ? 'active' : ''}`} onClick={() => { setTournamentMatchData(null); setCurrentScreen('history'); }}>
+            <svg className="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><circle cx="12" cy="12" r="10"></circle><polyline points="12 6 12 12 16 14"></polyline></svg>
+            <span>History</span>
+          </button>
+          <button className={`nav-item ${currentScreen === 'more' ? 'active' : ''}`} onClick={() => { setTournamentMatchData(null); setCurrentScreen('more'); }}>
+            <svg className="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><circle cx="12" cy="12" r="3"></circle><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z"></path></svg>
+            <span>More</span>
+          </button>
+        </nav>
+      )}
+    </div>
+  );
+}
+
+const Button = ({ children, onClick, variant = 'primary', className = '', style }) => (
+  <button
+    className={`${variant === 'primary' ? 'btn-primary' : 'btn-secondary'} ${className}`}
+    onClick={onClick}
+    style={style}
+  >
+    {children}
+  </button>
+);
+
+export default App;
