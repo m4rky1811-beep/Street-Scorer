@@ -8,15 +8,10 @@ export const PlayerProfileSetup = ({ user, initialData, onComplete, onSkip }) =>
     const [loading, setLoading] = useState(false);
     const [formData, setFormData] = useState({
         fullName: initialData?.fullName || user?.displayName || '',
-<<<<<<< HEAD
         mobileNumber: initialData?.mobileNumber || '',
         dob: initialData?.dob || '',
         city: initialData?.city || '',
         about: initialData?.about || '',
-=======
-        dob: initialData?.dob || '',
-        city: initialData?.city || '',
->>>>>>> 25472b2ed2ecb97a486edd982d826beeec1edab6
         profilePhotoUrl: initialData?.profilePhotoUrl || user?.photoURL || '',
         playerType: initialData?.playerType || '',
         battingStyle: initialData?.battingStyle || '',
@@ -43,40 +38,29 @@ export const PlayerProfileSetup = ({ user, initialData, onComplete, onSkip }) =>
             return;
         }
 
-<<<<<<< HEAD
         const normalizedMobile = formData.mobileNumber.replace(/\D/g, '').slice(-10);
         if (formData.mobileNumber && normalizedMobile.length !== 10) {
             alert("Please enter a valid 10-digit mobile number.");
             return;
         }
 
-=======
->>>>>>> 25472b2ed2ecb97a486edd982d826beeec1edab6
         setLoading(true);
         try {
             const userRef = doc(db, 'users', user.uid);
             const profileData = {
                 uid: user.uid,
                 fullName: formData.fullName,
-<<<<<<< HEAD
                 mobileNumber: normalizedMobile || null,
                 dob: formData.dob || null,
                 city: formData.city || null,
                 about: formData.about.trim() || null,
-=======
-                dob: formData.dob || null,
-                city: formData.city || null,
->>>>>>> 25472b2ed2ecb97a486edd982d826beeec1edab6
                 profilePhotoUrl: formData.profilePhotoUrl || null,
                 playerType: formData.playerType,
                 battingStyle: formData.battingStyle || null,
                 bowlingStyle: formData.bowlingStyle || null,
-                jerseyNumber: formData.jerseyNumber ? parseInt(formData.jerseyNumber) : null,
+                jerseyNumber: formData.jerseyNumber ? parseInt(formData.jerseyNumber, 10) : null,
                 profileCompleted: true,
-<<<<<<< HEAD
                 profileSetupDismissed: false,
-=======
->>>>>>> 25472b2ed2ecb97a486edd982d826beeec1edab6
                 createdAt: serverTimestamp(),
                 updatedAt: serverTimestamp()
             };
@@ -98,10 +82,7 @@ export const PlayerProfileSetup = ({ user, initialData, onComplete, onSkip }) =>
             const minimalData = {
                 uid: user.uid,
                 profileCompleted: false,
-<<<<<<< HEAD
                 profileSetupDismissed: true,
-=======
->>>>>>> 25472b2ed2ecb97a486edd982d826beeec1edab6
                 createdAt: serverTimestamp(),
                 updatedAt: serverTimestamp()
             };
@@ -109,7 +90,6 @@ export const PlayerProfileSetup = ({ user, initialData, onComplete, onSkip }) =>
             onSkip();
         } catch (error) {
             console.error("Error skipping profile:", error);
-            // Resilience: even if skip fails to save/timeout, we allow app access
             onSkip();
         } finally {
             setLoading(false);
@@ -150,7 +130,6 @@ export const PlayerProfileSetup = ({ user, initialData, onComplete, onSkip }) =>
                                 />
                             </div>
                             <div className="input-group">
-<<<<<<< HEAD
                                 <label>Mobile Number</label>
                                 <input
                                     type="tel"
@@ -160,8 +139,6 @@ export const PlayerProfileSetup = ({ user, initialData, onComplete, onSkip }) =>
                                 />
                             </div>
                             <div className="input-group">
-=======
->>>>>>> 25472b2ed2ecb97a486edd982d826beeec1edab6
                                 <label>City</label>
                                 <input
                                     type="text"
@@ -179,7 +156,6 @@ export const PlayerProfileSetup = ({ user, initialData, onComplete, onSkip }) =>
                                     onChange={(e) => setFormData({ ...formData, profilePhotoUrl: e.target.value })}
                                 />
                             </div>
-<<<<<<< HEAD
                             <div className="input-group">
                                 <label>About</label>
                                 <textarea
@@ -189,8 +165,6 @@ export const PlayerProfileSetup = ({ user, initialData, onComplete, onSkip }) =>
                                     rows="4"
                                 />
                             </div>
-=======
->>>>>>> 25472b2ed2ecb97a486edd982d826beeec1edab6
                             <div className="setup-actions">
                                 <Button className="btn-block" onClick={() => {
                                     if (!formData.fullName) alert("Name is required");
@@ -337,11 +311,7 @@ export const PlayerProfileSetup = ({ user, initialData, onComplete, onSkip }) =>
                     text-transform: uppercase;
                     letter-spacing: 0.5px;
                 }
-<<<<<<< HEAD
                 .input-group input, .input-group select, .input-group textarea {
-=======
-                .input-group input, .input-group select {
->>>>>>> 25472b2ed2ecb97a486edd982d826beeec1edab6
                     width: 100%;
                     background: rgba(255,255,255,0.05);
                     border: 1px solid rgba(255,255,255,0.1);
@@ -350,7 +320,6 @@ export const PlayerProfileSetup = ({ user, initialData, onComplete, onSkip }) =>
                     color: white;
                     font-size: 0.95rem;
                     transition: border-color 0.2s;
-<<<<<<< HEAD
                     font-family: inherit;
                 }
                 .input-group textarea {
@@ -358,10 +327,6 @@ export const PlayerProfileSetup = ({ user, initialData, onComplete, onSkip }) =>
                     min-height: 96px;
                 }
                 .input-group input:focus, .input-group textarea:focus, .input-group select:focus {
-=======
-                }
-                .input-group input:focus {
->>>>>>> 25472b2ed2ecb97a486edd982d826beeec1edab6
                     border-color: var(--stadium-highlight);
                     outline: none;
                 }
@@ -393,7 +358,6 @@ export const PlayerProfileSetup = ({ user, initialData, onComplete, onSkip }) =>
                 }
                 .role-icon { font-size: 1.5rem; }
                 .role-label { font-size: 0.85rem; font-weight: 600; }
-                
                 .role-details {
                     background: rgba(0,0,0,0.2);
                     padding: 1.25rem;
@@ -422,7 +386,6 @@ export const PlayerProfileSetup = ({ user, initialData, onComplete, onSkip }) =>
                     text-decoration: underline;
                 }
                 .skip-btn:hover, .back-btn:hover { color: white; }
-
                 .fade-in {
                     animation: fadeIn 0.4s ease-out;
                 }

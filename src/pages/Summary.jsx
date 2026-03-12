@@ -1,5 +1,6 @@
 import React from 'react';
 import { Card, Button } from '../components/Common';
+import { calculateMatchAward } from '../utils/tournamentUtils';
 
 export const MatchSummary = ({ match, onHome, onNewMatch, onViewScorecard, onDownloadScorecard, onBack, onBackToTournament }) => {
     if (!match || !match.teamA || !match.teamB) {
@@ -26,6 +27,7 @@ export const MatchSummary = ({ match, onHome, onNewMatch, onViewScorecard, onDow
     }
 
     const tossWinner = match.tossWinnerTeamId === match.teamA.id ? match.teamA : match.teamB;
+    const playerOfTheMatch = calculateMatchAward(match);
 
     return (
         <div className="match-summary" style={{ animation: 'fadeIn 0.8s ease-out', paddingBottom: '2rem' }}>
@@ -59,6 +61,41 @@ export const MatchSummary = ({ match, onHome, onNewMatch, onViewScorecard, onDow
                     </p>
                 )}
             </div>
+
+            {playerOfTheMatch && (
+                <Card style={{
+                    marginBottom: '1.8rem',
+                    padding: '18px 20px',
+                    border: '1px solid rgba(255, 215, 0, 0.25)',
+                    background: 'linear-gradient(135deg, rgba(255,215,0,0.14), rgba(255,255,255,0.03))'
+                }}>
+                    <div style={{ fontSize: '0.72rem', color: 'gold', textTransform: 'uppercase', letterSpacing: '2px', fontWeight: 800, marginBottom: '8px' }}>
+                        Player of the Match
+                    </div>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '16px', flexWrap: 'wrap' }}>
+                        <div>
+                            <h3 style={{ margin: 0, fontSize: '1.3rem' }}>{playerOfTheMatch.name}</h3>
+                            <p style={{ margin: '4px 0 0', color: 'var(--text-secondary)', fontSize: '0.85rem' }}>
+                                {playerOfTheMatch.teamName || 'Match Performer'}
+                            </p>
+                        </div>
+                        <div style={{ display: 'flex', gap: '16px', flexWrap: 'wrap' }}>
+                            <div style={{ textAlign: 'center' }}>
+                                <div style={{ fontSize: '0.7rem', color: 'var(--text-secondary)', textTransform: 'uppercase' }}>Runs</div>
+                                <div style={{ fontSize: '1.1rem', fontWeight: 800 }}>{playerOfTheMatch.runs}</div>
+                            </div>
+                            <div style={{ textAlign: 'center' }}>
+                                <div style={{ fontSize: '0.7rem', color: 'var(--text-secondary)', textTransform: 'uppercase' }}>Wickets</div>
+                                <div style={{ fontSize: '1.1rem', fontWeight: 800 }}>{playerOfTheMatch.wickets}</div>
+                            </div>
+                            <div style={{ textAlign: 'center' }}>
+                                <div style={{ fontSize: '0.7rem', color: 'var(--text-secondary)', textTransform: 'uppercase' }}>Impact</div>
+                                <div style={{ fontSize: '1.1rem', fontWeight: 800, color: 'gold' }}>{playerOfTheMatch.mvpScore}</div>
+                            </div>
+                        </div>
+                    </div>
+                </Card>
+            )}
 
             <div style={{ display: 'grid', gap: '1.2rem', marginBottom: '2.5rem' }}>
                 {match.innings.map((inn, idx) => {

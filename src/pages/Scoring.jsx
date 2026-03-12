@@ -2,6 +2,7 @@ import React from 'react';
 import { useScoreboard } from '../hooks/useScoreboard';
 import { Button, Card } from '../components/Common';
 import { usePlayerMap } from '../hooks/usePlayers';
+import { calculateWinProbability } from '../utils/matchInsights';
 
 export const ScoringDashboard = ({ initialMatch, onUpdateMatch }) => {
     const { match, addBall, undoLastBall, canUndo, startSecondInnings, setBatsman, setBowler, swapBatsmen } = useScoreboard(initialMatch, onUpdateMatch);
@@ -78,6 +79,7 @@ export const ScoringDashboard = ({ initialMatch, onUpdateMatch }) => {
     const partnershipRuns = innings.totalRuns - (innings.lastWicketScore || 0);
     const partnershipBalls = innings.totalBalls - (innings.ballsAtLastWicket || 0);
     const matchup = `${match.teamA?.name || 'Team A'} vs ${match.teamB?.name || 'Team B'}`;
+    const winProbability = calculateWinProbability(match);
 
     const triggerAnimation = (type) => {
         setActiveAnimation({ type, id: Date.now() });
@@ -170,6 +172,33 @@ export const ScoringDashboard = ({ initialMatch, onUpdateMatch }) => {
                                 <span className="neo-metric-value" style={{ fontSize: '0.8rem' }}>{runsNeeded}</span>
                             </div>
                         )}
+                    </div>
+
+                    <div style={{ marginTop: '8px', paddingTop: '8px', borderTop: '1px solid rgba(255,255,255,0.05)' }}>
+                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '4px', gap: '8px' }}>
+                            <span className="neo-metric-label" style={{ fontSize: '0.55rem' }}>{winProbability.phaseLabel}</span>
+                            <span className="neo-metric-value" style={{ fontSize: '0.72rem' }}>
+                                {match.teamA?.name}: {winProbability.teamA.toFixed(0)}% | {match.teamB?.name}: {winProbability.teamB.toFixed(0)}%
+                            </span>
+                        </div>
+                        <div style={{
+                            height: '8px',
+                            borderRadius: '999px',
+                            overflow: 'hidden',
+                            background: 'rgba(255,255,255,0.08)',
+                            display: 'flex'
+                        }}>
+                            <div style={{
+                                width: `${winProbability.teamA}%`,
+                                background: 'linear-gradient(90deg, var(--primary), #5eb6ff)',
+                                transition: 'width 0.25s ease'
+                            }} />
+                            <div style={{
+                                width: `${winProbability.teamB}%`,
+                                background: 'linear-gradient(90deg, var(--accent), #ffe36d)',
+                                transition: 'width 0.25s ease'
+                            }} />
+                        </div>
                     </div>
                 </div>
 

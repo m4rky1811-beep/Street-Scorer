@@ -85,7 +85,6 @@ export const Settings = ({ user, userProfile, onEditProfile, animationsEnabled, 
             <h2 style={{ marginBottom: '1.5rem' }}>Settings</h2>
 
             <div style={{ display: 'grid', gap: '1rem' }}>
-                {/* 1. My Profile / Scorer Identity */}
                 <Card onClick={onEditProfile} style={{ cursor: 'pointer', position: 'relative', overflow: 'hidden', padding: '1.25rem', border: '1px solid var(--glass-border)' }}>
                     <div style={{ display: 'flex', alignItems: 'center', gap: '1.25rem' }}>
                         {userProfile?.profilePhotoUrl || user?.photoURL ? (
@@ -127,19 +126,9 @@ export const Settings = ({ user, userProfile, onEditProfile, animationsEnabled, 
 
                                         const { playerType, battingStyle, bowlingStyle, fullName } = userProfile || {};
 
-                                        if (playerType) {
-                                            const typeLabel = playerType.charAt(0).toUpperCase() + playerType.slice(1);
-                                            const bat = battingStyle ? battingStyle.split('-')[0] : '';
-                                            const bowl = bowlingStyle ? bowlingStyle.split(' ')[0] : '';
-
-                                            if (playerType === 'all-rounder') {
-                                                return `${bat || 'Right'} Hand All-Rounder`;
-                                            } else if (playerType === 'batsman') {
-                                                return `${bat || 'Right'} Hand Batsman`;
-                                            } else if (playerType === 'bowler') {
-                                                return `${bowl || 'Right'} Arm Bowler`;
-                                            }
-                                        }
+                                        if (playerType === 'all-rounder') return `${battingStyle ? battingStyle.split('-')[0] : 'Right'} Hand All-Rounder`;
+                                        if (playerType === 'batsman') return `${battingStyle ? battingStyle.split('-')[0] : 'Right'} Hand Batsman`;
+                                        if (playerType === 'bowler') return `${bowlingStyle ? bowlingStyle.split(' ')[0] : 'Right'} Arm Bowler`;
 
                                         return fullName || user.displayName || 'Set Profile';
                                     })()}
@@ -147,27 +136,12 @@ export const Settings = ({ user, userProfile, onEditProfile, animationsEnabled, 
                                 <span style={{ fontSize: '0.75rem', color: 'var(--text-secondary)', display: 'flex', alignItems: 'center', gap: '4px' }}>
                                     {user ? (
                                         <>
-<<<<<<< HEAD
-                                            {userProfile?.mobileNumber && (
-                                                <span>{userProfile.mobileNumber}</span>
-                                            )}
+                                            {userProfile?.mobileNumber && <span>{userProfile.mobileNumber}</span>}
                                             {userProfile?.mobileNumber && (userProfile?.city || userProfile?.jerseyNumber) && <span> • </span>}
-=======
->>>>>>> 25472b2ed2ecb97a486edd982d826beeec1edab6
-                                            {userProfile?.city && (
-                                                <><span>📍 {userProfile.city}</span></>
-                                            )}
+                                            {userProfile?.city && <span>📍 {userProfile.city}</span>}
                                             {userProfile?.city && userProfile?.jerseyNumber && <span> • </span>}
-                                            {userProfile?.jerseyNumber && (
-                                                <span>#{userProfile.jerseyNumber}</span>
-                                            )}
-<<<<<<< HEAD
-                                            {!userProfile?.mobileNumber && !userProfile?.city && !userProfile?.jerseyNumber && (
-=======
-                                            {!userProfile?.city && !userProfile?.jerseyNumber && (
->>>>>>> 25472b2ed2ecb97a486edd982d826beeec1edab6
-                                                <span>Cricket Identity</span>
-                                            )}
+                                            {userProfile?.jerseyNumber && <span>#{userProfile.jerseyNumber}</span>}
+                                            {!userProfile?.mobileNumber && !userProfile?.city && !userProfile?.jerseyNumber && <span>Cricket Identity</span>}
                                         </>
                                     ) : (
                                         <span>Local Device Profile</span>
@@ -179,7 +153,6 @@ export const Settings = ({ user, userProfile, onEditProfile, animationsEnabled, 
                     </div>
                 </Card>
 
-                {/* 2. Account / Login Section */}
                 <Card style={{ border: '1px solid var(--glass-border)' }}>
                     <div style={{ display: 'flex', flexDirection: 'column', gap: '1rem' }}>
                         <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
@@ -220,18 +193,13 @@ export const Settings = ({ user, userProfile, onEditProfile, animationsEnabled, 
                                 Login with Google
                             </button>
                         ) : (
-                            <Button
-                                variant="secondary"
-                                onClick={handleLogout}
-                                style={{ padding: '8px', fontSize: '0.8rem', borderRadius: '10px' }}
-                            >
+                            <Button variant="secondary" onClick={handleLogout} style={{ padding: '8px', fontSize: '0.8rem', borderRadius: '10px' }}>
                                 Sign Out
                             </Button>
                         )}
                     </div>
                 </Card>
 
-                {/* 3. Cloud Sync Section (Only if logged in) */}
                 {user && (
                     <Card style={{ border: '1px solid rgba(74, 222, 128, 0.2)' }}>
                         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
@@ -262,7 +230,6 @@ export const Settings = ({ user, userProfile, onEditProfile, animationsEnabled, 
                     </Card>
                 )}
 
-                {/* 4. Enable Animations */}
                 <Card style={{ border: '1px solid var(--glass-border)' }}>
                     <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
                         <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
@@ -300,7 +267,6 @@ export const Settings = ({ user, userProfile, onEditProfile, animationsEnabled, 
                     </div>
                 </Card>
 
-                {/* 5. Danger Zone */}
                 <div style={{ marginTop: '2.5rem' }}>
                     <p style={{ margin: '0 0 10px 5px', fontSize: '0.75rem', fontWeight: 800, color: 'var(--error)', letterSpacing: '1px', textTransform: 'uppercase' }}>Danger Zone</p>
                     <Card style={{ border: '1px solid rgba(239, 68, 68, 0.2)', background: 'rgba(239, 68, 68, 0.02)' }}>
@@ -309,11 +275,7 @@ export const Settings = ({ user, userProfile, onEditProfile, animationsEnabled, 
                                 <h4 style={{ margin: 0, fontSize: '0.95rem', color: 'var(--error)' }}>Reset All Data</h4>
                                 <p style={{ margin: '4px 0 0', fontSize: '0.75rem', color: 'var(--text-secondary)' }}>Permanently delete all matches and players</p>
                             </div>
-                            <Button
-                                variant="danger"
-                                onClick={handleReset}
-                                style={{ padding: '8px 16px', fontSize: '0.8rem' }}
-                            >
+                            <Button variant="danger" onClick={handleReset} style={{ padding: '8px 16px', fontSize: '0.8rem' }}>
                                 Reset Data
                             </Button>
                         </div>

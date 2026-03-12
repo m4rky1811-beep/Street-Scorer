@@ -510,3 +510,74 @@ export const calculateTournamentLeaderboards = (matches, teams, playerMap = {}) 
 
     return { topScorers, topWicketTakers, mvp };
 };
+
+const compareAwardScores = (a, b) => {
+    if ((b.mvpScore || 0) !== (a.mvpScore || 0)) return (b.mvpScore || 0) - (a.mvpScore || 0);
+    if ((b.wickets || 0) !== (a.wickets || 0)) return (b.wickets || 0) - (a.wickets || 0);
+    if ((b.runs || 0) !== (a.runs || 0)) return (b.runs || 0) - (a.runs || 0);
+    if ((a.ballsFaced || 0) !== (b.ballsFaced || 0)) return (a.ballsFaced || 0) - (b.ballsFaced || 0);
+    return (a.name || '').localeCompare(b.name || '');
+};
+
+export const calculateMatchAward = (match) => {
+    if (!match?.innings?.length) return null;
+
+    const teamNameById = {
+        [match.teamA?.id]: match.teamA?.name || '',
+        [match.teamB?.id]: match.teamB?.name || ''
+    };
+    const playerStats = {};
+
+    const ensurePlayerStat = (playerId, fallbackName = 'Unknown', teamName = '') => {
+        if (!playerId) return null;
+        if (!playerStats[playerId]) {
+            playerStats[playerId] = {
+                id: playerId,
+                name: fallbackName || 'Unknown',
+                teamName: teamName || '',
+                runs: 0,
+                wickets: 0,
+                ballsFaced: 0,
+                mvpScore: 0
+            };
+        } else {
+            if ((!playerStats[playerId].name || playerStats[playerId].name === 'Unknown') && fallbackName) {
+                playerStats[playerId].name = fallbackName;
+            }
+            if (!playerStats[playerId].teamName && teamName) {
+                playerStats[playerId].teamName = teamName;
+            }
+        }
+        return playerStats[playerId];
+    };
+
+    (match.innings || []).forEach(innings => {
+        const battingTeamName = teamNameById[innings?.battingTeamId] || '';
+        const bowlingTeamName = teamNameById[innings?.bowlingTeamId] || '';
+
+        (innings?.battingStats || []).forEach(stat => {
+            if (!stat?.id) return;
+            const player = ensurePlayerStat(stat.id, stat.name || 'Unknown', battingTeamName);
+            if (!player) return;
+            player.runs += stat.runs || 0;
+            player.ballsFaced += stat.balls || 0;
+        });
+
+        (innings?.bowlingStats || []).forEach(stat => {
+            if (!stat?.id) return;
+            const player = ensurePlayerStat(stat.id, stat.name || 'Unknown', bowlingTeamName);
+            if (!player) return;
+            player.wickets += stat.wickets || 0;
+        });
+    });
+
+    const rankedPlayers = Object.values(playerStats)
+        .map(player => ({
+            ...player,
+            mvpScore: (player.runs || 0) + ((player.wickets || 0) * 20)
+        }))
+        .filter(player => player.mvpScore > 0)
+        .sort(compareAwardScores);
+
+    return rankedPlayers[0] || null;
+};

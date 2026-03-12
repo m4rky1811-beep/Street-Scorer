@@ -1,4 +1,3 @@
-<<<<<<< HEAD
 import React, { useState, useEffect, useCallback } from 'react';
 import { matchesDB, playersDB } from '../utils/db';
 import { EmptyState } from '../components/Common';
@@ -68,36 +67,9 @@ export const History = ({ onSelectMatch, user, userProfile }) => {
     useEffect(() => {
         fetchMatches();
     }, [fetchMatches]);
-=======
-import React, { useState, useEffect } from 'react';
-import { matchesDB } from '../utils/db';
-import { Card, Button, EmptyState } from '../components/Common';
-
-export const History = ({ onSelectMatch }) => {
-    const [matches, setMatches] = useState([]);
-    const [loading, setLoading] = useState(true);
-
-    useEffect(() => {
-        fetchMatches();
-    }, []);
-
-    const fetchMatches = async () => {
-        try {
-            const allMatches = await matchesDB.getAll();
-            const completedMatches = allMatches
-                .filter(m => m.status === 'COMPLETED')
-                .sort((a, b) => new Date(b.date) - new Date(a.date));
-            setMatches(completedMatches);
-        } catch (error) {
-            console.error("Failed to fetch matches:", error);
-        } finally {
-            setLoading(false);
-        }
-    };
->>>>>>> 25472b2ed2ecb97a486edd982d826beeec1edab6
 
     const handleDeleteMatch = async (e, matchId) => {
-        e.stopPropagation(); // Prevent card click
+        e.stopPropagation();
         if (window.confirm("Are you sure you want to permanently delete this match and its scorecard?")) {
             try {
                 await matchesDB.delete(matchId);
@@ -109,12 +81,10 @@ export const History = ({ onSelectMatch }) => {
         }
     };
 
-
     if (loading) {
         return <div style={{ textAlign: 'center', padding: '2rem' }}>Loading Match History...</div>;
     }
 
-<<<<<<< HEAD
     if (filterState === 'missing-mobile') {
         return (
             <EmptyState
@@ -135,19 +105,12 @@ export const History = ({ onSelectMatch }) => {
         );
     }
 
-=======
->>>>>>> 25472b2ed2ecb97a486edd982d826beeec1edab6
     if (matches.length === 0) {
         return (
             <EmptyState
                 icon="History"
-<<<<<<< HEAD
                 title={user ? "No played matches found yet." : "No completed matches yet."}
                 description={user ? "Completed matches linked to your mobile number will appear here." : "Once you finish a match, it will appear here."}
-=======
-                title="No completed matches yet."
-                description="Once you finish a match, it will appear here."
->>>>>>> 25472b2ed2ecb97a486edd982d826beeec1edab6
             />
         );
     }
@@ -164,15 +127,13 @@ export const History = ({ onSelectMatch }) => {
                 WebkitTextFillColor: 'transparent',
                 letterSpacing: '-1px'
             }}>
-<<<<<<< HEAD
                 {user ? 'My Match History' : 'Match History'}
-=======
-                Match History
->>>>>>> 25472b2ed2ecb97a486edd982d826beeec1edab6
             </h2>
             <div style={{ display: 'grid', gap: '1.5rem' }}>
                 {matches.map(match => (
-                    <div key={match.id} className="history-item glass-card"
+                    <div
+                        key={match.id}
+                        className="history-item glass-card"
                         style={{
                             cursor: 'pointer',
                             transition: 'all 0.3s cubic-bezier(0.4, 0, 0.2, 1)',
@@ -253,6 +214,6 @@ export const History = ({ onSelectMatch }) => {
                     </div>
                 ))}
             </div>
-        </div >
+        </div>
     );
 };
