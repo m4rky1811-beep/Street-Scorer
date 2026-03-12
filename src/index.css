@@ -266,6 +266,7 @@ button:disabled {
   overflow: visible;
 }
 
+<<<<<<< HEAD
 .my-profile-screen {
   min-height: 100%;
   padding-bottom: 2rem;
@@ -570,6 +571,8 @@ button:disabled {
   }
 }
 
+=======
+>>>>>>> 25472b2ed2ecb97a486edd982d826beeec1edab6
 .container.scoring-container-active {
   max-width: 100% !important;
   padding: 0 !important;
@@ -1771,4 +1774,8 @@ button:disabled {
   background: linear-gradient(160deg, #45001d 0%, #290011 100%) !important;
   border-color: rgba(255, 75, 123, 0.5);
   color: #ff6a96 !important;
+<<<<<<< HEAD
 }
+=======
+}
+>>>>>>> 25472b2ed2ecb97a486edd982d826beeec1edab6
