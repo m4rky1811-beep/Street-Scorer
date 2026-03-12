@@ -371,6 +371,7 @@ export const TournamentDetail = ({ tournamentId, user, onBack, onStartMatch, onV
 
     const finalMatch = matches.find(m => m.stage === 'FINAL' && m.status === 'COMPLETED');
     const champions = finalMatch ? tournament.teams.find(t => t.id === finalMatch.winnerId) : null;
+    const playerOfTheSeries = isCompleted ? (leaderboards.mvp?.[0] || null) : null;
 
     const renderFixturesList = (stageFilter) => {
         const allFixturesInStage = tournament.fixtures.filter(f => f.stage === stageFilter);
@@ -807,7 +808,7 @@ export const TournamentDetail = ({ tournamentId, user, onBack, onStartMatch, onV
                     <div style={{ animation: 'fadeIn 0.5s ease-out' }}>
                         {renderLeaderboardTable('Top Run Scorers', leaderboards.topScorers, 'scorer')}
                         {renderLeaderboardTable('Top Wicket Takers', leaderboards.topWicketTakers, 'wicket')}
-                        {renderLeaderboardTable('Tournament MVP', leaderboards.mvp, 'mvp')}
+                        {renderLeaderboardTable('Player of the Series', leaderboards.mvp, 'mvp')}
                         <p style={{ fontSize: '0.7rem', color: 'var(--text-secondary)', textAlign: 'center', opacity: 0.5, marginTop: '1rem' }}>
                             MVP Score = Runs + (Wickets × 20). Only completed matches included.
                         </p>
@@ -899,6 +900,30 @@ export const TournamentDetail = ({ tournamentId, user, onBack, onStartMatch, onV
                                 <p style={{ color: 'var(--text-secondary)', marginTop: '1.5rem', fontSize: '0.9rem' }}>
                                     Congratulations to the winners of {tournament.name}! 🏆
                                 </p>
+                                {playerOfTheSeries && (
+                                    <div style={{
+                                        marginTop: '1.5rem',
+                                        padding: '16px',
+                                        borderRadius: '16px',
+                                        border: '1px solid rgba(255,255,255,0.12)',
+                                        background: 'rgba(255,255,255,0.04)'
+                                    }}>
+                                        <div style={{ fontSize: '0.72rem', letterSpacing: '2px', textTransform: 'uppercase', color: 'var(--text-secondary)', marginBottom: '8px' }}>
+                                            Player of the Series
+                                        </div>
+                                        <div style={{ fontSize: '1.25rem', fontWeight: 900 }}>
+                                            {playerOfTheSeries.name}
+                                        </div>
+                                        <div style={{ marginTop: '4px', fontSize: '0.82rem', color: 'var(--text-secondary)' }}>
+                                            {playerOfTheSeries.teamName}
+                                        </div>
+                                        <div style={{ marginTop: '12px', display: 'flex', justifyContent: 'center', gap: '18px', flexWrap: 'wrap' }}>
+                                            <span><strong>{playerOfTheSeries.runs}</strong> Runs</span>
+                                            <span><strong>{playerOfTheSeries.wickets}</strong> Wickets</span>
+                                            <span><strong>{playerOfTheSeries.mvpScore.toFixed(0)}</strong> Impact</span>
+                                        </div>
+                                    </div>
+                                )}
                             </Card>
                         )}
 
