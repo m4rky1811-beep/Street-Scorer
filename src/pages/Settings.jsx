@@ -147,6 +147,13 @@ export const Settings = ({ user, userProfile, onEditProfile, animationsEnabled, 
                                 <span style={{ fontSize: '0.75rem', color: 'var(--text-secondary)', display: 'flex', alignItems: 'center', gap: '4px' }}>
                                     {user ? (
                                         <>
+<<<<<<< HEAD
+                                            {userProfile?.mobileNumber && (
+                                                <span>{userProfile.mobileNumber}</span>
+                                            )}
+                                            {userProfile?.mobileNumber && (userProfile?.city || userProfile?.jerseyNumber) && <span> • </span>}
+=======
+>>>>>>> 25472b2ed2ecb97a486edd982d826beeec1edab6
                                             {userProfile?.city && (
                                                 <><span>📍 {userProfile.city}</span></>
                                             )}
@@ -154,7 +161,11 @@ export const Settings = ({ user, userProfile, onEditProfile, animationsEnabled, 
                                             {userProfile?.jerseyNumber && (
                                                 <span>#{userProfile.jerseyNumber}</span>
                                             )}
+<<<<<<< HEAD
+                                            {!userProfile?.mobileNumber && !userProfile?.city && !userProfile?.jerseyNumber && (
+=======
                                             {!userProfile?.city && !userProfile?.jerseyNumber && (
+>>>>>>> 25472b2ed2ecb97a486edd982d826beeec1edab6
                                                 <span>Cricket Identity</span>
                                             )}
                                         </>

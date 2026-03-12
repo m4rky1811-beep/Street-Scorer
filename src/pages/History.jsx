@@ -1,3 +1,74 @@
+<<<<<<< HEAD
+import React, { useState, useEffect, useCallback } from 'react';
+import { matchesDB, playersDB } from '../utils/db';
+import { EmptyState } from '../components/Common';
+
+const normalizePhone = (value) => value?.replace(/\D/g, '').slice(-10) || '';
+
+const getMatchPlayerIds = (match) => {
+    const ids = new Set();
+
+    [match?.teamA, match?.teamB].forEach(team => {
+        (team?.players || []).forEach(playerRef => {
+            const playerId = typeof playerRef === 'string' ? playerRef : playerRef?.id;
+            if (playerId) ids.add(playerId);
+        });
+    });
+
+    (match?.innings || []).forEach(innings => {
+        (innings?.battingStats || []).forEach(player => player?.id && ids.add(player.id));
+        (innings?.bowlingStats || []).forEach(player => player?.id && ids.add(player.id));
+    });
+
+    return ids;
+};
+
+export const History = ({ onSelectMatch, user, userProfile }) => {
+    const [matches, setMatches] = useState([]);
+    const [loading, setLoading] = useState(true);
+    const [filterState, setFilterState] = useState('loading');
+
+    const fetchMatches = useCallback(async () => {
+        setLoading(true);
+        try {
+            const allMatches = await matchesDB.getAll();
+            let completedMatches = allMatches
+                .filter(m => m.status === 'COMPLETED')
+                .sort((a, b) => new Date(b.date) - new Date(a.date));
+
+            if (user) {
+                const normalizedMobile = normalizePhone(userProfile?.mobileNumber);
+                if (!normalizedMobile) {
+                    setMatches([]);
+                    setFilterState('missing-mobile');
+                    return;
+                }
+
+                const player = await playersDB.getByPhoneNumber(normalizedMobile);
+                if (!player?.id) {
+                    setMatches([]);
+                    setFilterState('player-not-found');
+                    return;
+                }
+
+                completedMatches = completedMatches.filter(match => getMatchPlayerIds(match).has(player.id));
+            }
+
+            setMatches(completedMatches);
+            setFilterState('ready');
+        } catch (error) {
+            console.error("Failed to fetch matches:", error);
+            setMatches([]);
+            setFilterState('ready');
+        } finally {
+            setLoading(false);
+        }
+    }, [user, userProfile?.mobileNumber]);
+
+    useEffect(() => {
+        fetchMatches();
+    }, [fetchMatches]);
+=======
 import React, { useState, useEffect } from 'react';
 import { matchesDB } from '../utils/db';
 import { Card, Button, EmptyState } from '../components/Common';
@@ -23,6 +94,7 @@ export const History = ({ onSelectMatch }) => {
             setLoading(false);
         }
     };
+>>>>>>> 25472b2ed2ecb97a486edd982d826beeec1edab6
 
     const handleDeleteMatch = async (e, matchId) => {
         e.stopPropagation(); // Prevent card click
@@ -42,12 +114,40 @@ export const History = ({ onSelectMatch }) => {
         return <div style={{ textAlign: 'center', padding: '2rem' }}>Loading Match History...</div>;
     }
 
+<<<<<<< HEAD
+    if (filterState === 'missing-mobile') {
+        return (
+            <EmptyState
+                icon="History"
+                title="Add your mobile number first."
+                description="Update your profile details with the same mobile number used for your player entry to see only your played matches."
+            />
+        );
+    }
+
+    if (filterState === 'player-not-found') {
+        return (
+            <EmptyState
+                icon="History"
+                title="No player profile matched this mobile number."
+                description="Use the same mobile number in your profile that was used while adding you to a team."
+            />
+        );
+    }
+
+=======
+>>>>>>> 25472b2ed2ecb97a486edd982d826beeec1edab6
     if (matches.length === 0) {
         return (
             <EmptyState
                 icon="History"
+<<<<<<< HEAD
+                title={user ? "No played matches found yet." : "No completed matches yet."}
+                description={user ? "Completed matches linked to your mobile number will appear here." : "Once you finish a match, it will appear here."}
+=======
                 title="No completed matches yet."
                 description="Once you finish a match, it will appear here."
+>>>>>>> 25472b2ed2ecb97a486edd982d826beeec1edab6
             />
         );
     }
@@ -64,7 +164,11 @@ export const History = ({ onSelectMatch }) => {
                 WebkitTextFillColor: 'transparent',
                 letterSpacing: '-1px'
             }}>
+<<<<<<< HEAD
+                {user ? 'My Match History' : 'Match History'}
+=======
                 Match History
+>>>>>>> 25472b2ed2ecb97a486edd982d826beeec1edab6
             </h2>
             <div style={{ display: 'grid', gap: '1.5rem' }}>
                 {matches.map(match => (

@@ -12,6 +12,10 @@ import { Tournaments } from './pages/Tournaments';
 import { TournamentDetail } from './pages/TournamentDetail';
 import { LiveViewer } from './pages/LiveViewer';
 import { PlayerProfile } from './pages/PlayerProfile';
+<<<<<<< HEAD
+import { MyProfile } from './pages/MyProfile';
+=======
+>>>>>>> 25472b2ed2ecb97a486edd982d826beeec1edab6
 import { Onboarding } from './pages/Onboarding';
 import { PlayerProfileSetup } from './pages/PlayerProfileSetup';
 import { JoinTeam } from './pages/JoinTeam';
@@ -170,7 +174,17 @@ function App() {
             if (userSnap.exists()) {
               const data = userSnap.data();
               setUserProfile(data);
+<<<<<<< HEAD
+              setProfileStatus(
+                data.profileCompleted
+                  ? 'complete'
+                  : data.profileSetupDismissed
+                    ? 'skipped'
+                    : 'incomplete'
+              );
+=======
               setProfileStatus(data.profileCompleted ? 'complete' : 'incomplete');
+>>>>>>> 25472b2ed2ecb97a486edd982d826beeec1edab6
             } else {
               setProfileStatus('incomplete');
             }
@@ -385,7 +399,11 @@ function App() {
             }
           }} />;
       case 'history':
+<<<<<<< HEAD
+        return <History user={user} userProfile={userProfile} onSelectMatch={(match, teamId) => {
+=======
         return <History onSelectMatch={(match, teamId) => {
+>>>>>>> 25472b2ed2ecb97a486edd982d826beeec1edab6
           setViewedMatch(match);
           setSelectedTeamId(teamId || null);
           setCurrentScreen('match-summary');
@@ -420,7 +438,11 @@ function App() {
           <Settings
             user={user}
             userProfile={userProfile}
+<<<<<<< HEAD
+            onEditProfile={() => setCurrentScreen('my-profile')}
+=======
             onEditProfile={() => setCurrentScreen('player-profile-setup')}
+>>>>>>> 25472b2ed2ecb97a486edd982d826beeec1edab6
             animationsEnabled={animationsEnabled}
             onToggleAnimations={setAnimationsEnabled}
             onResetComplete={() => {
@@ -430,6 +452,16 @@ function App() {
             }}
           />
         );
+<<<<<<< HEAD
+      case 'my-profile':
+        return <MyProfile
+          user={user}
+          userProfile={userProfile}
+          onBack={() => setCurrentScreen('more')}
+          onEdit={() => setCurrentScreen('player-profile-setup')}
+        />;
+=======
+>>>>>>> 25472b2ed2ecb97a486edd982d826beeec1edab6
       case 'player-profile-setup':
         return <PlayerProfileSetup
           user={user}
@@ -438,12 +470,20 @@ function App() {
             setUserProfile(profile);
             setProfileStatus('complete');
             setHasPromptedProfile(true);
+<<<<<<< HEAD
+            setCurrentScreen('my-profile');
+=======
             setCurrentScreen('welcome');
+>>>>>>> 25472b2ed2ecb97a486edd982d826beeec1edab6
           }}
           onSkip={() => {
             setProfileStatus('skipped');
             setHasPromptedProfile(true);
+<<<<<<< HEAD
+            setCurrentScreen('my-profile');
+=======
             setCurrentScreen('welcome');
+>>>>>>> 25472b2ed2ecb97a486edd982d826beeec1edab6
           }}
         />;
       case 'join-team':
