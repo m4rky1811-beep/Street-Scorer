@@ -15,6 +15,7 @@ export const ScoringDashboard = ({ initialMatch, onUpdateMatch }) => {
     const [pulseScore, setPulseScore] = React.useState(false);
     const [keypadMode, setKeypadMode] = React.useState('STANDARD'); // 'STANDARD', 'WD', 'NB'
     const { resolvePlayers } = usePlayerMap();
+    const lastActionTime = React.useRef(0);
 
     const getResolvedPlayers = (team) => resolvePlayers(team?.players);
     const innings = match?.innings?.[match?.currentInningsIndex ?? 0];
@@ -22,6 +23,8 @@ export const ScoringDashboard = ({ initialMatch, onUpdateMatch }) => {
         ? (innings.battingTeamId === match.teamA?.id ? match.teamA : match.teamB)
         : null;
     const totalPlayers = currentBattingTeam?.players?.length || 0;
+
+    const SCORING_COOLDOWN = 800; // ms
 
     React.useEffect(() => {
         if (!match || !innings) return;
@@ -91,6 +94,13 @@ export const ScoringDashboard = ({ initialMatch, onUpdateMatch }) => {
     };
 
     const handleAddBall = (runs, extra = 'NONE', isWicket = false) => {
+        const now = Date.now();
+        if (now - lastActionTime.current < SCORING_COOLDOWN) {
+            console.log("Scoring throttled");
+            return;
+        }
+        lastActionTime.current = now;
+
         addBall(runs, extra, isWicket);
         if (isWicket) triggerAnimation('WICKET');
         else if (runs === 4 && extra === 'NONE') triggerAnimation('FOUR');
