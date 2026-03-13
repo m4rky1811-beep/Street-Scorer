@@ -16,6 +16,7 @@ import { MyProfile } from './pages/MyProfile';
 import { Onboarding } from './pages/Onboarding';
 import { PlayerProfileSetup } from './pages/PlayerProfileSetup';
 import { JoinTeam } from './pages/JoinTeam';
+import { AppTour } from './components/AppTour';
 import { MigrationPrompt } from './components/MigrationPrompt';
 import { matchesDB, tournamentsDB, playersDB, teamsDB, mergeUserData } from './utils/db';
 import { subscribeToAuthChanges } from './utils/authService';
@@ -523,6 +524,26 @@ function App() {
           }
         }} />
       )}
+
+      {onboardingCompleted && !localStorage.getItem('appTourCompleted') && currentScreen === 'welcome' && (
+        <AppTour 
+          currentScreen={currentScreen}
+          onNavigate={setCurrentScreen}
+          onComplete={() => {
+            // Force re-render of App.jsx by setting any state
+            setCurrentScreen(prev => {
+              const next = prev === 'welcome' ? 'welcome' : prev;
+              // We trigger a storage event so other tabs know, but locally we just need the render
+              setTimeout(() => window.dispatchEvent(new Event('storage')), 0);
+              return next;
+            });
+            // We also force a hard state change just in case
+            setAnimationsEnabled(prev => !prev);
+            setTimeout(() => setAnimationsEnabled(prev => !prev), 0);
+          }} 
+        />
+      )}
+
       <div style={{ background: 'var(--accent)', color: 'black', textAlign: 'center', fontSize: '0.6rem', fontWeight: 'bold' }}>VERSION 1.3.0 - INVITE SYSTEM RELEASE</div>
       <header className="main-header">
         <h1 className="logo" onClick={() => setCurrentScreen('welcome')} style={{ cursor: 'pointer', display: 'flex', alignItems: 'center', gap: '8px' }}>
