@@ -84,9 +84,12 @@ export const useScoreboard = (initialMatch, onUpdate) => {
             const battingTeam = innings.battingTeamId === newMatch.teamA?.id ? newMatch.teamA : newMatch.teamB;
 
             const isIllegal = extraType === 'WD' || extraType === 'NB';
+            const isByeOrLB = extraType === 'BY' || extraType === 'LB';
 
             // 1. Update Totals & Ball Detail
-            const totalRunsForBall = ((extraType === 'WD' || extraType === 'NB') ? 1 : 0) + runs;
+            const extraRun = (extraType === 'WD' || extraType === 'NB') ? 1 : 0;
+            const totalRunsForBall = extraRun + runs;
+            
             innings.totalRuns += totalRunsForBall;
             if (!isIllegal) innings.totalBalls += 1;
             if (isWicket) {
@@ -109,7 +112,7 @@ export const useScoreboard = (initialMatch, onUpdate) => {
             const striker = innings.battingStats.find(p => p.id === innings.strikerId);
             if (striker) {
                 striker.runs += batsmanRuns;
-                // No Balls count as balls faced, Wides do not
+                // No Balls, Byes, and Leg Byes count as balls faced, Wides do not
                 if (extraType !== 'WD') striker.balls += 1;
                 if (batsmanRuns === 4) striker.fours += 1;
                 if (batsmanRuns === 6) striker.sixes += 1;
@@ -119,7 +122,10 @@ export const useScoreboard = (initialMatch, onUpdate) => {
             // 3. Update Bowler Stats
             const bowler = innings.bowlingStats.find(p => p.id === innings.currentBowlerId);
             if (bowler) {
-                bowler.runs += totalRunsForBall;
+                // Bowler is NOT charged for Byes or Leg Byes
+                const bowlerRunsForBall = isByeOrLB ? 0 : totalRunsForBall;
+                bowler.runs += bowlerRunsForBall;
+                
                 if (isWicket) bowler.wickets += 1;
                 const ballsInOver = innings.totalBalls % 6;
                 const completedOvers = Math.floor(innings.totalBalls / 6);

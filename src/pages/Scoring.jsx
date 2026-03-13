@@ -13,7 +13,7 @@ export const ScoringDashboard = ({ initialMatch, onUpdateMatch }) => {
     const [bowlerSelector, setBowlerSelector] = React.useState(false);
     const [activeAnimation, setActiveAnimation] = React.useState(null);
     const [pulseScore, setPulseScore] = React.useState(false);
-    const [keypadMode, setKeypadMode] = React.useState('STANDARD'); // 'STANDARD', 'WD', 'NB'
+    const [keypadMode, setKeypadMode] = React.useState('STANDARD'); // 'STANDARD', 'WD', 'NB', 'BY', 'LB'
     const { resolvePlayers } = usePlayerMap();
     const lastActionTime = React.useRef(0);
 
@@ -271,7 +271,7 @@ export const ScoringDashboard = ({ initialMatch, onUpdateMatch }) => {
                         </div>
                     )}
 
-                    <div className="action-grid neo-keypad" style={{ gridTemplateColumns: 'repeat(3, 1fr)', gap: '6px' }}>
+                    <div className="action-grid neo-keypad" style={{ gridTemplateColumns: 'repeat(4, 1fr)', gap: '6px' }}>
                         {keypadMode === 'STANDARD' ? (
                             [
                                 { label: '0', val: 0 },
@@ -282,31 +282,36 @@ export const ScoringDashboard = ({ initialMatch, onUpdateMatch }) => {
                                 { label: '6', val: 6 },
                                 { label: 'WD', mode: 'WD' },
                                 { label: 'NB', mode: 'NB' },
-                                { label: 'OUT', val: 'WICKET' }
+                                { label: 'BY', mode: 'BY' },
+                                { label: 'LB', mode: 'LB' },
+                                { label: 'OUT', val: 'WICKET' },
+                                { label: 'UNDO', action: 'UNDO' }
                             ].map((btn) => {
                                 const isWicket = btn.val === 'WICKET';
                                 const isBoundary = btn.val === 4 || btn.val === 6;
                                 const isMode = !!btn.mode;
+                                const isAction = !!btn.action;
 
                                 return (
                                     <button
                                         key={btn.label}
                                         onClick={() => {
                                             if (isMode) setKeypadMode(btn.mode);
+                                            else if (isAction && btn.action === 'UNDO') undoLastBall();
                                             else if (isWicket) handleAddBall(0, 'NONE', true);
                                             else handleAddBall(btn.val);
                                         }}
-                                        className={`neo-key-btn ${isBoundary ? 'neo-key-boundary' : ''} ${isWicket ? 'neo-key-out' : ''}`}
-                                        style={{ height: '64px', fontSize: '1.8rem', opacity: (!innings.currentBowlerId || match.status === 'COMPLETED') ? 0.4 : 1 }}
+                                        className={`neo-key-btn ${isBoundary ? 'neo-key-boundary' : ''} ${isWicket ? 'neo-key-out' : ''} ${isAction ? 'neo-key-action' : ''} ${btn.mode === 'BY' ? 'neo-key-by' : ''} ${btn.mode === 'LB' ? 'neo-key-lb' : ''}`}
+                                        style={{ height: '64px', fontSize: isAction ? '1rem' : '1.8rem', opacity: (!innings.currentBowlerId || match.status === 'COMPLETED') ? 0.4 : 1 }}
                                     >
                                         {btn.label}
                                     </button>
                                 );
                             })
                         ) : (
-                            // Inline Extra Selection (WD/NB)
+                            // Inline Extra Selection (WD/NB/BY/LB)
                             [
-                                ... (keypadMode === 'WD' ? [0, 1, 2, 3, 4] : [0, 1, 2, 3, 4, 6]).map(r => ({ label: `+${r}`, val: r })),
+                                ... (keypadMode === 'WD' || keypadMode === 'BY' || keypadMode === 'LB' ? [0, 1, 2, 3, 4] : [0, 1, 2, 3, 4, 6]).map(r => ({ label: `+${r}`, val: r })),
                                 { label: 'BACK', mode: 'STANDARD' }
                             ].map((btn, i) => (
                                 <button
@@ -328,25 +333,7 @@ export const ScoringDashboard = ({ initialMatch, onUpdateMatch }) => {
                     </div>
                 </div>
 
-                <div className="neo-bottom-actions" style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: '6px' }}>
-                    <Button
-                        variant="primary"
-                        onClick={undoLastBall}
-                        disabled={!canUndo}
-                        className="neo-bottom-btn"
-                        style={{
-                            height: '64px',
-                            fontSize: '1rem',
-                            fontWeight: 'bold',
-                            background: 'linear-gradient(135deg, #374151 0%, #111827 100%)',
-                            border: '1px solid rgba(156, 163, 175, 0.3)',
-                            boxShadow: '0 4px 12px rgba(0,0,0,0.3)',
-                            padding: 0
-                        }}
-                    >
-                        <span style={{ display: 'block', fontSize: '1.2rem', marginBottom: '2px' }}>↩</span>
-                        <span style={{ fontSize: '0.7rem' }}>UNDO</span>
-                    </Button>
+                <div className="neo-bottom-actions" style={{ display: 'grid', gridTemplateColumns: 'repeat(2, 1fr)', gap: '6px' }}>
                     <Button variant="secondary" onClick={swapBatsmen} className="neo-bottom-btn" style={{ height: '64px', fontSize: '0.8rem', padding: 0 }}>
                         <span style={{ display: 'block', fontSize: '1.2rem', marginBottom: '2px' }}>🔄</span>
                         <span style={{ fontSize: '0.7rem' }}>SWAP</span>

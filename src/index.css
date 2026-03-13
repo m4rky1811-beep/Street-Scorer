@@ -1349,6 +1349,21 @@ button:disabled {
   background: linear-gradient(160deg, rgba(16, 31, 48, 0.95), rgba(11, 18, 30, 0.95)) !important;
   border: 1px solid rgba(130, 162, 196, 0.2);
   color: #e4ecff !important;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  transition: all 0.2s cubic-bezier(0.4, 0, 0.2, 1);
+}
+
+.neo-key-btn:active {
+  transform: scale(0.92);
+  filter: brightness(1.2);
+}
+
+.neo-key-action {
+  background: linear-gradient(160deg, #1f2937 0%, #111827 100%) !important;
+  color: #9ca3af !important;
+  border-color: rgba(156, 163, 175, 0.3);
 }
 
 .neo-key-boundary {
@@ -1630,6 +1645,11 @@ button:disabled {
   background: linear-gradient(160deg, #3a0018 0%, #240010 100%) !important;
   border-color: rgba(255, 75, 123, 0.38);
   color: #ff6b95 !important;
+}
+
+.neo-key-by, .neo-key-lb {
+  color: #2ff3c2 !important;
+  border-color: rgba(47, 243, 194, 0.25);
 }
 
 @media (max-width: 560px) {
