@@ -4,11 +4,12 @@ import { Button, Card, Input, EmptyState, TeamAvatar } from '../components/Commo
 import { generateId } from '../utils/utils';
 import { usePlayerMap } from '../hooks/usePlayers';
 import { fetchPlayerById } from '../utils/syncService';
+import { uploadImage } from '../utils/uploadImage';
 
 
 export const TeamList = ({ onSelectTeam, onAddTeam, onEditTeam, onSelectPlayer }) => {
     const [teams, setTeams] = useState([]);
-    const { resolvePlayer, loading: playersLoading, refreshPlayerMap } = usePlayerMap();
+    const { resolvePlayer, refreshPlayerMap } = usePlayerMap();
 
     useEffect(() => {
         loadTeams();
@@ -148,49 +149,28 @@ export const TeamForm = ({ onSave, onCancel, teamToEdit = null }) => {
         checkDB();
     }, [teamToEdit]);
 
-    const handleFileChange = (e) => {
+    const handleFileChange = async (e) => {
         const file = e.target.files[0];
         if (!file) return;
 
-        if (file.size > 2 * 1024 * 1024) {
-            alert("File is too large. Please select an image under 2MB.");
+        if (!file.type.startsWith('image/')) {
+            alert('Please select a valid image file.');
+            return;
+        }
+        if (file.size > 5 * 1024 * 1024) {
+            alert("File is too large. Please select an image under 5MB.");
             return;
         }
 
         setIsProcessingImage(true);
-        const reader = new FileReader();
-        reader.onload = (event) => {
-            const img = new Image();
-            img.onload = () => {
-                const canvas = document.createElement('canvas');
-                const MAX_WIDTH = 120;
-                const MAX_HEIGHT = 120;
-                let width = img.width;
-                let height = img.height;
-
-                if (width > height) {
-                    if (width > MAX_WIDTH) {
-                        height *= MAX_WIDTH / width;
-                        width = MAX_WIDTH;
-                    }
-                } else {
-                    if (height > MAX_HEIGHT) {
-                        width *= MAX_HEIGHT / height;
-                        height = MAX_HEIGHT;
-                    }
-                }
-
-                canvas.width = width;
-                canvas.height = height;
-                const ctx = canvas.getContext('2d');
-                ctx.drawImage(img, 0, 0, width, height);
-                const dataUrl = canvas.toDataURL('image/jpeg', 0.6);
-                setLogoUrl(dataUrl);
-                setIsProcessingImage(false);
-            };
-            img.src = event.target.result;
-        };
-        reader.readAsDataURL(file);
+        try {
+            const url = await uploadImage(file, 'teamLogos');
+            setLogoUrl(url);
+        } catch (error) {
+            alert('Failed to upload image. Please try again.');
+        } finally {
+            setIsProcessingImage(false);
+        }
     };
 
     const handleAddPlayer = () => setPlayers(prev => [...prev, { method: 'phone', tempPhone: '', tempName: '' }]);

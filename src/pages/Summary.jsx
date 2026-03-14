@@ -3,6 +3,7 @@ import { Card, Button } from '../components/Common';
 import { calculateMatchAward } from '../utils/tournamentUtils';
 
 export const MatchSummary = ({ match, onHome, onNewMatch, onViewScorecard, onDownloadScorecard, onBack, onBackToTournament }) => {
+    const summaryRef = React.useRef(null);
     if (!match || !match.teamA || !match.teamB) {
         return (
             <div style={{ textAlign: 'center', padding: '3rem 1rem' }}>
@@ -30,9 +31,9 @@ export const MatchSummary = ({ match, onHome, onNewMatch, onViewScorecard, onDow
     const playerOfTheMatch = calculateMatchAward(match);
 
     return (
-        <div className="match-summary" style={{ animation: 'fadeIn 0.8s ease-out', paddingBottom: '2rem' }}>
+        <div ref={summaryRef} className="match-summary" style={{ animation: 'fadeIn 0.8s ease-out', paddingBottom: '2rem' }}>
             {onBack && (
-                <Button variant="secondary" onClick={onBack} style={{ width: 'auto', marginBottom: '1rem', padding: '8px 15px', fontSize: '0.8rem' }}>
+                <Button variant="secondary" onClick={onBack} style={{ width: 'auto', marginBottom: '1rem', padding: '8px 15px', fontSize: '0.8rem' }} data-html2canvas-ignore>
                     ← Back to History
                 </Button>
             )}
@@ -167,4 +168,31 @@ export const MatchSummary = ({ match, onHome, onNewMatch, onViewScorecard, onDow
             </div>
         </div>
     );
+
+    async function handleShareGraphic() {
+        if (!summaryRef.current) return;
+        setIsGenerating(true);
+        try {
+            // Short delay to ensure rendering is complete
+            await new Promise(resolve => setTimeout(resolve, 100));
+            const dataUrl = await htmlToImage.toPng(summaryRef.current, {
+                quality: 1,
+                pixelRatio: 2,
+                backgroundColor: '#0a0a0c', // Dark background
+                style: {
+                    padding: '20px',
+                    borderRadius: '0'
+                }
+            });
+            const link = document.createElement('a');
+            link.download = `Match_Summary_${match.teamA.name}_vs_${match.teamB.name}.png`;
+            link.href = dataUrl;
+            link.click();
+        } catch (err) {
+            console.error('Failed to generate match graphic:', err);
+            alert('Failed to generate match graphic. Please try again.');
+        } finally {
+            setIsGenerating(false);
+        }
+    }
 };

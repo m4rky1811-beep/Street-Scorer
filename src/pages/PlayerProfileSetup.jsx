@@ -2,10 +2,12 @@ import React, { useState } from 'react';
 import { db } from '../firebase';
 import { doc, setDoc, serverTimestamp } from 'firebase/firestore';
 import { Button } from '../components/Common';
+import { uploadImage } from '../utils/uploadImage';
 
 export const PlayerProfileSetup = ({ user, initialData, onComplete, onSkip }) => {
     const [step, setStep] = useState(1);
     const [loading, setLoading] = useState(false);
+    const [uploadingImage, setUploadingImage] = useState(false);
     const [formData, setFormData] = useState({
         fullName: initialData?.fullName || user?.displayName || '',
         mobileNumber: initialData?.mobileNumber || '',
@@ -96,6 +98,30 @@ export const PlayerProfileSetup = ({ user, initialData, onComplete, onSkip }) =>
         }
     };
 
+    const handleImageChange = async (e) => {
+        const file = e.target.files[0];
+        if (!file) return;
+
+        if (!file.type.startsWith('image/')) {
+            alert('Please select a valid image file.');
+            return;
+        }
+        if (file.size > 5 * 1024 * 1024) {
+            alert('Image must be under 5MB.');
+            return;
+        }
+
+        setUploadingImage(true);
+        try {
+            const url = await uploadImage(file, 'profiles');
+            setFormData(prev => ({ ...prev, profilePhotoUrl: url }));
+        } catch (error) {
+            alert('Failed to upload image. Please try again.');
+        } finally {
+            setUploadingImage(false);
+        }
+    };
+
     return (
         <div className="profile-setup-overlay">
             <div className="profile-setup-card">
@@ -148,13 +174,33 @@ export const PlayerProfileSetup = ({ user, initialData, onComplete, onSkip }) =>
                                 />
                             </div>
                             <div className="input-group">
-                                <label>Profile Photo URL</label>
-                                <input
-                                    type="text"
-                                    placeholder="https://..."
-                                    value={formData.profilePhotoUrl}
-                                    onChange={(e) => setFormData({ ...formData, profilePhotoUrl: e.target.value })}
-                                />
+                                <label>Profile Photo</label>
+                                <div style={{ display: 'flex', alignItems: 'center', gap: '15px' }}>
+                                    <div style={{
+                                        width: '64px',
+                                        height: '64px',
+                                        borderRadius: '50%',
+                                        background: formData.profilePhotoUrl ? `url(${formData.profilePhotoUrl}) center/cover` : 'rgba(255,255,255,0.1)',
+                                        border: '2px solid rgba(255,255,255,0.2)',
+                                        display: 'flex',
+                                        alignItems: 'center',
+                                        justifyContent: 'center',
+                                        overflow: 'hidden',
+                                        flexShrink: 0
+                                    }}>
+                                        {!formData.profilePhotoUrl && <span style={{ fontSize: '1.5rem' }}>📷</span>}
+                                    </div>
+                                    <div style={{ flex: 1 }}>
+                                        <input
+                                            type="file"
+                                            accept="image/*"
+                                            onChange={handleImageChange}
+                                            disabled={uploadingImage}
+                                            style={{ padding: '8px', fontSize: '0.85rem' }}
+                                        />
+                                        {uploadingImage && <p style={{ fontSize: '0.75rem', color: 'var(--primary)', marginTop: '4px' }}>Uploading...</p>}
+                                    </div>
+                                </div>
                             </div>
                             <div className="input-group">
                                 <label>About</label>

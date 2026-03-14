@@ -14,6 +14,10 @@ export const ScoringDashboard = ({ initialMatch, onUpdateMatch }) => {
     const [activeAnimation, setActiveAnimation] = React.useState(null);
     const [pulseScore, setPulseScore] = React.useState(false);
     const [keypadMode, setKeypadMode] = React.useState('STANDARD'); // 'STANDARD', 'WD', 'NB', 'BY', 'LB'
+    const [isFreeHit, setIsFreeHit] = React.useState(false);
+    const [pendingWicketPrompt, setPendingWicketPrompt] = React.useState(null);
+    const [pendingNbPrompt, setPendingNbPrompt] = React.useState(null);
+
     const { resolvePlayers } = usePlayerMap();
     const lastActionTime = React.useRef(0);
 
@@ -99,9 +103,36 @@ export const ScoringDashboard = ({ initialMatch, onUpdateMatch }) => {
             console.log("Scoring throttled");
             return;
         }
-        lastActionTime.current = now;
 
+        if (isWicket && isFreeHit) {
+            setPendingWicketPrompt({ runs, extra, isWicket });
+            return;
+        }
+
+        processBallAfterWicketCheck(runs, extra, isWicket);
+    };
+
+    const processBallAfterWicketCheck = (runs, extra, isWicket) => {
+        if (extra === 'NB') {
+            setPendingNbPrompt({ runs, extra, isWicket });
+            return;
+        }
+        commitBall(runs, extra, isWicket);
+    };
+
+    const commitBall = (runs, extra, isWicket, isNextFreeHit = false) => {
+        lastActionTime.current = Date.now();
         addBall(runs, extra, isWicket);
+
+        // Handle Free Hit state updates
+        if (extra === 'NB') {
+            setIsFreeHit(isNextFreeHit);
+        } else if (extra === 'NONE' || extra === 'BY' || extra === 'LB') {
+            // A legitimate ball (even with byes/leg byes) consumes the free hit
+            setIsFreeHit(false);
+        }
+        // If it's a Wide (WD) on a Free Hit, the Free Hit state persists for the next legal delivery.
+
         if (isWicket) triggerAnimation('WICKET');
         else if (runs === 4 && extra === 'NONE') triggerAnimation('FOUR');
         else if (runs === 6 && extra === 'NONE') triggerAnimation('SIX');
@@ -152,7 +183,12 @@ export const ScoringDashboard = ({ initialMatch, onUpdateMatch }) => {
                             </button>
                             <p className="neo-matchup" style={{ fontSize: '0.8rem' }}>{matchup}</p>
                         </div>
-                        <span className="neo-live-pill" style={{ fontSize: '0.6rem', padding: '2px 6px' }}>LIVE</span>
+                        <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
+                            {isFreeHit && (
+                                <span className="neo-live-pill" style={{ background: 'var(--accent)', color: 'white', border: 'none', fontSize: '0.65rem', padding: '3px 8px', letterSpacing: '1px', animation: 'pulse 1.5s infinite' }}>FREE HIT</span>
+                            )}
+                            <span className="neo-live-pill" style={{ fontSize: '0.6rem', padding: '2px 6px' }}>LIVE</span>
+                        </div>
                     </div>
 
                     <div className="neo-score-line" style={{ display: 'flex', alignItems: 'baseline' }}>
@@ -356,6 +392,70 @@ export const ScoringDashboard = ({ initialMatch, onUpdateMatch }) => {
                 <p style={{ textAlign: 'center', color: 'var(--text-secondary)', fontSize: '0.8rem', marginTop: '1rem' }}>
                     Match is completed (Scoring locked)
                 </p>
+            )}
+
+            {/* Custom Free Hit & No-Ball Prompts */}
+            {pendingWicketPrompt && (
+                <div className="modal-overlay" style={{ background: 'rgba(5, 10, 20, 0.9)', backdropFilter: 'blur(15px)', zIndex: 3000, flexDirection: 'column', gap: '20px' }}>
+                    <div className="glass-card" style={{ padding: '24px', textAlign: 'center', width: '90%', maxWidth: '340px' }}>
+                        <h2 style={{ color: 'var(--accent)', marginBottom: '12px' }}>FREE HIT ACTIVE!</h2>
+                        <p style={{ fontSize: '0.9rem', color: 'var(--text-secondary)', marginBottom: '24px' }}>
+                            On a Free Hit, batsmen can only be dismissed via Run Out (or Obstructing the Field).
+                        </p>
+                        <h3 style={{ marginBottom: '24px' }}>Is it a Run Out?</h3>
+                        <div style={{ display: 'flex', gap: '12px' }}>
+                            <Button 
+                                onClick={() => {
+                                    const { runs, extra, isWicket } = pendingWicketPrompt;
+                                    setPendingWicketPrompt(null);
+                                    processBallAfterWicketCheck(runs, extra, isWicket);
+                                }} 
+                                style={{ flex: 1, padding: '12px', fontSize: '1rem' }}
+                            >
+                                YES
+                            </Button>
+                            <Button 
+                                variant="secondary"
+                                onClick={() => setPendingWicketPrompt(null)} 
+                                style={{ flex: 1, padding: '12px', fontSize: '1rem' }}
+                            >
+                                NO
+                            </Button>
+                        </div>
+                    </div>
+                </div>
+            )}
+
+            {pendingNbPrompt && (
+                <div className="modal-overlay" style={{ background: 'rgba(5, 10, 20, 0.9)', backdropFilter: 'blur(15px)', zIndex: 3000, flexDirection: 'column', gap: '20px' }}>
+                    <div className="glass-card" style={{ padding: '24px', textAlign: 'center', width: '90%', maxWidth: '340px' }}>
+                        <h2 style={{ color: 'var(--primary)', marginBottom: '12px' }}>NO BALL</h2>
+                        <h3 style={{ marginBottom: '24px' }}>Is it a Free Hit?</h3>
+                        <div style={{ display: 'flex', gap: '12px' }}>
+                            <Button 
+                                onClick={() => {
+                                    const { runs, extra, isWicket } = pendingNbPrompt;
+                                    setPendingNbPrompt(null);
+                                    commitBall(runs, extra, isWicket, true);
+                                }} 
+                                style={{ flex: 1, padding: '12px', fontSize: '1rem', background: '#22c55e', color: 'white' }}
+                            >
+                                YES
+                            </Button>
+                            <Button 
+                                variant="secondary"
+                                onClick={() => {
+                                    const { runs, extra, isWicket } = pendingNbPrompt;
+                                    setPendingNbPrompt(null);
+                                    commitBall(runs, extra, isWicket, false);
+                                }} 
+                                style={{ flex: 1, padding: '12px', fontSize: '1rem', background: '#ef4444', color: 'white' }}
+                            >
+                                NO
+                            </Button>
+                        </div>
+                    </div>
+                </div>
             )}
 
             {/* Compact Selectors */}

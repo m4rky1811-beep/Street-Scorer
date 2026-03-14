@@ -160,12 +160,14 @@ export const Scorecard = ({ match, selectedTeamId, onBack, downloadOnMount, onDo
                         ← Back
                     </Button>
                     <h2 style={{ margin: 0 }}>Match Scorecard</h2>
-                    <Button
-                        onClick={() => handleDownloadPDF()}
-                        style={{ marginLeft: 'auto', width: 'auto', padding: '8px 15px', fontSize: '0.85rem', background: 'var(--success)' }}
-                    >
-                        📥 Download (PDF)
-                    </Button>
+                    <div style={{ marginLeft: 'auto', display: 'flex', gap: '8px' }}>
+                        <Button
+                            onClick={() => handleDownloadPDF()}
+                            style={{ width: 'auto', padding: '8px 15px', fontSize: '0.85rem', background: 'var(--success)' }}
+                        >
+                            📥 Download (PDF)
+                        </Button>
+                    </div>
                 </div>
             )}
 
