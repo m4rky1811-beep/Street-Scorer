@@ -200,13 +200,16 @@ export const MatchSetup = ({ onStartMatch, onNavigate, initialData }) => {
                 return tossWinner === teamA.id ? finalTeamB : finalTeamA;
             })();
             const finalBowlingTeam = finalBattingTeam.id === finalTeamA.id ? finalTeamB : finalTeamA;
-            const finalBattingPlayers = finalBattingTeam.players.map(playerRef => ({
-                id: playerRef.id,
-                name: playerRef.name
+            const finalBattingPlayersList = setupMode === 'saved' ? getResolvedPlayers(finalBattingTeam) : finalBattingTeam.players;
+            const finalBowlingPlayersList = setupMode === 'saved' ? getResolvedPlayers(finalBowlingTeam) : finalBowlingTeam.players;
+
+            const finalBattingPlayers = finalBattingPlayersList.map(player => ({
+                id: player.id || player,
+                name: player.name || 'Unknown'
             }));
-            const finalBowlingPlayers = finalBowlingTeam.players.map(playerRef => ({
-                id: playerRef.id,
-                name: playerRef.name
+            const finalBowlingPlayers = finalBowlingPlayersList.map(player => ({
+                id: player.id || player,
+                name: player.name || 'Unknown'
             }));
 
             const strikerId = setupMode === 'quick'
