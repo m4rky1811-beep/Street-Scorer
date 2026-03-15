@@ -204,7 +204,7 @@ export const buildBracketData = (fixtures, matches) => {
 
     // Only return rounds that have matches
     return Object.fromEntries(
-        Object.entries(rounds).filter(([_, data]) => data.matches.length > 0)
+        Object.entries(rounds).filter(([, data]) => data.matches.length > 0)
     );
 };
 

@@ -28,6 +28,7 @@ export const TournamentDetail = ({ tournamentId, user, onBack, onStartMatch, onV
 
     useEffect(() => {
         loadData();
+        // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [tournamentId]);
 
     useEffect(() => {
@@ -385,11 +386,6 @@ export const TournamentDetail = ({ tournamentId, user, onBack, onStartMatch, onV
             return true;
         });
 
-        // Logic to hide irrelevant stages based on format
-        const isApplicable = (stageFilter === 'LEAGUE' && !isGroupFormat) ||
-            (stageFilter === 'GROUP_STAGE' && isGroupFormat) ||
-            ['SEMI_FINAL', 'FINAL', 'QUARTER_FINAL'].includes(stageFilter);
-
         const isInitialStage = (stageFilter === 'GROUP_STAGE' || stageFilter === 'LEAGUE');
 
         // Label Consolidation: Use "League" for single group, "Group Stage" for multiple groups
@@ -397,8 +393,6 @@ export const TournamentDetail = ({ tournamentId, user, onBack, onStartMatch, onV
         if (isInitialStage) {
             displayLabel = isGroupFormat ? 'GROUP STAGE' : 'LEAGUE';
         }
-
-        const canSchedule = isInitialStage && !isCompleted;
 
         // Stage Promotion logic for Fixtures Tab - Based on ALL fixtures in stage
         const renderStagePromotion = () => {
@@ -938,7 +932,7 @@ export const TournamentDetail = ({ tournamentId, user, onBack, onStartMatch, onV
                             if (fixtureSubTab === 'PAST') {
                                 displayStages.sort((stageA, stageB) => {
                                     const getLatestInStage = (s) => {
-                                        const stageFixIds = tournament.fixtures.filter(f => f.stage === s).map(f => f.id);
+
                                         const stageMatches = matches.filter(m => s === m.stage);
                                         if (stageMatches.length === 0) return 0;
                                         return Math.max(...stageMatches.map(m => m.completedAt || m.date || 0));

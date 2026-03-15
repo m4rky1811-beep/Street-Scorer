@@ -1,0 +1,66 @@
+﻿
+> cricscorer@1.0.3 lint
+> eslint .
+
+
+C:\Users\visha\Desktop\CricScorer\src\App.jsx
+  312:26  error  'team' is defined but never used  no-unused-vars
+
+C:\Users\visha\Desktop\CricScorer\src\components\Tournament\TournamentBracket.jsx
+  108:68  error  'getTeamName' is not defined  no-undef
+  126:68  error  'getTeamName' is not defined  no-undef
+
+C:\Users\visha\Desktop\CricScorer\src\hooks\usePlayers.js
+  29:9  error  Error: Calling setState synchronously within an effect can trigger cascading renders
+
+Effects are intended to synchronize state between React and external systems such as manually updating the DOM, state management libraries, or other platform APIs. In general, the body of an effect should do one or both of the following:
+* Update external systems with the latest state from React.
+* Subscribe for updates from some external system, calling setState in a callback function when external state changes.
+
+Calling setState synchronously within an effect body causes cascading renders that can hurt performance, and is not recommended. (https://react.dev/learn/you-might-not-need-an-effect).
+
+  27 |
+  28 |     useEffect(() => {
+> 29 |         loadPlayers();
+     |         ^^^^^^^^^^^ Avoid calling setState() directly within an effect
+  30 |     }, []);
+  31 |
+  32 |     const resolvePlayer = (playerRef) => {  react-hooks/set-state-in-effect
+
+C:\Users\visha\Desktop\CricScorer\src\pages\LiveViewer.jsx
+  95:62  error  Error: Cannot call impure function during render
+
+`Date.now` is an impure function. Calling an impure function can produce unstable results that update unpredictably when the component happens to re-render. (https://react.dev/reference/rules/components-and-hooks-must-be-pure#components-and-hooks-must-be-idempotent).
+
+  93 |                     stage: fixture.stage,
+  94 |                     venue: fixture.venue || tournament.venue,
+> 95 |                     date: fixture.date || tournament.date || Date.now(),
+     |                                                              ^^^^^^^^^^ Cannot call impure function
+  96 |                     label: fixture.label
+  97 |                 });
+  98 |             }  react-hooks/purity
+
+C:\Users\visha\Desktop\CricScorer\src\pages\PlayerProfileSetup.jsx
+  118:18  error  'error' is defined but never used  no-unused-vars
+
+C:\Users\visha\Desktop\CricScorer\src\pages\Scorecard.jsx
+  24:5  warning  Unused eslint-disable directive (no problems were reported from 'react-hooks/exhaustive-deps')
+  34:8  warning  React Hook useEffect has missing dependencies: 'handleDownloadPDF', 'match', and 'onDownloadComplete'. Either include them or remove the dependency array. If 'onDownloadComplete' changes too often, find the parent component that defines it and wrap that definition in useCallback  react-hooks/exhaustive-deps
+
+C:\Users\visha\Desktop\CricScorer\src\pages\Scoring.jsx
+  11:12  error  'extraSelector' is assigned a value but never used. Allowed unused vars must match /^[A-Z_]/u     no-unused-vars
+  11:27  error  'setExtraSelector' is assigned a value but never used. Allowed unused vars must match /^[A-Z_]/u  no-unused-vars
+
+C:\Users\visha\Desktop\CricScorer\src\pages\Teams.jsx
+    6:10  error    'fetchPlayerById' is defined but never used. Allowed unused vars must match /^[A-Z_]/u                        no-unused-vars
+   24:5   warning  Unused eslint-disable directive (no problems were reported from 'react-hooks/exhaustive-deps')
+   27:8   warning  React Hook useEffect has a missing dependency: 'loadTeams'. Either include it or remove the dependency array  react-hooks/exhaustive-deps
+  170:18  error    'error' is defined but never used                                                                             no-unused-vars
+
+C:\Users\visha\Desktop\CricScorer\src\pages\TournamentDetail.jsx
+  29:5  warning  Unused eslint-disable directive (no problems were reported from 'react-hooks/exhaustive-deps')
+  32:8  warning  React Hook useEffect has a missing dependency: 'loadData'. Either include it or remove the dependency array  react-hooks/exhaustive-deps
+
+Γ£û 16 problems (10 errors, 6 warnings)
+  0 errors and 3 warnings potentially fixable with the `--fix` option.
+

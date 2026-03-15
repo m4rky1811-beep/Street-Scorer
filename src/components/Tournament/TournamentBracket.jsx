@@ -1,20 +1,25 @@
-import React, { useEffect, useState } from 'react';
+import React from 'react';
 import { Card, Button, TeamAvatar } from '../Common';
 import './TournamentBracket.css';
 
 const Confetti = () => {
+    // Generate static values once per mount to avoid React purity warnings during render
+    const [pieces] = React.useState(() => 
+        [...Array(50)].map(() => ({
+            left: `${Math.random() * 100}%`,
+            backgroundColor: ['#FFD700', '#FFA500', '#FF4500', '#FFFFFF', '#00FF00'][Math.floor(Math.random() * 5)],
+            animationDelay: `${Math.random() * 4}s`,
+            animationDuration: `${2 + Math.random() * 3}s`
+        }))
+    );
+
     return (
         <div className="confetti-container">
-            {[...Array(50)].map((_, i) => (
+            {pieces.map((style, i) => (
                 <div
                     key={i}
                     className="confetti-piece"
-                    style={{
-                        left: `${Math.random() * 100}%`,
-                        backgroundColor: ['#FFD700', '#FFA500', '#FF4500', '#FFFFFF', '#00FF00'][Math.floor(Math.random() * 5)],
-                        animationDelay: `${Math.random() * 4}s`,
-                        animationDuration: `${2 + Math.random() * 3}s`
-                    }}
+                    style={style}
                 />
             ))}
         </div>
@@ -23,6 +28,8 @@ const Confetti = () => {
 
 export const TournamentBracket = ({ rounds, teams, onStartMatch, tournament, onGenerateKnockouts, onGenerateFinal, onDeleteFixture }) => {
     console.log("[TournamentBracket] Rendering with rounds:", rounds, "teams:", teams?.length);
+
+    const getTeamName = (id) => teams?.find(t => t.id === id)?.name || 'Unknown Team';
 
     try {
         const hasRounds = Object.keys(rounds || {}).length > 0;

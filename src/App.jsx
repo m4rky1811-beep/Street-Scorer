@@ -18,7 +18,7 @@ import { PlayerProfileSetup } from './pages/PlayerProfileSetup';
 import { JoinTeam } from './pages/JoinTeam';
 import { AppTour } from './components/AppTour';
 import { MigrationPrompt } from './components/MigrationPrompt';
-import { matchesDB, tournamentsDB, playersDB, teamsDB, mergeUserData } from './utils/db';
+import { matchesDB, playersDB, teamsDB, mergeUserData } from './utils/db';
 import { subscribeToAuthChanges } from './utils/authService';
 import { pullUserData } from './utils/syncService';
 import { initSyncQueue, processSyncQueue } from './utils/syncQueue';
@@ -64,10 +64,8 @@ function App() {
   const [viewedMatch, setViewedMatch] = useState(null);
   const [selectedTournament, setSelectedTournament] = useState(null);
   const [viewedPlayerId, setViewedPlayerId] = useState(null);
-  const [viewedTeam, setViewedTeam] = useState(null);
   const [editingTeam, setEditingTeam] = useState(null);
   const [selectedTeamId, setSelectedTeamId] = useState(null);
-  const [isTeamLocked, setIsTeamLocked] = useState(false);
   const [tournamentMatchData, setTournamentMatchData] = useState(null);
   const [user, setUser] = useState(null);
   const [pendingMigration, setPendingMigration] = useState(false);
@@ -76,8 +74,8 @@ function App() {
     try {
       const saved = localStorage.getItem('animationsEnabled');
       return saved === null ? true : saved === 'true';
-    } catch (e) {
-      console.warn("localStorage not accessible:", e);
+    } catch (error) {
+      console.warn("localStorage not accessible:", error);
       return true;
     }
   });
@@ -91,7 +89,8 @@ function App() {
   const [onboardingCompleted, setOnboardingCompleted] = useState(() => {
     try {
       return localStorage.getItem('onboardingCompleted') === 'true';
-    } catch (e) {
+    } catch (error) {
+      console.warn("Storage access denied:", error);
       return false;
     }
   });
@@ -149,7 +148,7 @@ function App() {
           totalDirty += count;
         }
         setPendingCount(totalDirty);
-      } catch (e) { }
+      } catch (error) { console.error("Sync status check failed:", error); }
     };
 
     const interval = setInterval(checkSyncStatus, 10000); // Check every 10s
@@ -221,7 +220,7 @@ function App() {
       }
     });
     return () => unsubscribe();
-  }, [user, hasPromptedProfile]);
+  }, [user, hasPromptedProfile, profileStatus]);
 
   useEffect(() => {
     try {
@@ -310,8 +309,8 @@ function App() {
         />;
       case 'teams':
         return <TeamList
-          onSelectTeam={(team) => { setViewedTeam(team); setCurrentScreen('team-detail'); }}
-          onAddTeam={() => { setEditingTeam(null); setIsTeamLocked(false); setCurrentScreen('team-form'); }}
+          onSelectTeam={() => { /* setViewedTeam(team); */ setCurrentScreen('team-detail'); }}
+          onAddTeam={() => { setEditingTeam(null); /* setIsTeamLocked(false); */ setCurrentScreen('team-form'); }}
           onEditTeam={async (team) => {
             setEditingTeam(team);
             setCurrentScreen('team-form');
@@ -490,7 +489,9 @@ function App() {
           totalDirty += count;
         }
         setPendingCount(totalDirty);
-      } catch (e) { }
+      } catch (e) {
+        console.error("Sync check failed:", e);
+      }
     };
 
     const interval = setInterval(checkSyncStatus, 10000); // Check every 10s

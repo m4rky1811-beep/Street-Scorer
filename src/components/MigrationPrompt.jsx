@@ -1,7 +1,6 @@
 import React, { useState } from 'react';
 import { Card, Button } from './Common';
 import { playersDB, teamsDB, matchesDB, tournamentsDB } from '../utils/db';
-import { syncPlayer, syncTeam, syncMatch, syncTournament } from '../utils/syncService';
 
 /**
  * Prompt to handle guest-to-login data ownership transition.

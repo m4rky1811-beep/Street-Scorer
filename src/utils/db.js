@@ -19,6 +19,7 @@ export const checkDatabaseReady = async () => {
         await initDB();
         return true;
     } catch (e) {
+        console.error("DB check error:", e);
         return false;
     }
 };
@@ -29,6 +30,7 @@ export const initDB = async () => {
             const db = await dbPromise;
             return db;
         } catch (e) {
+            console.error("DB init error:", e);
             dbPromise = null;
         }
     }

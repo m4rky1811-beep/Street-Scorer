@@ -58,7 +58,6 @@ export const MatchScorecard = ({ activeMatch, getTeamName, tournament }) => {
         }
 
         const overStr = `${Math.floor(inn.totalBalls / 6)}.${inn.totalBalls % 6}`;
-        const crr = (inn.totalRuns / (inn.totalBalls / 6 || 1)).toFixed(2);
 
         return (
             <CollapsibleSection title={`${teamName.toUpperCase()} INNINGS - ${inn.totalRuns}/${inn.totalWickets} (${overStr})`} defaultOpen={isLiveInnings || (isCompleted && innIndex === 1)} isLive={isLiveInnings}>

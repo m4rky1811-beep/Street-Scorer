@@ -1,4 +1,4 @@
-import React, { useState, useMemo } from 'react';
+import React, { useState } from 'react';
 import { Button, Card } from '../Common';
 import { usePlayerMap } from '../../hooks/usePlayers';
 
