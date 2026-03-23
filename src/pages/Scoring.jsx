@@ -1,14 +1,14 @@
 import React from 'react';
 import { useScoreboard } from '../hooks/useScoreboard';
-import { Button, Card } from '../components/Common';
+import { Button } from '../components/Common';
 import { usePlayerMap } from '../hooks/usePlayers';
 import { calculateWinProbability } from '../utils/matchInsights';
 
 export const ScoringDashboard = ({ initialMatch, onUpdateMatch }) => {
-    const { match, addBall, undoLastBall, canUndo, startSecondInnings, setBatsman, setBowler, swapBatsmen } = useScoreboard(initialMatch, onUpdateMatch);
+    const { match, addBall, undoLastBall, startSecondInnings, setBatsman, setBowler, swapBatsmen } = useScoreboard(initialMatch, onUpdateMatch);
     const ballsStripRef = React.useRef(null);
 
-    const [extraSelector, setExtraSelector] = React.useState(null);
+
     const [batsmanSelector, setBatsmanSelector] = React.useState(null);
     const [bowlerSelector, setBowlerSelector] = React.useState(false);
     const [activeAnimation, setActiveAnimation] = React.useState(null);
@@ -138,10 +138,8 @@ export const ScoringDashboard = ({ initialMatch, onUpdateMatch }) => {
         else if (runs === 6 && extra === 'NONE') triggerAnimation('SIX');
     };
 
-    const handleExtraSelect = (runs) => {
-        handleAddBall(runs, extraSelector);
-        setExtraSelector(null);
-    };
+    // Unused handleExtraSelect removed
+
 
     const battingTeam = innings.battingTeamId === match.teamA?.id ? match.teamA : match.teamB;
     const availablePlayers = getResolvedPlayers(battingTeam).filter(p => {

@@ -92,6 +92,7 @@ export const LiveViewer = ({ tournamentId, onHome }) => {
                     status: 'SCHEDULED',
                     stage: fixture.stage,
                     venue: fixture.venue || tournament.venue,
+                    // eslint-disable-next-line react-hooks/purity
                     date: fixture.date || tournament.date || Date.now(),
                     label: fixture.label
                 });

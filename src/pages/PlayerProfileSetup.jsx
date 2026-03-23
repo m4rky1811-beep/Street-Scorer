@@ -116,6 +116,7 @@ export const PlayerProfileSetup = ({ user, initialData, onComplete, onSkip }) =>
             const url = await uploadImage(file, 'profiles');
             setFormData(prev => ({ ...prev, profilePhotoUrl: url }));
         } catch (error) {
+            console.error('Failed to save profile:', error);
             alert('Failed to upload image. Please try again.');
         } finally {
             setUploadingImage(false);

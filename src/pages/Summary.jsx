@@ -91,7 +91,7 @@ export const MatchSummary = ({ match, onHome, onNewMatch, onViewScorecard, onDow
                             </div>
                             <div style={{ textAlign: 'center' }}>
                                 <div style={{ fontSize: '0.7rem', color: 'var(--text-secondary)', textTransform: 'uppercase' }}>Impact</div>
-                                <div style={{ fontSize: '1.1rem', fontWeight: 800, color: 'gold' }}>{playerOfTheMatch.mvpScore}</div>
+                                <div style={{ fontSize: '1.1rem', fontWeight: 800, color: 'gold' }}>{playerOfTheMatch.mvpScore.toFixed(1)}</div>
                             </div>
                         </div>
                     </div>
@@ -169,30 +169,5 @@ export const MatchSummary = ({ match, onHome, onNewMatch, onViewScorecard, onDow
         </div>
     );
 
-    async function handleShareGraphic() {
-        if (!summaryRef.current) return;
-        setIsGenerating(true);
-        try {
-            // Short delay to ensure rendering is complete
-            await new Promise(resolve => setTimeout(resolve, 100));
-            const dataUrl = await htmlToImage.toPng(summaryRef.current, {
-                quality: 1,
-                pixelRatio: 2,
-                backgroundColor: '#0a0a0c', // Dark background
-                style: {
-                    padding: '20px',
-                    borderRadius: '0'
-                }
-            });
-            const link = document.createElement('a');
-            link.download = `Match_Summary_${match.teamA.name}_vs_${match.teamB.name}.png`;
-            link.href = dataUrl;
-            link.click();
-        } catch (err) {
-            console.error('Failed to generate match graphic:', err);
-            alert('Failed to generate match graphic. Please try again.');
-        } finally {
-            setIsGenerating(false);
-        }
-    }
+
 };

@@ -14,6 +14,7 @@ export const Settings = ({ user, userProfile, onEditProfile, animationsEnabled, 
             await signInWithGoogle();
             trackEvent(ANALYTICS_EVENTS.LOGIN_SUCCESS);
         } catch (error) {
+            console.error(error);
             alert("Sign-in failed. Please try again.");
         }
     };
@@ -45,6 +46,7 @@ export const Settings = ({ user, userProfile, onEditProfile, animationsEnabled, 
                 await logOut();
                 trackEvent(ANALYTICS_EVENTS.LOGOUT);
             } catch (error) {
+                console.error(error);
                 alert("Logout failed.");
             }
         }

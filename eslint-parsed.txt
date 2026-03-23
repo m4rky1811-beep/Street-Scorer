@@ -1,0 +1,109 @@
+C:\Users\visha\Desktop\CricScorer\src\App.jsx
+  92: no-unused-vars - 'error' is defined but never used.
+  150: no-unused-vars - 'error' is defined but never used.
+  150: no-empty - Empty block statement.
+  222: react-hooks/exhaustive-deps - React Hook useEffect has a missing dependency: 'profileStatus'. Either include it or remove the dependency array.
+  311: no-undef - 'setViewedTeam' is not defined.
+  312: no-undef - 'setIsTeamLocked' is not defined.
+  491: no-unused-vars - 'e' is defined but never used.
+  491: no-empty - Empty block statement.
+C:\Users\visha\Desktop\CricScorer\src\components\Tournament\TournamentBracket.jsx
+  108: no-undef - 'getTeamName' is not defined.
+  126: no-undef - 'getTeamName' is not defined.
+C:\Users\visha\Desktop\CricScorer\src\hooks\usePlayers.js
+  29: react-hooks/set-state-in-effect - Error: Calling setState synchronously within an effect can trigger cascading renders
+
+Effects are intended to synchronize state between React and external systems such as manually updating the DOM, state management libraries, or other platform APIs. In general, the body of an effect should do one or both of the following:
+* Update external systems with the latest state from React.
+* Subscribe for updates from some external system, calling setState in a callback function when external state changes.
+
+Calling setState synchronously within an effect body causes cascading renders that can hurt performance, and is not recommended. (https://react.dev/learn/you-might-not-need-an-effect).
+
+  27 |
+  28 |     useEffect(() => {
+> 29 |         loadPlayers();
+     |         ^^^^^^^^^^^ Avoid calling setState() directly within an effect
+  30 |     }, []);
+  31 |
+  32 |     const resolvePlayer = (playerRef) => {
+C:\Users\visha\Desktop\CricScorer\src\pages\LiveViewer.jsx
+  95: react-hooks/purity - Error: Cannot call impure function during render
+
+`Date.now` is an impure function. Calling an impure function can produce unstable results that update unpredictably when the component happens to re-render. (https://react.dev/reference/rules/components-and-hooks-must-be-pure#components-and-hooks-must-be-idempotent).
+
+  93 |                     stage: fixture.stage,
+  94 |                     venue: fixture.venue || tournament.venue,
+> 95 |                     date: fixture.date || tournament.date || Date.now(),
+     |                                                              ^^^^^^^^^^ Cannot call impure function
+  96 |                     label: fixture.label
+  97 |                 });
+  98 |             }
+C:\Users\visha\Desktop\CricScorer\src\pages\MatchSetup.jsx
+  101: no-unused-vars - 'bowlingTeam' is assigned a value but never used. Allowed unused vars must match /^[A-Z_]/u.
+C:\Users\visha\Desktop\CricScorer\src\pages\PlayerProfileSetup.jsx
+  118: no-unused-vars - 'error' is defined but never used.
+C:\Users\visha\Desktop\CricScorer\src\pages\Scorecard.jsx
+  33: react-hooks/exhaustive-deps - React Hook useEffect has missing dependencies: 'handleDownloadPDF', 'match', and 'onDownloadComplete'. Either include them or remove the dependency array. If 'onDownloadComplete' changes too often, find the parent component that defines it and wrap that definition in useCallback.
+  96: no-unused-vars - 'idx' is defined but never used.
+C:\Users\visha\Desktop\CricScorer\src\pages\Scoring.jsx
+  8: no-unused-vars - 'canUndo' is assigned a value but never used. Allowed unused vars must match /^[A-Z_]/u.
+  141: no-unused-vars - 'handleExtraSelect' is assigned a value but never used. Allowed unused vars must match /^[A-Z_]/u.
+C:\Users\visha\Desktop\CricScorer\src\pages\Settings.jsx
+  16: no-unused-vars - 'error' is defined but never used.
+  47: no-unused-vars - 'error' is defined but never used.
+C:\Users\visha\Desktop\CricScorer\src\pages\Summary.jsx
+  172: no-unused-vars - 'handleShareGraphic' is defined but never used. Allowed unused vars must match /^[A-Z_]/u.
+  174: no-undef - 'setIsGenerating' is not defined.
+  178: no-undef - 'htmlToImage' is not defined.
+  195: no-undef - 'setIsGenerating' is not defined.
+C:\Users\visha\Desktop\CricScorer\src\pages\Teams.jsx
+  10: no-unused-vars - 'onSelectTeam' is defined but never used.
+  15: react-hooks/immutability - Error: Cannot access variable before it is declared
+
+`loadTeams` is accessed before it is declared, which prevents the earlier access from updating when this value changes over time.
+
+  13 |
+  14 |     useEffect(() => {
+> 15 |         loadTeams();
+     |         ^^^^^^^^^ `loadTeams` accessed before it is declared
+  16 |     }, []);
+  17 |
+  18 |     const loadTeams = async () => {
+
+  16 |     }, []);
+  17 |
+> 18 |     const loadTeams = async () => {
+     |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+> 19 |         try {
+     | ^^^^^^^^^^^^^
+> 20 |             if (refreshPlayerMap) await refreshPlayerMap();
+     | ^^^^^^^^^^^^^
+> 21 |             const allTeams = await teamsDB.getAll();
+     | ^^^^^^^^^^^^^
+> 22 |             setTeams(allTeams || []);
+     | ^^^^^^^^^^^^^
+> 23 |         } catch (error) {
+     | ^^^^^^^^^^^^^
+> 24 |             console.error("Failed to load teams:", error);
+     | ^^^^^^^^^^^^^
+> 25 |         }
+     | ^^^^^^^^^^^^^
+> 26 |     };
+     | ^^^^^^^ `loadTeams` is declared here
+  27 |
+  28 |     return (
+  29 |         <div className="team-list">
+  16: react-hooks/exhaustive-deps - React Hook useEffect has a missing dependency: 'loadTeams'. Either include it or remove the dependency array.
+  169: no-unused-vars - 'error' is defined but never used.
+  176: no-unused-vars - 'handleAddPlayer' is assigned a value but never used. Allowed unused vars must match /^[A-Z_]/u.
+  213: no-unused-vars - 'handleLinkLookup' is assigned a value but never used. Allowed unused vars must match /^[A-Z_]/u.
+C:\Users\visha\Desktop\CricScorer\src\pages\TournamentDetail.jsx
+  31: react-hooks/exhaustive-deps - React Hook useEffect has a missing dependency: 'loadData'. Either include it or remove the dependency array.
+  389: no-unused-vars - 'isApplicable' is assigned a value but never used. Allowed unused vars must match /^[A-Z_]/u.
+  401: no-unused-vars - 'canSchedule' is assigned a value but never used. Allowed unused vars must match /^[A-Z_]/u.
+  941: no-unused-vars - 'stageFixIds' is assigned a value but never used. Allowed unused vars must match /^[A-Z_]/u.
+C:\Users\visha\Desktop\CricScorer\src\utils\db.js
+  21: no-unused-vars - 'e' is defined but never used.
+  31: no-unused-vars - 'e' is defined but never used.
+C:\Users\visha\Desktop\CricScorer\src\utils\tournamentUtils.js
+  207: no-unused-vars - '_' is defined but never used.

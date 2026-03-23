@@ -3,17 +3,13 @@ import { teamsDB } from '../utils/db';
 import { Button, Card, Input, EmptyState, TeamAvatar } from '../components/Common';
 import { generateId } from '../utils/utils';
 import { usePlayerMap } from '../hooks/usePlayers';
-import { fetchPlayerById } from '../utils/syncService';
+
 import { uploadImage } from '../utils/uploadImage';
 
 
-export const TeamList = ({ onSelectTeam, onAddTeam, onEditTeam, onSelectPlayer }) => {
+export const TeamList = ({ onAddTeam, onEditTeam, onSelectPlayer }) => {
     const [teams, setTeams] = useState([]);
     const { resolvePlayer, refreshPlayerMap } = usePlayerMap();
-
-    useEffect(() => {
-        loadTeams();
-    }, []);
 
     const loadTeams = async () => {
         try {
@@ -24,6 +20,11 @@ export const TeamList = ({ onSelectTeam, onAddTeam, onEditTeam, onSelectPlayer }
             console.error("Failed to load teams:", error);
         }
     };
+
+    useEffect(() => {
+        loadTeams();
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, []);
 
     return (
         <div className="team-list">
@@ -167,13 +168,14 @@ export const TeamForm = ({ onSave, onCancel, teamToEdit = null }) => {
             const url = await uploadImage(file, 'teamLogos');
             setLogoUrl(url);
         } catch (error) {
+            console.error('Failed to upload image:', error);
             alert('Failed to upload image. Please try again.');
         } finally {
             setIsProcessingImage(false);
         }
     };
 
-    const handleAddPlayer = () => setPlayers(prev => [...prev, { method: 'phone', tempPhone: '', tempName: '' }]);
+    // handleAddPlayer unused
 
     const updatePlayer = (index, updates) => {
         setPlayers(prev => {
@@ -210,39 +212,7 @@ export const TeamForm = ({ onSave, onCancel, teamToEdit = null }) => {
         }
     };
 
-    const handleLinkLookup = async (index, linkId) => {
-        // Immediate update
-        updatePlayer(index, { tempPhone: linkId }); // Using tempPhone as storage for the ID/link string
-
-        const id = linkId.trim();
-        if (id.length > 10) { // UUIDs/IDs are usually long
-            try {
-                // First check local DB
-                const { playersDB } = await import('../utils/db');
-                let existing = await playersDB.getById(id);
-
-                if (!existing) {
-                    // Try Firestore
-                    console.log(`[TeamForm] Looking up player by ID in cloud: ${id}`);
-                    existing = await fetchPlayerById(id);
-                    if (existing) {
-                        // Save locally for future use
-                        await playersDB.save(existing, true);
-                    }
-                }
-
-                if (existing) {
-                    updatePlayer(index, { resolvedPlayer: existing, tempName: existing.name });
-                } else {
-                    updatePlayer(index, { resolvedPlayer: null });
-                }
-            } catch (err) {
-                console.warn("Link lookup failed:", err);
-            }
-        } else {
-            updatePlayer(index, { resolvedPlayer: null });
-        }
-    };
+    // handleLinkLookup unused
 
     const handleSubmit = async (e) => {
         e.preventDefault();

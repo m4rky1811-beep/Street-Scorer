@@ -1,5 +1,5 @@
 import React, { useRef, useEffect } from 'react';
-import { Card, Button, EmptyState } from '../components/Common';
+import { Button, EmptyState } from '../components/Common';
 import html2pdf from 'html2pdf.js';
 
 export const Scorecard = ({ match, selectedTeamId, onBack, downloadOnMount, onDownloadComplete, onSelectPlayer, isReadOnly = false }) => {
@@ -30,6 +30,7 @@ export const Scorecard = ({ match, selectedTeamId, onBack, downloadOnMount, onDo
             }, 800);
             return () => clearTimeout(timer);
         }
+        // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [downloadOnMount]);
 
     if (!match) {
@@ -93,7 +94,7 @@ export const Scorecard = ({ match, selectedTeamId, onBack, downloadOnMount, onDo
         if (innings.strikerId && battingStats[innings.strikerId]) battingStats[innings.strikerId].isBatting = true;
         if (innings.nonStrikerId && battingStats[innings.nonStrikerId]) battingStats[innings.nonStrikerId].isBatting = true;
 
-        innings.balls.forEach((ball, idx) => {
+        innings.balls.forEach((ball) => {
             const isIllegal = ball.extraType === 'WD' || ball.extraType === 'NB';
 
             if (ball.extraType === 'WD') {

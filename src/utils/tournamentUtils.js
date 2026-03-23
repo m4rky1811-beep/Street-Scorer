@@ -1,3 +1,5 @@
+import { calculateMVPScore } from './mvpCalculator';
+
 /**
  * Generates Round Robin fixtures for a given set of teams.
  * Each team plays every other team once.
@@ -204,7 +206,7 @@ export const buildBracketData = (fixtures, matches) => {
 
     // Only return rounds that have matches
     return Object.fromEntries(
-        Object.entries(rounds).filter(([_, data]) => data.matches.length > 0)
+        Object.entries(rounds).filter(([, data]) => data.matches.length > 0)
     );
 };
 
@@ -409,8 +411,20 @@ export const calculateTournamentLeaderboards = (matches, teams, playerMap = {}) 
                 runs: 0,
                 wickets: 0,
                 matches: 0,
-                catches: 0, // Placeholder
-                ballsFaced: 0
+                catches: 0,
+                stumpings: 0,
+                ballsFaced: 0,
+                runsConceded: 0,
+                ballsBowled: 0,
+                mvpStats: {
+                    runs: 0,
+                    wickets: 0,
+                    ballsFaced: 0,
+                    runsConceded: 0,
+                    ballsBowled: 0,
+                    catches: 0,
+                    stumpings: 0
+                }
             };
         } else {
             // Prefer latest player registry name whenever available.
@@ -476,14 +490,46 @@ export const calculateTournamentLeaderboards = (matches, teams, playerMap = {}) 
                     const p = ensurePlayerStat(stat.id, stat.name || 'Unknown', bowlingTeamName);
                     if (!p) return;
                     p.wickets += (stat.wickets || 0);
+                    p.runsConceded += (stat.runs || 0);
+                    p.ballsBowled += (stat.totalBalls || 0);
                 }
             });
         });
 
+        const isCompletedMatch = match.status === 'COMPLETED';
+
+        if (isCompletedMatch) {
+            (match?.innings || []).forEach(innings => {
+                if (!innings) return;
+                
+                // Batting stats for MVP
+                (innings.battingStats || []).forEach(stat => {
+                    if (!stat?.id) return;
+                    const p = playerStats[stat.id];
+                    if (!p) return;
+                    p.mvpStats.runs += (stat.runs || 0);
+                    p.mvpStats.ballsFaced += (stat.balls || 0);
+                });
+
+                // Bowling stats for MVP
+                (innings.bowlingStats || []).forEach(stat => {
+                    if (!stat?.id) return;
+                    const p = playerStats[stat.id];
+                    if (!p) return;
+                    p.mvpStats.wickets += (stat.wickets || 0);
+                    p.mvpStats.runsConceded += (stat.runs || 0);
+                    p.mvpStats.ballsBowled += (stat.totalBalls || 0);
+                });
+
+                // Fielding stats for MVP (Placeholders for now)
+                // If the app is updated later to track catches/stumpings, add them here.
+            });
+        }
+
         playersInMatch.forEach(playerId => {
-            if (playerStats[playerId]) {
-                playerStats[playerId].matches += 1;
-            }
+            const p = playerStats[playerId];
+            if (!p) return;
+            p.matches += 1;
         });
     });
 
@@ -502,7 +548,15 @@ export const calculateTournamentLeaderboards = (matches, teams, playerMap = {}) 
     const mvp = [...statsArray]
         .map(p => ({
             ...p,
-            mvpScore: p.runs + (p.wickets * 20) + (p.catches * 10)
+            mvpScore: calculateMVPScore({
+                runsScored: p.mvpStats.runs,
+                ballsFaced: p.mvpStats.ballsFaced,
+                wicketsTaken: p.mvpStats.wickets,
+                runsConceded: p.mvpStats.runsConceded,
+                ballsBowled: p.mvpStats.ballsBowled,
+                catches: p.mvpStats.catches,
+                stumpings: p.mvpStats.stumpings
+            })
         }))
         .filter(p => p.mvpScore > 0)
         .sort((a, b) => b.mvpScore - a.mvpScore)
@@ -538,6 +592,10 @@ export const calculateMatchAward = (match) => {
                 runs: 0,
                 wickets: 0,
                 ballsFaced: 0,
+                runsConceded: 0,
+                ballsBowled: 0,
+                catches: 0,
+                stumpings: 0,
                 mvpScore: 0
             };
         } else {
@@ -568,13 +626,23 @@ export const calculateMatchAward = (match) => {
             const player = ensurePlayerStat(stat.id, stat.name || 'Unknown', bowlingTeamName);
             if (!player) return;
             player.wickets += stat.wickets || 0;
+            player.runsConceded += stat.runs || 0;
+            player.ballsBowled += stat.totalBalls || 0;
         });
     });
 
     const rankedPlayers = Object.values(playerStats)
         .map(player => ({
             ...player,
-            mvpScore: (player.runs || 0) + ((player.wickets || 0) * 20)
+            mvpScore: calculateMVPScore({
+                runsScored: player.runs,
+                ballsFaced: player.ballsFaced,
+                wicketsTaken: player.wickets,
+                runsConceded: player.runsConceded,
+                ballsBowled: player.ballsBowled,
+                catches: player.catches,
+                stumpings: player.stumpings
+            })
         }))
         .filter(player => player.mvpScore > 0)
         .sort(compareAwardScores);

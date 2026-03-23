@@ -1,4 +1,4 @@
-import { useState, useEffect, useMemo } from 'react';
+import { useState, useEffect } from 'react';
 import { playersDB } from '../utils/db';
 
 /**
@@ -26,6 +26,7 @@ export const usePlayerMap = () => {
     };
 
     useEffect(() => {
+        // eslint-disable-next-line react-hooks/set-state-in-effect
         loadPlayers();
     }, []);
 

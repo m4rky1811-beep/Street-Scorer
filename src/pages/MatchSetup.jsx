@@ -4,11 +4,6 @@ import { Button, Input } from '../components/Common';
 import { generateId } from '../utils/utils';
 import { usePlayerMap } from '../hooks/usePlayers';
 
-const createEmptyQuickTeam = () => ({
-    name: '',
-    playersText: ''
-});
-
 const getManualPlayerNames = (value) =>
     value
         .split(/\r?\n|,/)
@@ -103,9 +98,8 @@ export const MatchSetup = ({ onStartMatch, onNavigate, initialData }) => {
     };
 
     const battingTeam = getBattingTeam();
-    const bowlingTeam = battingTeam?.id === teamA?.id ? teamB : teamA;
+    // bowlingTeam unused
     const battingPlayers = setupMode === 'saved' ? getResolvedPlayers(battingTeam) : (battingTeam?.players || []);
-    const bowlingPlayers = setupMode === 'saved' ? getResolvedPlayers(bowlingTeam) : (bowlingTeam?.players || []);
 
     const validateQuickTeams = () => {
         const nameA = quickTeamA.name.trim();

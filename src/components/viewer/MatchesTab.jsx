@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import { MatchScorecard } from './MatchScorecard';
 
-export const MatchesTab = ({ matches, getTeamName, onSelectMatch, activeMatchId, tournament }) => {
+export const MatchesTab = ({ matches, getTeamName, activeMatchId, tournament }) => {
     const [subTab, setSubTab] = useState('LIVE'); // LIVE, UPCOMING, RESULTS
     const [viewMatchId, setViewMatchId] = useState(null);
     const [hasAutoSelected, setHasAutoSelected] = useState(false);

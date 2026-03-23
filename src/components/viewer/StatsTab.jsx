@@ -26,7 +26,7 @@ export const StatsTab = ({ matches, tournament }) => {
                                 </div>
                             </div>
                             <div style={{ textAlign: 'right' }}>
-                                <span style={{ color: 'var(--viewer-neon-teal)', fontWeight: '800', fontSize: '1rem' }}>{player[statKey]}</span>
+                                <span style={{ color: 'var(--viewer-neon-teal)', fontWeight: '800', fontSize: '1rem' }}>{statKey === 'mvpScore' ? player[statKey].toFixed(1) : player[statKey]}</span>
                                 <span style={{ fontSize: '0.7rem', color: 'var(--viewer-text-muted)', marginLeft: '4px' }}>{unit}</span>
                             </div>
                         </div>
