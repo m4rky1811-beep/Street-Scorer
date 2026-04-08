@@ -1,0 +1,252 @@
+import React, { useState, useEffect } from 'react';
+import { playersDB, matchesDB } from '../utils/db';
+import { Button, EmptyState } from '../components/Common';
+
+const defaultStats = {
+    batting: { innings: 0, runs: 0, balls: 0, fours: 0, sixes: 0, notOuts: 0 },
+    bowling: { innings: 0, wickets: 0, runsConceded: 0, ballsBowled: 0, maidens: 0 }
+};
+
+const formatDateLabel = (value) => {
+    if (!value) return 'Unknown Date';
+    return new Date(value).toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' });
+};
+
+const getTeamPlayerIds = (team) =>
+    (team?.players || [])
+        .map(player => (typeof player === 'string' ? player : player?.id))
+        .filter(Boolean);
+
+const includesPlayer = (team, playerId) => {
+    if (!team || !playerId) return false;
+    return getTeamPlayerIds(team).includes(playerId);
+};
+
+const findPlayerStatsInMatch = (match, playerId) => {
+    for (const inn of match.innings || []) {
+        const batting = (inn.battingStats || []).find(entry => entry.id === playerId);
+        const bowling = (inn.bowlingStats || []).find(entry => entry.id === playerId);
+        if (batting || bowling) {
+            return { innings: inn, batting, bowling };
+        }
+    }
+    return { innings: null, batting: null, bowling: null };
+};
+
+const buildRecentMatchCard = (match, playerId) => {
+    const { batting, bowling } = findPlayerStatsInMatch(match, playerId);
+    const primaryScore = batting
+        ? `${batting.runs}${batting.dismissed ? '' : '*'}`.trim()
+        : bowling
+            ? `${bowling.wickets} wkts`
+            : 'Played';
+    const secondaryScore = batting && bowling ? `${bowling.wickets} wkts` : null;
+    const playerSide = includesPlayer(match.teamA, playerId) ? match.teamA : includesPlayer(match.teamB, playerId) ? match.teamB : null;
+    const opponentSide = playerSide === match.teamA ? match.teamB : match.teamA;
+    const matchPhase = match.stage ? match.stage.toUpperCase() : null;
+    const resultText = match.result || 'Completed';
+    const resultType = resultText.toLowerCase().includes('won') ? 'win'
+        : resultText.toLowerCase().includes('lost') ? 'loss'
+            : 'other';
+    const performanceNote = batting && !batting.dismissed ? 'Not Out' : bowling ? `${bowling.overs || bowling.totalOvers || '0.0'} overs` : 'Finished';
+
+    return {
+        id: match.id,
+        scoreLabel: primaryScore,
+        secondaryLabel: secondaryScore,
+        detailLabel: `${opponentSide ? `vs ${opponentSide.name}` : 'Match'}${matchPhase ? ` • ${matchPhase}` : ''}`,
+        venue: match.venue || 'Local Ground',
+        dateLabel: formatDateLabel(match.date),
+        resultLabel: resultText.toUpperCase(),
+        resultType,
+        performanceNote
+    };
+};
+
+export const PlayerProfile = ({ playerId, onBack }) => {
+    const [player, setPlayer] = useState(null);
+    const [loading, setLoading] = useState(true);
+    const [recentMatches, setRecentMatches] = useState([]);
+
+    useEffect(() => {
+        let mounted = true;
+        const loadPlayer = async () => {
+            if (!playerId) return;
+            setLoading(true);
+            try {
+                const data = await playersDB.getById(playerId);
+                if (mounted) setPlayer(data);
+            } catch (err) {
+                console.error('Failed to load player profile:', err);
+            } finally {
+                if (mounted) setLoading(false);
+            }
+        };
+        loadPlayer();
+        return () => { mounted = false; };
+    }, [playerId]);
+
+    useEffect(() => {
+        let cancelled = false;
+        const loadRecentGames = async () => {
+            if (!playerId) return;
+            try {
+                const allMatches = await matchesDB.getAll();
+                const completedMatches = (allMatches || [])
+                    .filter(match => match.status === 'COMPLETED' && Array.isArray(match.innings))
+                    .sort((a, b) => (Number(b.date) || 0) - (Number(a.date) || 0));
+
+                const filteredMatches = completedMatches
+                    .filter(match => includesPlayer(match.teamA, playerId) || includesPlayer(match.teamB, playerId))
+                    .slice(0, 3)
+                    .map(match => buildRecentMatchCard(match, playerId));
+
+                if (!cancelled) setRecentMatches(filteredMatches);
+            } catch (err) {
+                console.error('Failed to load recent matches for player:', err);
+            }
+        };
+        loadRecentGames();
+        return () => { cancelled = true; };
+    }, [playerId]);
+
+    if (loading) {
+        return <div className="loading" style={{ padding: '2rem', textAlign: 'center' }}>Loading profile...</div>;
+    }
+
+    if (!player) {
+        return (
+            <EmptyState
+                icon="🙍"
+                title="Player not found"
+                description="We couldn't locate that player. Try selecting another profile."
+            >
+                <Button onClick={onBack}>Go Back</Button>
+            </EmptyState>
+        );
+    }
+
+    const batting = player.stats?.batting || defaultStats.batting;
+    const bowling = player.stats?.bowling || defaultStats.bowling;
+    const dismissals = Math.max(batting.innings - batting.notOuts, 0);
+    const average = dismissals > 0 ? (batting.runs / dismissals).toFixed(2) : batting.runs > 0 ? batting.runs.toFixed(2) : '0.00';
+    const strikeRate = batting.balls > 0 ? ((batting.runs / batting.balls) * 100).toFixed(2) : '0.00';
+    const matchesPlayed = Math.max(batting.innings, bowling.innings);
+    const heroRole = player.role || (batting.runs >= bowling.wickets ? 'Batsman' : 'Bowler');
+    const heroCountry = player.country || player.location || 'India';
+    const heroImage = player.profilePhotoUrl || player.photoUrl || player.avatarUrl || player.imageUrl;
+    const playerBio = player.description || player.about || player.bio || 'No biography provided yet.';
+    const bornLabel = player.dob ? new Date(player.dob).toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' }) : 'Not added';
+    const battingStyle = player.battingStyle || player.style?.batting || 'Right Handed Bat';
+    const bowlingStyle = player.bowlingStyle || player.style?.bowling || 'Right-arm Medium';
+    const fullName = player.fullName || player.name;
+
+    const heroActions = (
+        <div className="player-profile-hero-actions">
+            <Button onClick={() => alert('Follow feature coming soon!')} style={{ borderRadius: '999px' }}>Follow</Button>
+            <Button variant="secondary" onClick={() => alert('Compare panel coming soon!')} style={{ borderRadius: '999px' }}>Compare</Button>
+        </div>
+    );
+
+    const statCards = [
+        { label: 'Matches', value: matchesPlayed },
+        { label: 'Runs', value: batting.runs },
+        { label: 'Wickets', value: bowling.wickets },
+        { label: 'Average', value: average },
+        { label: 'Strike Rate', value: strikeRate }
+    ];
+
+    return (
+        <div className="player-profile-screen">
+            <div className="player-profile-hero">
+                <div className="player-profile-top-bar">
+                    <button onClick={onBack} className="player-profile-icon-btn" aria-label="Back to teams">←</button>
+                    <div>
+                        <button className="player-profile-icon-btn" aria-label="Share profile">↗</button>
+                    </div>
+                </div>
+                <div className="player-profile-hero-body">
+                    <div className="player-profile-avatar-wrap">
+                        {heroImage ? (
+                            <img src={heroImage} alt={fullName} className="player-profile-avatar" />
+                        ) : (
+                            <div className="player-profile-avatar-fallback">{fullName?.charAt(0)}</div>
+                        )}
+                    </div>
+                    <div>
+                        <p className="player-profile-role">{heroRole}</p>
+                        <h2>{fullName}</h2>
+                        <p className="player-profile-location">{heroCountry}</p>
+                    </div>
+                    {heroActions}
+                </div>
+            </div>
+
+            <div className="player-profile-stats-grid">
+                {statCards.map(stat => (
+                    <div key={stat.label} className="player-profile-stat-card">
+                        <div className="player-profile-stat-value">{stat.value}</div>
+                        <div className="player-profile-stat-label">{stat.label}</div>
+                    </div>
+                ))}
+            </div>
+
+            <section className="player-profile-section">
+                <div className="player-profile-section-heading">
+                    <h3>Recent Form</h3>
+                    <button className="text-link" type="button" onClick={onBack}>View All</button>
+                </div>
+                {recentMatches.length === 0 ? (
+                    <div className="player-profile-empty">
+                        <p>No completed matches recorded yet.</p>
+                    </div>
+                ) : (
+                    <div className="player-profile-recent-list">
+                        {recentMatches.map(match => (
+                            <div key={match.id} className="player-profile-recent-card">
+                                <div className="recent-score-row">
+                                    <div className="recent-score">{match.scoreLabel}</div>
+                                    {match.secondaryLabel && <div className="recent-score-sub">{match.secondaryLabel}</div>}
+                                </div>
+                                <div className="recent-detail">{match.detailLabel}</div>
+                                <div className="recent-meta">
+                                    <span>{match.venue}</span>
+                                    <span>{match.dateLabel}</span>
+                                </div>
+                                <div className="recent-note">{match.performanceNote}</div>
+                                <div className={`recent-result-pill recent-result-${match.resultType}`}>
+                                    {match.resultLabel}
+                                </div>
+                            </div>
+                        ))}
+                    </div>
+                )}
+            </section>
+
+            <section className="player-profile-section">
+                <div className="player-profile-section-heading">
+                    <h3>Player Bio</h3>
+                </div>
+                <div className="player-profile-bio-grid">
+                    <div>
+                        <span>Full Name</span>
+                        <strong>{fullName}</strong>
+                    </div>
+                    <div>
+                        <span>Born</span>
+                        <strong>{bornLabel}</strong>
+                    </div>
+                    <div>
+                        <span>Batting Style</span>
+                        <strong>{battingStyle}</strong>
+                    </div>
+                    <div>
+                        <span>Bowling Style</span>
+                        <strong>{bowlingStyle}</strong>
+                    </div>
+                </div>
+                <p className="player-profile-description">{playerBio}</p>
+            </section>
+        </div>
+    );
+};
