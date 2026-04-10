@@ -1983,3 +1983,444 @@ button:disabled {
   border-color: rgba(255, 75, 123, 0.5);
   color: #ff6a96 !important;
 }
+.player-profile-screen {
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
+  width: 100%;
+}
+
+.player-profile-hero {
+  position: relative;
+  border-radius: 24px;
+  padding: 1.25rem;
+  background:
+    radial-gradient(circle at top right, rgba(37, 99, 235, 0.2), transparent 60%),
+    linear-gradient(180deg, rgba(5, 5, 8, 0.8), rgba(5, 10, 18, 0.95));
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  box-shadow: 0 20px 45px rgba(0, 0, 0, 0.45);
+}
+
+.player-profile-top-bar {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-bottom: 1rem;
+}
+
+.player-profile-icon-btn {
+  width: 42px;
+  height: 42px;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.2);
+  background: rgba(255, 255, 255, 0.04);
+  color: white;
+  font-size: 1.1rem;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+}
+
+.player-profile-hero-body {
+  display: grid;
+  grid-template-columns: auto 1fr auto;
+  align-items: center;
+  gap: 1rem;
+}
+
+.player-profile-avatar-wrap {
+  width: 92px;
+  height: 92px;
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.06);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+}
+
+.player-profile-avatar {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.player-profile-avatar-fallback {
+  width: 88px;
+  height: 88px;
+  border-radius: 50%;
+  background: linear-gradient(135deg, #2dd4bf, #14b8a6);
+  color: #0f172a;
+  font-size: 2rem;
+  font-weight: 800;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.player-profile-role {
+  font-size: 0.75rem;
+  letter-spacing: 0.2em;
+  text-transform: uppercase;
+  color: var(--stadium-highlight);
+}
+
+.player-profile-hero-body h2 {
+  margin: 0.2rem 0 0;
+  font-size: 2rem;
+  color: #f8fafc;
+}
+
+.player-profile-location {
+  margin: 0;
+  color: #cbd5e1;
+  font-size: 0.85rem;
+  letter-spacing: 0.1em;
+}
+
+.player-profile-hero-actions {
+  display: flex;
+  gap: 0.5rem;
+  justify-self: end;
+  flex-wrap: wrap;
+}
+
+.player-profile-hero-actions .btn-primary,
+.player-profile-hero-actions .btn-secondary {
+  padding: 0.65rem 1.2rem;
+  font-size: 0.85rem;
+  font-weight: 700;
+  border-radius: 999px;
+}
+
+.player-profile-stats-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(110px, 1fr));
+  gap: 0.75rem;
+}
+
+.player-profile-stat-card {
+  border-radius: 20px;
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  padding: 1rem;
+  background: rgba(15, 23, 42, 0.7);
+  text-align: center;
+  box-shadow: inset 0 0 20px rgba(255, 255, 255, 0.04);
+}
+
+.player-profile-stat-value {
+  font-size: 1.8rem;
+  font-weight: 800;
+  color: #f8fafc;
+}
+
+.player-profile-stat-label {
+  margin-top: 0.35rem;
+  font-size: 0.75rem;
+  letter-spacing: 0.2em;
+  color: #cbd5e1;
+}
+
+.player-profile-section {
+  background: rgba(15, 15, 20, 0.9);
+  border-radius: 20px;
+  border: 1px solid rgba(255, 255, 255, 0.06);
+  padding: 1rem 1.1rem;
+  box-shadow: 0 16px 30px rgba(0, 0, 0, 0.35);
+  color: #f8fafc;
+}
+
+.player-profile-section-heading h3 {
+  color: #f8fafc;
+}
+
+.player-profile-section-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 0.85rem;
+}
+
+.player-profile-recent-list {
+  display: flex;
+  flex-direction: column;
+  gap: 0.85rem;
+}
+
+.player-profile-recent-card {
+  background: rgba(255, 255, 255, 0.02);
+  border: 1px solid rgba(255, 255, 255, 0.06);
+  border-radius: 16px;
+  padding: 0.95rem 1rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+}
+
+.recent-score-row {
+  display: flex;
+  align-items: baseline;
+  gap: 0.35rem;
+}
+
+.recent-score {
+  font-size: 1.8rem;
+  font-weight: 800;
+  color: #f8fafc;
+}
+
+.recent-score-sub {
+  font-size: 0.8rem;
+  color: #cbd5e1;
+  letter-spacing: 0.2em;
+}
+
+.recent-detail {
+  font-size: 0.9rem;
+  color: #cbd5e1;
+}
+
+.recent-meta {
+  display: flex;
+  justify-content: space-between;
+  font-size: 0.8rem;
+  color: #cbd5e1;
+}
+
+.recent-note {
+  font-size: 0.75rem;
+  color: #cbd5e1;
+  text-transform: uppercase;
+  letter-spacing: 0.15em;
+}
+
+.recent-result-pill {
+  margin-top: 0.3rem;
+  width: fit-content;
+  padding: 0.35rem 0.9rem;
+  border-radius: 999px;
+  letter-spacing: 0.2em;
+  font-size: 0.7rem;
+  font-weight: 700;
+}
+
+.recent-result-win {
+  background: rgba(74, 222, 128, 0.15);
+  color: var(--stadium-highlight);
+  border: 1px solid rgba(74, 222, 128, 0.4);
+}
+
+.recent-result-loss {
+  background: rgba(239, 68, 68, 0.15);
+  color: var(--error);
+  border: 1px solid rgba(239, 68, 68, 0.4);
+}
+
+.recent-result-other {
+  background: rgba(59, 130, 246, 0.12);
+  color: #60a5fa;
+  border: 1px solid rgba(96, 165, 250, 0.4);
+}
+
+.player-profile-bio-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
+  gap: 0.85rem;
+}
+
+.player-profile-bio-grid div {
+  padding: 0.75rem 0.5rem;
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.02);
+  border: 1px solid rgba(255, 255, 255, 0.06);
+}
+
+.player-profile-bio-grid span {
+  display: block;
+  font-size: 0.7rem;
+  color: #cbd5e1;
+  letter-spacing: 0.2em;
+  margin-bottom: 0.25rem;
+}
+
+.player-profile-bio-grid strong {
+  font-size: 0.9rem;
+  color: #f8fafc;
+}
+
+.player-profile-description {
+  margin-top: 1rem;
+  color: rgba(255, 255, 255, 0.85);
+  font-size: 0.9rem;
+  line-height: 1.6;
+}
+
+.player-profile-empty {
+  padding: 1.25rem;
+  border-radius: 16px;
+  background: rgba(255, 255, 255, 0.02);
+  border: 1px dashed rgba(255, 255, 255, 0.2);
+  text-align: center;
+  color: #cbd5e1;
+}
+
+@media (max-width: 720px) {
+  .player-profile-hero-body {
+    grid-template-columns: 1fr;
+    text-align: center;
+  }
+.player-profile-hero-actions {
+    justify-content: center;
+  }
+}
+
+.auction-live {
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
+}
+
+.auction-profile-card {
+  display: grid;
+  grid-template-columns: minmax(180px, 220px) 1fr;
+  gap: 1.5rem;
+  background: linear-gradient(160deg, rgba(3, 7, 14, 0.95), rgba(12, 19, 33, 0.96));
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  border-radius: 22px;
+  padding: 1.5rem;
+  box-shadow: 0 20px 45px rgba(0, 0, 0, 0.45);
+}
+
+.auction-profile-left {
+  text-align: center;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 0.6rem;
+}
+
+.auction-profile-photo {
+  width: 130px;
+  height: 130px;
+  border-radius: 12px;
+  background: linear-gradient(160deg, rgba(255, 255, 255, 0.1), rgba(255, 255, 255, 0.02));
+  border: 4px solid #fff;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 2.5rem;
+  font-weight: 700;
+  color: #0a0a0a;
+  overflow: hidden;
+}
+
+.auction-profile-photo img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  border-radius: 8px;
+}
+
+.auction-profile-left h2 {
+  margin: 0;
+  font-size: 1.4rem;
+  color: #f5f5f5;
+}
+
+.auction-profile-team {
+  margin: 0;
+  font-size: 0.85rem;
+  letter-spacing: 0.2em;
+  text-transform: uppercase;
+  color: #efc804;
+}
+
+.auction-profile-right {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+  justify-content: center;
+}
+
+.auction-profile-stats-title {
+  font-size: 0.75rem;
+  letter-spacing: 0.35em;
+  text-transform: uppercase;
+  color: #f5f5f5;
+  margin-bottom: 0.25rem;
+}
+
+.auction-profile-bid-status {
+  font-size: 0.9rem;
+  font-weight: 600;
+  color: #fff7d6;
+  background: rgba(255, 255, 255, 0.03);
+  padding: 0.55rem 0.9rem;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.1);
+}
+
+.auction-profile-stats-grid {
+  border: 1px solid #e8c448;
+  border-radius: 14px;
+  overflow: hidden;
+  background: rgba(4, 7, 20, 0.9);
+}
+
+.auction-profile-stat-row {
+  display: flex;
+  justify-content: space-between;
+  padding: 0.65rem 0.9rem;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.1);
+  color: #f5f5f5;
+  font-weight: 600;
+}
+
+.auction-profile-stat-row:last-child {
+  border-bottom: none;
+}
+
+.auction-profile-stat-row span {
+  font-size: 0.85rem;
+  letter-spacing: 0.2em;
+}
+
+.auction-profile-stat-row strong {
+  font-size: 1rem;
+  text-align: right;
+}
+
+.auction-profile-extra-row {
+  display: flex;
+  gap: 0.75rem;
+  margin-top: 0.75rem;
+}
+
+.auction-profile-extra-row span {
+  flex: 1;
+  padding: 0.55rem 0;
+  text-align: center;
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.02);
+  border: 1px solid rgba(232, 196, 72, 0.7);
+  font-weight: 700;
+  letter-spacing: 0.3em;
+  font-size: 0.85rem;
+}
+
+@media (max-width: 840px) {
+  .auction-profile-card {
+    grid-template-columns: 1fr;
+    text-align: center;
+  }
+
+  .auction-profile-right {
+    text-align: center;
+  }
+
+  .auction-profile-stats-grid {
+    border-radius: 10px;
+  }
+}

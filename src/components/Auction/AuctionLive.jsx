@@ -1,6 +1,9 @@
 import React, { useState } from 'react';
 import { Button, Card } from '../Common';
 
+const defaultBatting = { innings: 0, runs: 0, balls: 0, fours: 0, sixes: 0, notOuts: 0, highestScore: 0 };
+const defaultBowling = { innings: 0, ballsBowled: 0, wickets: 0 };
+
 export const AuctionLive = ({ auction, onUpdate, onUndo, onFinish }) => {
     const { teams, players, currentPlayerIndex, config } = auction;
     const currentPlayer = players[currentPlayerIndex];
@@ -127,28 +130,66 @@ export const AuctionLive = ({ auction, onUpdate, onUndo, onFinish }) => {
 
     if (!currentPlayer) return <div>No more players!</div>;
 
+    const formatStat = (value, length = 3) => String(Math.max(0, Math.floor(value) || 0)).padStart(length, '0');
+    const batting = currentPlayer.stats?.batting || defaultBatting;
+    const bowling = currentPlayer.stats?.bowling || defaultBowling;
+    const dismissals = Math.max(batting.innings - batting.notOuts, 0);
+    const average = dismissals > 0 ? (batting.runs / dismissals).toFixed(2) : batting.runs > 0 ? batting.runs.toFixed(2) : '0.00';
+    const strikeRate = batting.balls > 0 ? ((batting.runs / batting.balls) * 100).toFixed(1) : '0.0';
+    const matchesPlayed = Math.max(batting.innings, bowling.innings);
+    const highestScore = batting.highestScore || 0;
+    const averageDisplay = average.padStart(5, '0');
+    const strikeRateDisplay = strikeRate.padStart(5, '0');
+    const profileTeam = currentPlayer.teamName || currentPlayer.team || 'Auction Pool';
+    const heroInitial = currentPlayer.name?.charAt(0).toUpperCase() || 'P';
+    const heroImage = currentPlayer.profilePhotoUrl || currentPlayer.photoUrl || currentPlayer.avatarUrl || currentPlayer.imageUrl || null;
+    const bottomLeft = `${String(batting.balls || 0).padStart(3, '0')}/${String(batting.runs || 0).padStart(3, '0')}`;
+    const bottomRight = `${String(batting.fours || 0).padStart(2, '0')}/${String(batting.sixes || 0).padStart(2, '0')}`;
+    const bidStatusText = highestBidderIndex !== null
+        ? `Current Bid: ₹${currentBid}${teams[highestBidderIndex] ? ` (by ${teams[highestBidderIndex].name})` : ''}`
+        : `Base Price: ₹${config.basePrice || 0}`;
+    const statRows = [
+        { label: 'Matches', value: formatStat(matchesPlayed) },
+        { label: 'Runs', value: formatStat(batting.runs) },
+        { label: 'Highest Score', value: formatStat(highestScore) },
+        { label: 'Average', value: averageDisplay },
+        { label: 'Strike Rate', value: strikeRateDisplay }
+    ];
+
     return (
         <div className="auction-live">
             {showConfetti && <div className="confetti-container">🎉 SOLD! 🎉</div>}
 
             <div className="current-player-section" style={{ textAlign: 'center', marginBottom: '1.5rem', position: 'relative' }}>
-                <Card style={{
-                    padding: '2rem',
-                    background: 'var(--primary-gradient)',
-                    color: 'white',
-                    transition: 'all 0.3s ease',
-                    transform: showConfetti ? 'scale(1.05)' : 'scale(1)'
-                }}>
-                    <p style={{ opacity: 0.8, marginBottom: '0.5rem' }}>PLAYER {currentPlayerIndex + 1} OF {players.length}</p>
-                    <h1 style={{ fontSize: '2.5rem', margin: '0.5rem 0' }}>{currentPlayer.name}</h1>
-                    <div style={{ fontSize: '1.5rem', fontWeight: 'bold' }}>
-                        {highestBidderIndex !== null ? (
-                            <span>Current Bid: ₹{currentBid} <br /><small>(by {teams[highestBidderIndex].name})</small></span>
-                        ) : (
-                            <span>Base Price: ₹{config.basePrice}</span>
-                        )}
+                <div className="auction-profile-card" style={{ transform: showConfetti ? 'scale(1.01)' : 'scale(1)' }}>
+                    <div className="auction-profile-left">
+                        <div className="auction-profile-photo">
+                            {heroImage ? (
+                                <img src={heroImage} alt={currentPlayer.name} />
+                            ) : (
+                                <span>{heroInitial}</span>
+                            )}
+                        </div>
+                        <h2>{currentPlayer.name}</h2>
+                        <p className="auction-profile-team">{profileTeam}</p>
                     </div>
-                </Card>
+                    <div className="auction-profile-right">
+                        <div className="auction-profile-stats-title">PROFILE PLAYER</div>
+                        <div className="auction-profile-bid-status">{bidStatusText}</div>
+                        <div className="auction-profile-stats-grid">
+                            {statRows.map(stat => (
+                                <div key={stat.label} className="auction-profile-stat-row">
+                                    <span>{stat.label}</span>
+                                    <strong>{stat.value}</strong>
+                                </div>
+                            ))}
+                        </div>
+                        <div className="auction-profile-extra-row">
+                            <span>{bottomLeft}</span>
+                            <span>{bottomRight}</span>
+                        </div>
+                    </div>
+                </div>
 
                 {bidStack.length > 0 && (
                     <button
