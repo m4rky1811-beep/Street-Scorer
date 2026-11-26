@@ -246,7 +246,7 @@ export const Scorecard = ({ match, selectedTeamId, onBack, downloadOnMount, onDo
                             </div>
 
                             {/* Batting Table */}
-                            <table className="pro-table">
+                            <table className="pro-table pro-batting-table">
                                 <thead>
                                     <tr>
                                         <th style={{ width: '50%' }}>Batter</th>
@@ -297,7 +297,7 @@ export const Scorecard = ({ match, selectedTeamId, onBack, downloadOnMount, onDo
                             </div>
 
                             {/* Bowling Table */}
-                            <table className="pro-table" style={{ marginTop: '20px' }}>
+                            <table className="pro-table pro-bowling-table" style={{ marginTop: '20px' }}>
                                 <thead>
                                     <tr>
                                         <th style={{ width: '45%' }}>Bowler</th>

@@ -72,7 +72,7 @@ export const useScoreboard = (initialMatch, onUpdate) => {
         });
     }, [onUpdate]);
 
-    const addBall = useCallback(async (runs, extraType = 'NONE', isWicket = false) => {
+    const addBall = useCallback(async (runs, extraType = 'NONE', isWicket = false, wicketType = null, wicketMeta = null) => {
         setMatch(prev => {
             if (prev.status === 'COMPLETED' || prev.isFirstInningsComplete) return prev;
 
@@ -98,14 +98,18 @@ export const useScoreboard = (initialMatch, onUpdate) => {
                 innings.ballsAtLastWicket = innings.totalBalls;
             }
 
-            innings.balls.push({
+            const ballRecord = {
                 runs,
                 extraType,
                 isWicket,
                 strikerId: innings.strikerId,
                 bowlerId: innings.currentBowlerId,
-                timestamp: Date.now()
-            });
+                timestamp: Date.now(),
+                wicketType
+            };
+            if (wicketMeta?.fielderId) ballRecord.fielderId = wicketMeta.fielderId;
+            if (wicketMeta?.assistId) ballRecord.assistId = wicketMeta.assistId;
+            innings.balls.push(ballRecord);
 
             // 2. Update Batsman Stats
             const batsmanRuns = (extraType === 'NB' || extraType === 'NONE') ? runs : 0;

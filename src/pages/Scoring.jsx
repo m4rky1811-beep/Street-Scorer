@@ -4,6 +4,16 @@ import { Button } from '../components/Common';
 import { usePlayerMap } from '../hooks/usePlayers';
 import { calculateWinProbability } from '../utils/matchInsights';
 
+const WICKET_OPTIONS = [
+    { label: 'Bowled', value: 'BOWLED' },
+    { label: 'Caught', value: 'CAUGHT' },
+    { label: 'LBW', value: 'LBW' },
+    { label: 'Stumped', value: 'STUMPED' },
+    { label: 'Run Out', value: 'RUN_OUT' },
+    { label: 'Hit Wicket', value: 'HIT_WICKET' },
+    { label: 'Obstructing', value: 'OBSTRUCTING_FIELD' }
+];
+
 export const ScoringDashboard = ({ initialMatch, onUpdateMatch }) => {
     const { match, addBall, undoLastBall, startSecondInnings, setBatsman, setBowler, swapBatsmen } = useScoreboard(initialMatch, onUpdateMatch);
     const ballsStripRef = React.useRef(null);
@@ -17,6 +27,9 @@ export const ScoringDashboard = ({ initialMatch, onUpdateMatch }) => {
     const [isFreeHit, setIsFreeHit] = React.useState(false);
     const [pendingWicketPrompt, setPendingWicketPrompt] = React.useState(null);
     const [pendingNbPrompt, setPendingNbPrompt] = React.useState(null);
+    const [wicketPickerOpen, setWicketPickerOpen] = React.useState(false);
+    const [wicketTrigger, setWicketTrigger] = React.useState(null);
+    const [wicketExtraPrompt, setWicketExtraPrompt] = React.useState(null);
 
     const { resolvePlayers } = usePlayerMap();
     const lastActionTime = React.useRef(0);
@@ -87,6 +100,8 @@ export const ScoringDashboard = ({ initialMatch, onUpdateMatch }) => {
     const partnershipBalls = innings.totalBalls - (innings.ballsAtLastWicket || 0);
     const matchup = `${match.teamA?.name || 'Team A'} vs ${match.teamB?.name || 'Team B'}`;
     const winProbability = calculateWinProbability(match);
+    const bowlingTeam = innings.bowlingTeamId === match.teamA?.id ? match.teamA : match.teamB;
+    const fieldingPlayers = bowlingTeam ? getResolvedPlayers(bowlingTeam) : [];
 
     const triggerAnimation = (type) => {
         setActiveAnimation({ type, id: Date.now() });
@@ -97,32 +112,33 @@ export const ScoringDashboard = ({ initialMatch, onUpdateMatch }) => {
         setTimeout(() => setActiveAnimation(null), 1000);
     };
 
-    const handleAddBall = (runs, extra = 'NONE', isWicket = false) => {
+    const handleAddBall = (runs, extra = 'NONE', isWicket = false, wicketType = null, wicketMeta = null, options = {}) => {
+        const { skipCooldown = false, ignoreFreeHitPrompt = false } = options;
         const now = Date.now();
-        if (now - lastActionTime.current < SCORING_COOLDOWN) {
+        if (!skipCooldown && now - lastActionTime.current < SCORING_COOLDOWN) {
             console.log("Scoring throttled");
             return;
         }
 
-        if (isWicket && isFreeHit) {
-            setPendingWicketPrompt({ runs, extra, isWicket });
+        if (isWicket && isFreeHit && !ignoreFreeHitPrompt) {
+            setPendingWicketPrompt({ runs, extra, isWicket, wicketType: wicketType || 'RUN_OUT', wicketMeta });
             return;
         }
 
-        processBallAfterWicketCheck(runs, extra, isWicket);
+        processBallAfterWicketCheck(runs, extra, isWicket, wicketType, wicketMeta);
     };
 
-    const processBallAfterWicketCheck = (runs, extra, isWicket) => {
+    const processBallAfterWicketCheck = (runs, extra, isWicket, wicketType, wicketMeta) => {
         if (extra === 'NB') {
-            setPendingNbPrompt({ runs, extra, isWicket });
+            setPendingNbPrompt({ runs, extra, isWicket, wicketType, wicketMeta });
             return;
         }
-        commitBall(runs, extra, isWicket);
+        commitBall(runs, extra, isWicket, wicketType, wicketMeta);
     };
 
-    const commitBall = (runs, extra, isWicket, isNextFreeHit = false) => {
+    const commitBall = (runs, extra, isWicket, wicketType = null, wicketMeta = null, isNextFreeHit = false) => {
         lastActionTime.current = Date.now();
-        addBall(runs, extra, isWicket);
+        addBall(runs, extra, isWicket, wicketType, wicketMeta);
 
         // Handle Free Hit state updates
         if (extra === 'NB') {
@@ -136,6 +152,66 @@ export const ScoringDashboard = ({ initialMatch, onUpdateMatch }) => {
         if (isWicket) triggerAnimation('WICKET');
         else if (runs === 4 && extra === 'NONE') triggerAnimation('FOUR');
         else if (runs === 6 && extra === 'NONE') triggerAnimation('SIX');
+    };
+
+    const initiateWicketFlow = () => {
+        if (!innings || !innings.currentBowlerId || match.status === 'COMPLETED') return;
+        if (isFreeHit) {
+            handleAddBall(0, 'NONE', true, 'RUN_OUT');
+            return;
+        }
+        setWicketTrigger({ runs: 0, extra: 'NONE' });
+        setWicketPickerOpen(true);
+    };
+
+    const openWicketExtraPrompt = (type, runs, extra) => {
+        const defaultFielderId = fieldingPlayers[0]?.id || '';
+        const defaultAssistId = fieldingPlayers[1]?.id || defaultFielderId;
+        setWicketExtraPrompt({
+            type,
+            runs,
+            extra,
+            fielderId: defaultFielderId,
+            assistId: defaultAssistId
+        });
+    };
+
+    const WICKET_TYPES_WITH_FIELDER = new Set(['CAUGHT', 'RUN_OUT', 'STUMPED']);
+
+    const handleWicketSelection = (type) => {
+        if (!wicketTrigger) return;
+        const { runs, extra } = wicketTrigger;
+        setWicketPickerOpen(false);
+        setWicketTrigger(null);
+        if (WICKET_TYPES_WITH_FIELDER.has(type)) {
+            openWicketExtraPrompt(type, runs, extra);
+            return;
+        }
+        handleAddBall(runs, extra, true, type);
+    };
+
+    const handleWicketExtraConfirm = () => {
+        if (!wicketExtraPrompt) return;
+        const { runs, extra, type, fielderId, assistId } = wicketExtraPrompt;
+        const meta = {};
+        if (fielderId) meta.fielderId = fielderId;
+        if (type === 'RUN_OUT' && assistId) meta.assistId = assistId;
+        setWicketExtraPrompt(null);
+        handleAddBall(runs, extra, true, type, Object.keys(meta).length ? meta : null, { skipCooldown: true, ignoreFreeHitPrompt: true });
+    };
+
+    const handleWicketExtraCancel = () => {
+        setWicketExtraPrompt(null);
+    };
+
+    const closeWicketPicker = () => {
+        setWicketPickerOpen(false);
+        setWicketTrigger(null);
+    };
+
+    const handlePendingWicketYes = (runs, extra) => {
+        setPendingWicketPrompt(null);
+        openWicketExtraPrompt('RUN_OUT', runs, extra);
     };
 
     // Unused handleExtraSelect removed
@@ -159,8 +235,6 @@ export const ScoringDashboard = ({ initialMatch, onUpdateMatch }) => {
         setBowler(playerId);
         setBowlerSelector(false);
     };
-
-    const bowlingTeam = innings.bowlingTeamId === match.teamA?.id ? match.teamA : match.teamB;
 
     return (
         <div className="scoring-dashboard neo-scoreboard">
@@ -332,7 +406,7 @@ export const ScoringDashboard = ({ initialMatch, onUpdateMatch }) => {
                                         onClick={() => {
                                             if (isMode) setKeypadMode(btn.mode);
                                             else if (isAction && btn.action === 'UNDO') undoLastBall();
-                                            else if (isWicket) handleAddBall(0, 'NONE', true);
+                                            else if (isWicket) initiateWicketFlow();
                                             else handleAddBall(btn.val);
                                         }}
                                         className={`neo-key-btn ${isBoundary ? 'neo-key-boundary' : ''} ${isWicket ? 'neo-key-out' : ''} ${isAction ? 'neo-key-action' : ''} ${btn.mode === 'BY' ? 'neo-key-by' : ''} ${btn.mode === 'LB' ? 'neo-key-lb' : ''}`}
@@ -403,11 +477,7 @@ export const ScoringDashboard = ({ initialMatch, onUpdateMatch }) => {
                         <h3 style={{ marginBottom: '24px' }}>Is it a Run Out?</h3>
                         <div style={{ display: 'flex', gap: '12px' }}>
                             <Button 
-                                onClick={() => {
-                                    const { runs, extra, isWicket } = pendingWicketPrompt;
-                                    setPendingWicketPrompt(null);
-                                    processBallAfterWicketCheck(runs, extra, isWicket);
-                                }} 
+                                onClick={() => handlePendingWicketYes(pendingWicketPrompt.runs, pendingWicketPrompt.extra)}
                                 style={{ flex: 1, padding: '12px', fontSize: '1rem' }}
                             >
                                 YES
@@ -432,9 +502,9 @@ export const ScoringDashboard = ({ initialMatch, onUpdateMatch }) => {
                         <div style={{ display: 'flex', gap: '12px' }}>
                             <Button 
                                 onClick={() => {
-                                    const { runs, extra, isWicket } = pendingNbPrompt;
+                                    const { runs, extra, isWicket, wicketType, wicketMeta } = pendingNbPrompt;
                                     setPendingNbPrompt(null);
-                                    commitBall(runs, extra, isWicket, true);
+                                    commitBall(runs, extra, isWicket, wicketType, wicketMeta, true);
                                 }} 
                                 style={{ flex: 1, padding: '12px', fontSize: '1rem', background: '#22c55e', color: 'white' }}
                             >
@@ -443,13 +513,85 @@ export const ScoringDashboard = ({ initialMatch, onUpdateMatch }) => {
                             <Button 
                                 variant="secondary"
                                 onClick={() => {
-                                    const { runs, extra, isWicket } = pendingNbPrompt;
+                                    const { runs, extra, isWicket, wicketType, wicketMeta } = pendingNbPrompt;
                                     setPendingNbPrompt(null);
-                                    commitBall(runs, extra, isWicket, false);
+                                    commitBall(runs, extra, isWicket, wicketType, wicketMeta, false);
                                 }} 
                                 style={{ flex: 1, padding: '12px', fontSize: '1rem', background: '#ef4444', color: 'white' }}
                             >
                                 NO
+                            </Button>
+                        </div>
+                    </div>
+                </div>
+            )}
+
+            {wicketPickerOpen && wicketTrigger && (
+                <div className="modal-overlay" style={{ background: 'rgba(5, 10, 20, 0.92)', backdropFilter: 'blur(15px)', zIndex: 3100, flexDirection: 'column', gap: '18px' }}>
+                    <div className="glass-card" style={{ padding: '24px', textAlign: 'center', width: '90%', maxWidth: '360px' }}>
+                        <h2 style={{ marginBottom: '12px', fontSize: '1.2rem' }}>How was the wicket taken?</h2>
+                        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(130px, 1fr))', gap: '10px' }}>
+                            {WICKET_OPTIONS.map(option => (
+                                <Button
+                                    key={option.value}
+                                    onClick={() => handleWicketSelection(option.value)}
+                                    style={{ padding: '10px 8px', fontSize: '0.9rem' }}
+                                >
+                                    {option.label}
+                                </Button>
+                            ))}
+                        </div>
+                        <Button variant="secondary" onClick={closeWicketPicker} style={{ marginTop: '12px', width: '100%', padding: '10px', fontSize: '0.9rem' }}>
+                            Cancel
+                        </Button>
+                    </div>
+                </div>
+            )}
+
+            {wicketExtraPrompt && (
+                <div className="modal-overlay" style={{ background: 'rgba(5, 10, 20, 0.92)', backdropFilter: 'blur(15px)', zIndex: 3150, flexDirection: 'column', gap: '18px' }}>
+                    <div className="glass-card" style={{ padding: '24px', textAlign: 'center', width: '90%', maxWidth: '360px' }}>
+                        <h2 style={{ marginBottom: '12px', fontSize: '1.2rem' }}>
+                            {wicketExtraPrompt.type === 'RUN_OUT' ? 'Record Run Out' : wicketExtraPrompt.type === 'CAUGHT' ? 'Record Catch' : 'Record Stumping'}
+                        </h2>
+                        <div style={{ display: 'flex', flexDirection: 'column', gap: '12px', marginBottom: '12px' }}>
+                            {(wicketExtraPrompt.type === 'CAUGHT' || wicketExtraPrompt.type === 'RUN_OUT' || wicketExtraPrompt.type === 'STUMPED') && (
+                                <label style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-start', fontSize: '0.85rem', color: 'var(--text-secondary)' }}>
+                                    {wicketExtraPrompt.type === 'STUMPED' ? 'Keeper' : 'Fielder'}
+                                    <select
+                                        value={wicketExtraPrompt.fielderId || ''}
+                                        onChange={(e) => setWicketExtraPrompt(prev => ({ ...prev, fielderId: e.target.value }))}
+                                        style={{ marginTop: '4px', width: '100%', padding: '10px', borderRadius: '8px', border: '1px solid rgba(255,255,255,0.2)', background: '#0c0f14', color: 'white' }}
+                                    >
+                                        <option value="">Select player</option>
+                                        {fieldingPlayers.map(player => (
+                                            <option key={player.id} value={player.id}>{player.name}</option>
+                                        ))}
+                                    </select>
+                                </label>
+                            )}
+                            {wicketExtraPrompt.type === 'RUN_OUT' && (
+                                <label style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-start', fontSize: '0.85rem', color: 'var(--text-secondary)' }}>
+                                    Thrower
+                                    <select
+                                        value={wicketExtraPrompt.assistId || ''}
+                                        onChange={(e) => setWicketExtraPrompt(prev => ({ ...prev, assistId: e.target.value }))}
+                                        style={{ marginTop: '4px', width: '100%', padding: '10px', borderRadius: '8px', border: '1px solid rgba(255,255,255,0.2)', background: '#0c0f14', color: 'white' }}
+                                    >
+                                        <option value="">Select player</option>
+                                        {fieldingPlayers.map(player => (
+                                            <option key={player.id} value={player.id}>{player.name}</option>
+                                        ))}
+                                    </select>
+                                </label>
+                            )}
+                        </div>
+                        <div style={{ display: 'flex', gap: '12px' }}>
+                            <Button onClick={handleWicketExtraConfirm} style={{ flex: 1, padding: '10px', fontSize: '0.9rem' }}>
+                                Confirm
+                            </Button>
+                            <Button variant="secondary" onClick={handleWicketExtraCancel} style={{ flex: 1, padding: '10px', fontSize: '0.9rem' }}>
+                                Cancel
                             </Button>
                         </div>
                     </div>
