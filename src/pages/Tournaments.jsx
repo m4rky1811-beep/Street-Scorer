@@ -134,7 +134,7 @@ export const Tournaments = ({ onSelectTournament }) => {
 
             {showCreateForm && (
                 <div className="modal-overlay">
-                    <Card className="modal-content">
+                    <Card className="modal-content tournament-create-modal">
                         <h3>Create Tournament</h3>
                         <form onSubmit={handleCreate}>
                             <Input

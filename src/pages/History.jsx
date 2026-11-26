@@ -265,7 +265,7 @@ export const History = ({ onSelectMatch, user, userProfile }) => {
                 fontSize: '2.2rem',
                 fontFamily: 'var(--neo-font-ui)',
                 fontWeight: 800,
-                background: 'linear-gradient(135deg, #fff 0%, var(--primary) 100%)',
+                background: 'linear-gradient(135deg, #0f1113 0%, #0d9488 100%)',
                 WebkitBackgroundClip: 'text',
                 WebkitTextFillColor: 'transparent',
                 letterSpacing: '-1px'
@@ -377,10 +377,10 @@ export const History = ({ onSelectMatch, user, userProfile }) => {
                                     title="Share match result"
                                 >
                                     <svg viewBox="0 0 24 24">
-                                        <path d="M4 12v3a2 2 0 0 0 2 2h3" />
-                                        <path d="M9 7 14 2l5 5" />
-                                        <path d="M14 22 14 7" />
-                                        <path d="M15 16 21 16 21 3" />
+                                        <circle cx="18" cy="5" r="3" />
+                                        <circle cx="6" cy="12" r="3" />
+                                        <circle cx="18" cy="19" r="3" />
+                                        <path d="m8.7 10.5 6.6-3.9M8.7 13.5l6.6 3.9" />
                                     </svg>
                                 </button>
                             </div>

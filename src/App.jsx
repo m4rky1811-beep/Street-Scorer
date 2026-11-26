@@ -18,7 +18,8 @@ import { PlayerProfileSetup } from './pages/PlayerProfileSetup';
 import { JoinTeam } from './pages/JoinTeam';
 import { AppTour } from './components/AppTour';
 import { MigrationPrompt } from './components/MigrationPrompt';
-import { matchesDB, playersDB, teamsDB, mergeUserData, initDB } from './utils/db';
+import { SideMenu } from './components/SideMenu';
+import { matchesDB, playersDB, teamsDB, tournamentsDB, mergeUserData, initDB } from './utils/db';
 import { subscribeToAuthChanges } from './utils/authService';
 import { pullUserData } from './utils/syncService';
 import { initSyncQueue, processSyncQueue } from './utils/syncQueue';
@@ -79,8 +80,70 @@ function App() {
     return first;
   };
 
-  const handleSearchClick = () => {
-    window.alert("Search is coming soon! Use the filters in the History screen for now.");
+  const [isSearchOpen, setIsSearchOpen] = useState(false);
+  const [searchQuery, setSearchQuery] = useState('');
+  const [searchItems, setSearchItems] = useState([]);
+  const [searchLoading, setSearchLoading] = useState(false);
+  const [searchTeamId, setSearchTeamId] = useState(null);
+  const [sideMenuSearchAction, setSideMenuSearchAction] = useState(null);
+  const collectSearchText = (value, key = '') => {
+    if (value == null || ['id', 'uid', 'ownerUid', 'isDirty', 'isPublic', 'logoUrl', 'photoUrl', 'profilePhotoUrl'].includes(key)) return [];
+    if (typeof value === 'string' || typeof value === 'number' || typeof value === 'boolean') return [String(value)];
+    if (Array.isArray(value)) return value.flatMap(entry => collectSearchText(entry));
+    if (typeof value === 'object') return Object.entries(value).flatMap(([childKey, child]) => collectSearchText(child, childKey));
+    return [];
+  };
+  const handleSearchClick = async () => {
+    setIsSearchOpen(true);
+    setSearchQuery('');
+    setSearchLoading(true);
+    try {
+      const [teams, players, matches, tournaments] = await Promise.all([
+        teamsDB.getAll(), playersDB.getAll(), matchesDB.getAll(), tournamentsDB.getAll()
+      ]);
+      const playerNames = new Map(players.map(player => [player.id, player.name]));
+      const teamItems = teams.map(item => {
+        const rosterNames = (item.players || []).map(player => typeof player === 'string' ? playerNames.get(player) : player?.resolvedPlayer?.name || player?.name || player?.tempName).filter(Boolean);
+        return { type: 'Team', title: item.name, detail: rosterNames.length ? `Team · ${rosterNames.join(', ')}` : 'Team', item, searchText: [...collectSearchText(item), ...rosterNames].join(' ') };
+      });
+      const playerItems = players.map(item => ({ type: 'Player', title: item.name, detail: item.teamName || 'Player', item, searchText: collectSearchText(item).join(' ') }));
+      const matchItems = matches.map(item => ({ type: 'Match', title: `${item.teamA?.name || 'Team A'} vs ${item.teamB?.name || 'Team B'}`, detail: `${item.venue ? `${item.venue} · ` : ''}${item.status || 'Match'}${item.date ? ` · ${new Date(item.date).toLocaleDateString()}` : ''}`, item, searchText: collectSearchText(item).join(' ') }));
+      const tournamentItems = tournaments.map(item => ({ type: 'Tournament', title: item.name, detail: [item.venue, 'Tournament'].filter(Boolean).join(' · '), item, searchText: collectSearchText(item).join(' ') }));
+      const menuItems = [
+        ['Profile', 'profile'], ['Create Tournament / Series', 'tournament'], ['Start a Match', 'start-match'],
+        ['Live Scoring', 'live-scoring'], ['My Matches', 'my-matches'], ['My Performance', 'my-performance'],
+        ['My Teams & Players', 'my-teams'], ['Match Schedule', 'schedule'], ['Leaderboards', 'leaderboards'],
+        ['Awards & Achievements', 'achievements'], ['Grounds & Venues', 'grounds'], ['Statistics & Records', 'records'],
+        ['Store', 'store'], ['Contact Us', 'contact'], ['Share the App', 'share'], ['Rate Us', 'rate'], ['Settings', 'settings'],
+        ['About StreetScorer', 'about'], ['Cricket Rules & Laws', 'rules'], ['Privacy Policy', 'privacy'], ['Terms of Service', 'terms']
+      ].map(([title, action]) => ({ type: 'App', title, detail: 'Open app section', action, searchText: title }));
+      setSearchItems([...teamItems, ...playerItems, ...matchItems, ...tournamentItems, ...menuItems].filter(entry => entry.title));
+    } catch (error) {
+      console.error('Search data could not be loaded:', error);
+      setSearchItems([]);
+    } finally {
+      setSearchLoading(false);
+    }
+  };
+  const openSearchResult = (result) => {
+    setIsSearchOpen(false);
+    if (result.action) {
+      setSideMenuSearchAction(result.action);
+      setIsSideMenuOpen(true);
+    } else if (result.type === 'Player') {
+      setViewedPlayerId(result.item.id);
+      setCurrentScreen('player-profile');
+    } else if (result.type === 'Team') {
+      setSearchTeamId(result.item.id);
+      setCurrentScreen('teams');
+    } else if (result.type === 'Tournament') {
+      setSelectedTournament(result.item);
+      setCurrentScreen('tournament-detail');
+    } else {
+      setViewedMatch(result.item);
+      setSelectedTeamId(null);
+      setCurrentScreen(result.item.status === 'COMPLETED' ? 'match-summary' : 'scorecard');
+    }
   };
 
   const handleNotificationClick = () => {
@@ -92,6 +155,7 @@ function App() {
   const [viewedMatch, setViewedMatch] = useState(null);
   const [selectedTournament, setSelectedTournament] = useState(null);
   const [viewedPlayerId, setViewedPlayerId] = useState(null);
+  const [playerProfileReturnScreen, setPlayerProfileReturnScreen] = useState('teams');
   const [editingTeam, setEditingTeam] = useState(null);
   const [selectedTeamId, setSelectedTeamId] = useState(null);
   const [tournamentMatchData, setTournamentMatchData] = useState(null);
@@ -123,6 +187,24 @@ function App() {
       return false;
     }
   });
+
+  const [isSideMenuOpen, setIsSideMenuOpen] = useState(false);
+  const [isPro, setIsPro] = useState(() => {
+    try {
+      return localStorage.getItem('streetscorer_pro_user') === 'true';
+    } catch {
+      return false;
+    }
+  });
+
+  const handleTogglePro = (val) => {
+    setIsPro(val);
+    try {
+      localStorage.setItem('streetscorer_pro_user', val ? 'true' : 'false');
+    } catch (e) {
+      console.warn("Could not save pro status:", e);
+    }
+  };
 
   useEffect(() => {
     // Initialize DB and Check for ongoing match on mount
@@ -338,10 +420,11 @@ function App() {
     case 'welcome': {
         const isEntryMode = !activeMatch || activeMatch.status !== 'LIVE';
         const actionItems = [
-          { title: 'Tournaments', subtitle: 'Local Leagues', icon: '🏆', onClick: () => { setTournamentMatchData(null); setCurrentScreen('tournaments'); } },
-          { title: 'Auction', subtitle: 'Player Bidding', icon: '💜', onClick: () => setCurrentScreen('auction') },
-          { title: 'Teams', subtitle: 'Roster & Stats', icon: '👥', onClick: () => setCurrentScreen('teams') },
-          { title: 'Insights', subtitle: 'Performance', icon: '📊', onClick: () => setCurrentScreen('history') }
+          { title: 'Create Tournament', subtitle: 'Local Leagues', icon: '🏆', color: '#00C853', onClick: () => { setTournamentMatchData(null); setCurrentScreen('tournaments'); } },
+          { title: 'My Matches', subtitle: 'History & Logs', icon: '📅', color: '#FF7043', onClick: () => setCurrentScreen('history') },
+          { title: 'My Teams', subtitle: 'Roster & Stats', icon: '👥', color: '#8B5CF6', onClick: () => setCurrentScreen('teams') },
+          { title: 'Stats & Performance', subtitle: 'Player Analytics', icon: '📊', color: '#3B82F6', onClick: () => setCurrentScreen('my-profile') },
+          { title: 'Grounds', subtitle: 'Venues & Turfs', icon: '📍', color: '#0E7A3D', onClick: () => setIsSideMenuOpen(true) }
         ];
 
         return (
@@ -349,11 +432,11 @@ function App() {
 
             <section className="home-start-card">
               <div>
-                <div className="home-start-title">Start Scoring</div>
-                <div className="home-start-subtitle">New match entry</div>
+                <div className="home-start-title">Start a Match</div>
+                <div className="home-start-subtitle">Score live and share with everyone</div>
               </div>
-              <button className="home-start-icon" onClick={handleNewMatchClick} aria-label="Start scoring">
-                →
+              <button className="home-start-icon" onClick={handleNewMatchClick} aria-label="Start match">
+                Start Match
               </button>
             </section>
 
@@ -383,7 +466,25 @@ function App() {
                 {recentMatches.length === 0 ? (
                   <div className="home-recent-empty">Completed matches will appear here.</div>
                 ) : recentMatches.map(match => (
-                  <div key={match.id} className="home-recent-card">
+                  <div
+                    key={match.id}
+                    className="home-recent-card"
+                    role="button"
+                    tabIndex={0}
+                    onClick={() => {
+                      setViewedMatch(match);
+                      setSelectedTeamId(null);
+                      setCurrentScreen('scorecard');
+                    }}
+                    onKeyDown={(event) => {
+                      if (event.key === 'Enter' || event.key === ' ') {
+                        event.preventDefault();
+                        setViewedMatch(match);
+                        setSelectedTeamId(null);
+                        setCurrentScreen('scorecard');
+                      }
+                    }}
+                  >
                     <div className="home-recent-teams">
                       <span className="home-recent-chip">{match.teamA?.name || 'Team A'}</span>
                       <span className="home-recent-vs">vs</span>
@@ -409,13 +510,12 @@ function App() {
         return <PlayerProfile
           playerId={viewedPlayerId}
           onBack={() => {
-            // If we came from a scorecard/history, we might want to go back there
-            // But 'teams' is the safest default for a central profile
-            setCurrentScreen('teams');
+            setCurrentScreen(playerProfileReturnScreen);
           }}
         />;
       case 'teams':
         return <TeamList
+          selectedTeamId={searchTeamId}
           onSelectTeam={() => { /* setViewedTeam(team); */ setCurrentScreen('team-detail'); }}
           onAddTeam={() => { setEditingTeam(null); /* setIsTeamLocked(false); */ setCurrentScreen('team-form'); }}
           onEditTeam={async (team) => {
@@ -527,6 +627,11 @@ function App() {
             setSelectedTeamId(null);
             setShouldDownloadScorecard(false);
             setCurrentScreen('scorecard');
+          }}
+          onViewPlayer={(playerId) => {
+            setViewedPlayerId(playerId);
+            setPlayerProfileReturnScreen('tournament-detail');
+            setCurrentScreen('player-profile');
           }}
         />;
       case 'more':
@@ -652,31 +757,42 @@ function App() {
         />
       )}
 
+      <SideMenu
+        isOpen={isSideMenuOpen}
+        onClose={() => setIsSideMenuOpen(false)}
+        user={user}
+        userProfile={userProfile}
+        onNavigate={setCurrentScreen}
+        activeMatch={activeMatch}
+        isPro={isPro}
+        onTogglePro={handleTogglePro}
+        searchAction={sideMenuSearchAction}
+        onSearchActionHandled={() => setSideMenuSearchAction(null)}
+      />
+
       <div style={{ background: 'var(--accent)', color: 'black', textAlign: 'center', fontSize: '0.6rem', fontWeight: 'bold' }}>VERSION 1.3.0 - INVITE SYSTEM RELEASE</div>
       <header className="main-header">
-        <h1 className="logo" onClick={() => setCurrentScreen('welcome')} style={{ cursor: 'pointer', display: 'flex', alignItems: 'center', gap: '8px' }}>
-          <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"><path d="m3 9 9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"></path><polyline points="9 22 9 12 15 12 15 22"></polyline></svg>
-          <div>Street<span>Scorer</span></div>
-        </h1>
+        <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+          <button
+            type="button"
+            className="header-menu-btn"
+            onClick={() => setIsSideMenuOpen(true)}
+            aria-label="Open side menu"
+            id="side-menu-trigger"
+          >
+            <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
+              <line x1="3" y1="6" x2="21" y2="6"></line>
+              <line x1="3" y1="12" x2="21" y2="12"></line>
+              <line x1="3" y1="18" x2="21" y2="18"></line>
+            </svg>
+          </button>
+          <h1 className="logo" onClick={() => setCurrentScreen('welcome')} style={{ cursor: 'pointer', display: 'flex', alignItems: 'center', gap: '8px' }}>
+            <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"><path d="m3 9 9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"></path><polyline points="9 22 9 12 15 12 15 22"></polyline></svg>
+            <div>Street<span>Scorer</span></div>
+          </h1>
+        </div>
 
-        <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
-          {user && (
-            <div style={{ display: 'flex', alignItems: 'center', gap: '8px', background: 'rgba(255,255,255,0.05)', padding: '4px 10px', borderRadius: '20px', border: '1px solid rgba(255,255,255,0.1)' }}>
-              <span style={{ fontSize: '0.75rem', fontWeight: 600, color: 'var(--text-secondary)' }}>
-                Hi, {(userProfile?.fullName || user.displayName || 'Friend').split(' ')[0]}
-              </span>
-              {(userProfile?.profilePhotoUrl || user.photoURL) ? (
-                <img
-                  src={userProfile?.profilePhotoUrl || user.photoURL}
-                  alt="Avatar"
-                  style={{ width: '20px', height: '20px', borderRadius: '50%', objectFit: 'cover', border: '1px solid var(--stadium-highlight)' }}
-                />
-              ) : (
-                <div style={{ fontSize: '0.8rem' }}>👤</div>
-              )}
-            </div>
-          )}
-
+        <div className="header-actions" style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
           <button type="button" className="home-hero-icon" aria-label="Search in header" onClick={handleSearchClick}>
             🔍
           </button>
@@ -692,6 +808,41 @@ function App() {
           )}
         </div>
       </header>
+
+      {isSearchOpen && (
+        <div className="app-search-backdrop" onMouseDown={(event) => { if (event.target === event.currentTarget) setIsSearchOpen(false); }}>
+          <section className="app-search-dialog" role="dialog" aria-modal="true" aria-labelledby="app-search-title">
+            <div className="app-search-heading">
+              <h2 id="app-search-title">Search StreetScorer</h2>
+              <button type="button" className="app-search-close" onClick={() => setIsSearchOpen(false)} aria-label="Close search">×</button>
+            </div>
+            <input
+              autoFocus
+              type="search"
+              className="app-search-input"
+              placeholder="Search players, matches, venues, tournaments, app sections…"
+              value={searchQuery}
+              onChange={(event) => setSearchQuery(event.target.value)}
+              onKeyDown={(event) => { if (event.key === 'Escape') setIsSearchOpen(false); }}
+            />
+            <div className="app-search-results" role="listbox" aria-label="Search results">
+              {searchLoading ? <p className="app-search-empty">Loading your app data…</p> : (() => {
+                const query = searchQuery.trim().toLocaleLowerCase();
+                const results = query ? searchItems.filter(entry => `${entry.title} ${entry.detail} ${entry.type} ${entry.searchText || ''}`.toLocaleLowerCase().includes(query)).slice(0, 50) : [];
+                if (!query) return <p className="app-search-empty">Search saved data and open any section from the app menu.</p>;
+                if (!results.length) return <p className="app-search-empty">No results found for “{searchQuery}”.</p>;
+                return results.map((result, index) => (
+                  <button type="button" className="app-search-result" role="option" aria-selected="false" key={`${result.type}-${result.item?.id || result.action || index}`} onClick={() => openSearchResult(result)}>
+                    <span className="app-search-result-type">{result.type}</span>
+                    <span className="app-search-result-copy"><strong>{result.title}</strong><small>{result.detail}</small></span>
+                    <span aria-hidden="true" className="app-search-arrow">›</span>
+                  </button>
+                ));
+              })()}
+            </div>
+          </section>
+        </div>
+      )}
 
       <main className={`content ${(currentScreen === 'scoring' && activeMatch?.status === 'LIVE') ? 'scoring-layout-active' : ''}`}>
         <div className={`container ${(currentScreen === 'scoring' && activeMatch?.status === 'LIVE') ? 'scoring-container-active' : ''}`}>
@@ -737,21 +888,24 @@ function App() {
             </svg>
             <span>Home</span>
           </button>
-          <button className={`nav-item ${currentScreen === 'tournaments' || currentScreen === 'tournament-detail' ? 'active' : ''}`} onClick={() => { setTournamentMatchData(null); setCurrentScreen('tournaments'); }}>
-            <svg className="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M6 9H4.5a2.5 2.5 0 0 1 0-5H6"></path><path d="M18 9h1.5a2.5 2.5 0 0 0 0-5H18"></path><path d="M4 22h16"></path><path d="M10 14.66V17c0 .55-.47.98-.97 1.21C7.85 18.75 7 20.24 7 22"></path><path d="M14 14.66V17c0 .55.47.98.97 1.21C16.15 18.75 17 20.24 17 22"></path><path d="M18 2H6v7a6 6 0 0 0 12 0V2Z"></path></svg>
-            <span>Tournaments</span>
-          </button>
-          <button className={`nav-item ${currentScreen.startsWith('team') ? 'active' : ''}`} onClick={() => { setTournamentMatchData(null); setCurrentScreen('teams'); }}>
-            <svg className="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"></path><circle cx="9" cy="7" r="4"></circle><path d="M23 21v-2a4 4 0 0 0-3-3.87"></path><path d="M16 3.13a4 4 0 0 1 0 7.75"></path></svg>
-            <span>Teams</span>
-          </button>
           <button className={`nav-item ${currentScreen === 'history' ? 'active' : ''}`} onClick={() => { setTournamentMatchData(null); setCurrentScreen('history'); }}>
             <svg className="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><circle cx="12" cy="12" r="10"></circle><polyline points="12 6 12 12 16 14"></polyline></svg>
-            <span>History</span>
+            <span>Matches</span>
+          </button>
+          <button className={`nav-item ${currentScreen === 'tournaments' || currentScreen === 'tournament-detail' ? 'active' : ''}`} onClick={() => { setTournamentMatchData(null); setCurrentScreen('tournaments'); }}>
+            <svg className="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M8 21h8"></path><path d="M12 17v4"></path><path d="M7 4h10v5a5 5 0 0 1-10 0V4Z"></path><path d="M7 6H4v2a4 4 0 0 0 4 4"></path><path d="M17 6h3v2a4 4 0 0 1-4 4"></path></svg>
+            <span>Tournaments</span>
+          </button>
+          <button className={`nav-item ${currentScreen === 'my-profile' ? 'active' : ''}`} onClick={() => { setTournamentMatchData(null); setCurrentScreen('my-profile'); }}>
+            <svg className="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><line x1="18" y1="20" x2="18" y2="10"></line><line x1="12" y1="20" x2="12" y2="4"></line><line x1="6" y1="20" x2="6" y2="14"></line></svg>
+            <span>Stats</span>
           </button>
           <button className={`nav-item ${currentScreen === 'more' ? 'active' : ''}`} onClick={() => { setTournamentMatchData(null); setCurrentScreen('more'); }}>
-            <svg className="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><circle cx="12" cy="12" r="3"></circle><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z"></path></svg>
-            <span>More</span>
+            <svg className="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+              <circle cx="12" cy="12" r="3"></circle>
+              <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z"></path>
+            </svg>
+            <span>Settings</span>
           </button>
         </nav>
       )}

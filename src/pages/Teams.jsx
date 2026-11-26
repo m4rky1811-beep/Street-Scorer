@@ -7,7 +7,7 @@ import { usePlayerMap } from '../hooks/usePlayers';
 import { uploadImage } from '../utils/uploadImage';
 
 
-export const TeamList = ({ onAddTeam, onEditTeam, onSelectPlayer }) => {
+export const TeamList = ({ onAddTeam, onEditTeam, onSelectPlayer, selectedTeamId }) => {
     const [teams, setTeams] = useState([]);
     const { resolvePlayer, refreshPlayerMap } = usePlayerMap();
 
@@ -26,6 +26,14 @@ export const TeamList = ({ onAddTeam, onEditTeam, onSelectPlayer }) => {
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, []);
 
+    useEffect(() => {
+        if (!selectedTeamId || !teams.length) return;
+        const frame = requestAnimationFrame(() => {
+            document.getElementById(`team-${selectedTeamId}`)?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        });
+        return () => cancelAnimationFrame(frame);
+    }, [selectedTeamId, teams]);
+
     return (
         <div className="team-list">
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '2rem' }}>
@@ -34,14 +42,14 @@ export const TeamList = ({ onAddTeam, onEditTeam, onSelectPlayer }) => {
                     fontSize: '2.2rem',
                     fontFamily: 'var(--neo-font-ui)',
                     fontWeight: 800,
-                    background: 'linear-gradient(135deg, #fff 0%, var(--primary) 100%)',
+                    background: 'linear-gradient(135deg, #0f1113 0%, #0d9488 100%)',
                     WebkitBackgroundClip: 'text',
                     WebkitTextFillColor: 'transparent',
                     letterSpacing: '-1px'
                 }}>
                     My Teams
                 </h2>
-                <Button onClick={onAddTeam} style={{ borderRadius: '20px', padding: '10px 20px', background: 'var(--primary)' }}>+ New Team</Button>
+                <Button onClick={onAddTeam} style={{ borderRadius: '20px', padding: '10px 20px', background: '#0d9488', color: '#ffffff', borderColor: '#0d9488' }}>+ New Team</Button>
             </div>
 
             {teams.length === 0 ? (
@@ -53,28 +61,28 @@ export const TeamList = ({ onAddTeam, onEditTeam, onSelectPlayer }) => {
                     <Button onClick={onAddTeam}>+ Create My First Team</Button>
                 </EmptyState>
             ) : (
-                <div style={{ display: 'grid', gap: '1.5rem' }}>
+                <div className="team-list-grid" style={{ display: 'grid', gap: '1.5rem' }}>
                     {teams.map(team => (
-                        <div key={team.id} className="glass-card"
+                        <div id={`team-${team.id}`} key={team.id} className="glass-card team-list-card"
                             style={{
                                 transition: 'all 0.3s ease',
-                                borderLeft: `5px solid ${team.color || 'var(--primary)'}`
+                                borderLeft: `5px solid ${team.color || '#0d9488'}`
                             }}
                             onMouseOver={(e) => { e.currentTarget.style.transform = 'translateY(-4px)'; e.currentTarget.style.boxShadow = '0 12px 30px rgba(0,0,0,0.3)'; }}
                             onMouseOut={(e) => { e.currentTarget.style.transform = 'translateY(0)'; e.currentTarget.style.boxShadow = 'none'; }}
                         >
-                            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1.2rem', borderBottom: '1px solid var(--glass-border)', paddingBottom: '0.8rem' }}>
+                            <div className="team-list-card-header" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1.2rem', borderBottom: '1px solid #2d3034', paddingBottom: '0.8rem' }}>
                                 <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
                                     <TeamAvatar name={team.name} logoUrl={team.logoUrl} color={team.color} />
                                     <h3 style={{ margin: 0 }}>{team.name}</h3>
                                 </div>
                                 <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
-                                    <div style={{ fontSize: '0.8rem', color: 'var(--text-secondary)' }}>{team.players.length} Players</div>
+                                    <div style={{ fontSize: '0.8rem', color: '#cbd5e1' }}>{team.players.length} Players</div>
                                     <Button
                                         variant="secondary"
                                         size="small"
                                         onClick={() => onEditTeam && onEditTeam(team)}
-                                        style={{ padding: '4px 10px', fontSize: '0.75rem' }}
+                                        style={{ padding: '4px 10px', fontSize: '0.75rem', background: '#0d9488', color: '#ffffff', borderColor: '#0d9488' }}
                                     >
                                         Edit
                                     </Button>
@@ -342,7 +350,7 @@ export const TeamForm = ({ onSave, onCancel, teamToEdit = null }) => {
                 <Input label="Team Name" value={name} onChange={(e) => { setName(e.target.value); setError(null); }} placeholder="e.g. Street Warriors" required disabled={isSaving || success} />
 
                 <div style={{ marginBottom: '2rem' }}>
-                    <label style={{ display: 'block', marginBottom: '0.8rem', fontSize: '0.9rem', color: 'var(--text-secondary)' }}>Team Logo</label>
+                    <label style={{ display: 'block', marginBottom: '0.8rem', fontSize: '0.9rem', color: '#cbd5e1' }}>Team Logo</label>
                     <div style={{ display: 'flex', alignItems: 'center', gap: '15px' }}>
                         <TeamAvatar name={name || 'Team'} logoUrl={logoUrl} size="64px" fontSize="1.5rem" />
                         <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
@@ -356,7 +364,7 @@ export const TeamForm = ({ onSave, onCancel, teamToEdit = null }) => {
 
                 <div style={{ marginTop: '2rem' }}>
                     <h3 style={{ marginBottom: '0.5rem' }}>Players</h3>
-                    <p style={{ fontSize: '0.85rem', color: 'var(--text-secondary)', marginBottom: '1.5rem', fontWeight: 500 }}>Add at least 2 players to the team.</p>
+                    <p style={{ fontSize: '0.85rem', color: '#cbd5e1', marginBottom: '1.5rem', fontWeight: 500 }}>Add at least 2 players to the team.</p>
 
                     {players.map((p, index) => (
                         <div key={index} className="glass-card" style={{ marginBottom: '1.5rem', padding: '20px' }}>
@@ -364,21 +372,21 @@ export const TeamForm = ({ onSave, onCancel, teamToEdit = null }) => {
                                 <button
                                     type="button"
                                     onClick={() => updatePlayer(index, { method: 'phone' })}
-                                    style={{ flex: 1, padding: '8px', borderRadius: '6px', border: '1px solid var(--glass-border)', background: p.method === 'phone' ? 'var(--primary)' : 'var(--surface-light)', color: p.method === 'phone' ? 'white' : 'var(--text-secondary)', cursor: 'pointer', fontSize: '0.8rem' }}
+                                    style={{ flex: 1, padding: '8px', borderRadius: '6px', border: '1px solid var(--glass-border)', background: p.method === 'phone' ? 'var(--primary)' : 'var(--surface-light)', color: p.method === 'phone' ? 'white' : '#cbd5e1', cursor: 'pointer', fontSize: '0.8rem' }}
                                 >
                                     Add by Phone
                                 </button>
                                 <button
                                     type="button"
                                     onClick={() => updatePlayer(index, { method: 'manual' })}
-                                    style={{ flex: 1, padding: '8px', borderRadius: '6px', border: '1px solid var(--glass-border)', background: p.method === 'manual' ? 'var(--primary)' : 'var(--surface-light)', color: p.method === 'manual' ? 'white' : 'var(--text-secondary)', cursor: 'pointer', fontSize: '0.8rem' }}
+                                    style={{ flex: 1, padding: '8px', borderRadius: '6px', border: '1px solid var(--glass-border)', background: p.method === 'manual' ? 'var(--primary)' : 'var(--surface-light)', color: p.method === 'manual' ? 'white' : '#cbd5e1', cursor: 'pointer', fontSize: '0.8rem' }}
                                 >
                                     Add Manually
                                 </button>
                                 <button
                                     type="button"
                                     onClick={() => updatePlayer(index, { method: 'link' })}
-                                    style={{ flex: 1, padding: '8px', borderRadius: '6px', border: '1px solid var(--glass-border)', background: p.method === 'link' ? 'var(--primary)' : 'var(--surface-light)', color: p.method === 'link' ? 'white' : 'var(--text-secondary)', cursor: 'pointer', fontSize: '0.8rem' }}
+                                    style={{ flex: 1, padding: '8px', borderRadius: '6px', border: '1px solid var(--glass-border)', background: p.method === 'link' ? 'var(--primary)' : 'var(--surface-light)', color: p.method === 'link' ? 'white' : '#cbd5e1', cursor: 'pointer', fontSize: '0.8rem' }}
                                 >
                                     By Link
                                 </button>
