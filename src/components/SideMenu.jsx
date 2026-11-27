@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef, useCallback } from 'react';
 import './SideMenu.css';
 import { matchesDB, playersDB, teamsDB, tournamentsDB } from '../utils/db';
 
@@ -14,6 +14,14 @@ const formatScheduleDate = (value) => {
     ? 'Date not set'
     : date.toLocaleString(undefined, { day: 'numeric', month: 'short', year: 'numeric', hour: 'numeric', minute: '2-digit' });
 };
+
+const ChevronRight = () => (
+  <span className="side-menu-chevron">
+    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#9ca3af" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
+      <polyline points="9 18 15 12 9 6"></polyline>
+    </svg>
+  </span>
+);
 
 export const SideMenu = ({
   isOpen,
@@ -33,6 +41,7 @@ export const SideMenu = ({
   const [rating, setRating] = useState(5);
   const [ratingSubmitted, setRatingSubmitted] = useState(false);
   const [playerSchedule, setPlayerSchedule] = useState({ loading: false, linked: false, playerName: '', matches: [] });
+  const searchActionHandlers = useRef(null);
 
   useEffect(() => {
     if (activeModal !== 'schedule') return undefined;
@@ -139,12 +148,21 @@ export const SideMenu = ({
     };
   }, [isOpen, activeModal]);
 
-  const showToast = (msg) => {
+  const showToast = useCallback((msg) => {
     setToastMessage(msg);
     setTimeout(() => setToastMessage(null), 3000);
-  };
+  }, []);
 
-  const handleShareApp = async () => {
+  const copyShareLink = useCallback(() => {
+    try {
+      navigator.clipboard.writeText(window.location.origin);
+      showToast('App link copied to clipboard! 📋');
+    } catch {
+      showToast('Share link: ' + window.location.origin);
+    }
+  }, [showToast]);
+
+  const handleShareApp = useCallback(async () => {
     const shareData = {
       title: 'Street Scorer - Cricket Scoring App',
       text: 'Track live cricket matches, score ball-by-ball, manage tournaments and auction players on Street Scorer!',
@@ -163,18 +181,9 @@ export const SideMenu = ({
     } else {
       copyShareLink();
     }
-  };
+  }, [copyShareLink, showToast]);
 
-  const copyShareLink = () => {
-    try {
-      navigator.clipboard.writeText(window.location.origin);
-      showToast('App link copied to clipboard! 📋');
-    } catch {
-      showToast('Share link: ' + window.location.origin);
-    }
-  };
-
-  const handleItemClick = (action) => {
+  const handleItemClick = useCallback((action) => {
     switch (action) {
       case 'profile':
         onClose();
@@ -246,7 +255,7 @@ export const SideMenu = ({
         onNavigate('more');
         break;
       case 'more-toggle':
-        setIsMoreExpanded(!isMoreExpanded);
+        setIsMoreExpanded(expanded => !expanded);
         break;
       case 'about':
         onClose();
@@ -267,27 +276,25 @@ export const SideMenu = ({
       default:
         break;
     }
-  };
+  }, [activeMatch, handleShareApp, onClose, onNavigate, showToast]);
+
+  useEffect(() => {
+    searchActionHandlers.current = { handleItemClick, onSearchActionHandled };
+  }, [handleItemClick, onSearchActionHandled]);
 
   useEffect(() => {
     if (!searchAction || !isOpen) return;
-    handleItemClick(searchAction);
-    onSearchActionHandled?.();
+    const timer = window.setTimeout(() => {
+      searchActionHandlers.current?.handleItemClick(searchAction);
+      searchActionHandlers.current?.onSearchActionHandled?.();
+    }, 0);
+    return () => window.clearTimeout(timer);
   }, [searchAction, isOpen]);
 
   // Determine user display data
   const userName = userProfile?.fullName || user?.displayName || 'Dhruv Patel';
   const userEmail = user?.email || userProfile?.email || 'dhruvpatel@gmail.com';
   const avatarSrc = userProfile?.profilePhotoUrl || user?.photoURL || '/player-avatar.jpg';
-
-  // Standard Chevron Icon
-  const ChevronRight = () => (
-    <span className="side-menu-chevron">
-      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#9ca3af" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
-        <polyline points="9 18 15 12 9 6"></polyline>
-      </svg>
-    </span>
-  );
 
   return (
     <>
