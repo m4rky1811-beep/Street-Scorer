@@ -13,9 +13,9 @@ import { TournamentDetail } from './pages/TournamentDetail';
 import { LiveViewer } from './pages/LiveViewer';
 import { PlayerProfile } from './pages/PlayerProfile';
 import { MyProfile } from './pages/MyProfile';
-import { Onboarding } from './pages/Onboarding';
 import { PlayerProfileSetup } from './pages/PlayerProfileSetup';
 import { JoinTeam } from './pages/JoinTeam';
+import { SignIn } from './pages/SignIn';
 import { AppTour } from './components/AppTour';
 import { MigrationPrompt } from './components/MigrationPrompt';
 import { SideMenu } from './components/SideMenu';
@@ -53,12 +53,12 @@ function App() {
   // 2. Detection for Join Team Link
   const getJoinData = () => {
     const params = new URLSearchParams(window.location.search);
-    const teamId = params.get('teamId');
+    const teamId = params.get('teamId') || params.get('join');
     const token = params.get('token');
     return (teamId && token) ? { teamId, token } : null;
   };
 
-  const joinData = getJoinData();
+  const initialJoinData = getJoinData();
   const getSharedMatchId = () => {
     if (typeof window === 'undefined') return null;
     try {
@@ -149,7 +149,8 @@ function App() {
   const handleNotificationClick = () => {
     window.alert("Notifications will be available once you sign in and sync match updates.");
   };
-  const [currentScreen, setCurrentScreen] = useState(joinData ? 'join-team' : 'welcome');
+  const [joinData, setJoinData] = useState(initialJoinData);
+  const [currentScreen, setCurrentScreen] = useState(initialJoinData ? 'join-team' : 'welcome');
   const [pendingSharedMatchId, setPendingSharedMatchId] = useState(sharedMatchIdFromUrl);
   const [activeMatch, setActiveMatch] = useState(null);
   const [viewedMatch, setViewedMatch] = useState(null);
@@ -160,6 +161,7 @@ function App() {
   const [selectedTeamId, setSelectedTeamId] = useState(null);
   const [tournamentMatchData, setTournamentMatchData] = useState(null);
   const [user, setUser] = useState(null);
+  const [authInitialized, setAuthInitialized] = useState(false);
   const [pendingMigration, setPendingMigration] = useState(false);
   const [recentMatches, setRecentMatches] = useState([]);
   const [shouldDownloadScorecard, setShouldDownloadScorecard] = useState(false);
@@ -178,15 +180,6 @@ function App() {
   const [profileStatus, setProfileStatus] = useState('checking'); // 'checking', 'incomplete', 'complete', 'skipped'
   const [hasPromptedProfile, setHasPromptedProfile] = useState(false);
   const [userProfile, setUserProfile] = useState(null);
-
-  const [onboardingCompleted, setOnboardingCompleted] = useState(() => {
-    try {
-      return localStorage.getItem('onboardingCompleted') === 'true';
-    } catch (error) {
-      console.warn("Storage access denied:", error);
-      return false;
-    }
-  });
 
   const [isSideMenuOpen, setIsSideMenuOpen] = useState(false);
   const [isPro, setIsPro] = useState(() => {
@@ -333,6 +326,7 @@ function App() {
     const unsubscribe = subscribeToAuthChanges(async (authUser) => {
       const prevUser = user;
       setUser(authUser);
+      setAuthInitialized(true);
 
       if (authUser) {
         // Only check profile if not already prompted this session
@@ -417,6 +411,13 @@ function App() {
 
   const renderScreen = () => {
     switch (currentScreen) {
+    case 'sign-in':
+      return <SignIn onComplete={() => {
+        setCurrentScreen(joinData ? 'join-team' : 'welcome');
+      }} onJoinWithCode={invite => {
+        setJoinData(invite);
+        setCurrentScreen('join-team');
+      }} />;
     case 'welcome': {
         const isEntryMode = !activeMatch || activeMatch.status !== 'LIVE';
         const actionItems = [
@@ -642,6 +643,11 @@ function App() {
             onEditProfile={() => setCurrentScreen('my-profile')}
             animationsEnabled={animationsEnabled}
             onToggleAnimations={setAnimationsEnabled}
+            onSignedOut={() => {
+              setActiveMatch(null);
+              setViewedMatch(null);
+              setCurrentScreen('sign-in');
+            }}
             onResetComplete={() => {
               setActiveMatch(null);
               setViewedMatch(null);
@@ -727,18 +733,16 @@ function App() {
 
   return (
     <div className={`app-container ${!animationsEnabled ? 'animations-disabled' : ''} ${(currentScreen === 'scoring' && activeMatch?.status === 'LIVE') ? 'scoring-active' : ''}`}>
-      {!onboardingCompleted && (
-        <Onboarding onComplete={() => {
-          setOnboardingCompleted(true);
-          try {
-            localStorage.setItem('onboardingCompleted', 'true');
-          } catch (e) {
-            console.warn("Could not save onboarding state:", e);
-          }
+      {authInitialized && !user && (
+        <SignIn fullScreen onComplete={() => {
+          setCurrentScreen(joinData ? 'join-team' : 'welcome');
+        }} onJoinWithCode={invite => {
+          setJoinData(invite);
+          setCurrentScreen('join-team');
         }} />
       )}
 
-      {onboardingCompleted && !localStorage.getItem('appTourCompleted') && currentScreen === 'welcome' && (
+      {user && !localStorage.getItem('appTourCompleted') && currentScreen === 'welcome' && (
         <AppTour 
           currentScreen={currentScreen}
           onNavigate={setCurrentScreen}
@@ -793,6 +797,11 @@ function App() {
         </div>
 
         <div className="header-actions" style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
+          {!user && currentScreen !== 'scoring' && (
+            <button type="button" onClick={() => setCurrentScreen('sign-in')} style={{ padding: '8px 12px', border: '1px solid var(--secondary, #00c853)', borderRadius: 10, background: 'transparent', color: 'var(--secondary, #00c853)', fontWeight: 700, cursor: 'pointer' }}>
+              Sign in
+            </button>
+          )}
           <button type="button" className="home-hero-icon" aria-label="Search in header" onClick={handleSearchClick}>
             🔍
           </button>

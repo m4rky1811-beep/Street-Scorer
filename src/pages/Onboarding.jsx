@@ -1,8 +1,10 @@
-import React from 'react';
+import React, { useState } from 'react';
 import { Button } from '../components/Common';
+import { PhoneLoginModal } from '../components/PhoneLoginModal';
 import { signInWithGoogle } from '../utils/authService';
 
 export const Onboarding = ({ onComplete }) => {
+    const [phoneLoginOpen, setPhoneLoginOpen] = useState(false);
     const handleGoogleLogin = async () => {
         try {
             await signInWithGoogle();
@@ -14,16 +16,14 @@ export const Onboarding = ({ onComplete }) => {
         }
     };
 
-    const handlePhoneLogin = () => {
-        // Placeholder for Phone Login logic
-        alert("Phone login coming soon! Please use Google or Continue as Guest for now.");
-    };
+    const handlePhoneLogin = () => setPhoneLoginOpen(true);
 
     const handleGuest = () => {
         onComplete();
     };
 
     return (
+        <>
         <div className="onboarding-overlay" style={{
             position: 'fixed',
             inset: 0,
@@ -144,5 +144,7 @@ export const Onboarding = ({ onComplete }) => {
                 }
             `}</style>
         </div>
+        {phoneLoginOpen && <PhoneLoginModal onClose={() => setPhoneLoginOpen(false)} onSuccess={onComplete} />}
+        </>
     );
 };

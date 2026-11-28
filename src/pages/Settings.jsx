@@ -1,13 +1,15 @@
 import React, { useState } from 'react';
 import { Card, Button } from '../components/Common';
+import { PhoneLoginModal } from '../components/PhoneLoginModal';
 import { resetAllData, mergeUserData } from '../utils/db';
 import { signInWithGoogle, logOut } from '../utils/authService';
 import { pullUserData } from '../utils/syncService';
 import { trackEvent, ANALYTICS_EVENTS } from '../utils/analytics';
 
-export const Settings = ({ user, userProfile, onEditProfile, animationsEnabled, onToggleAnimations, onResetComplete }) => {
+export const Settings = ({ user, userProfile, onEditProfile, animationsEnabled, onToggleAnimations, onResetComplete, onSignedOut }) => {
     const [isSyncing, setIsSyncing] = useState(false);
     const [lastSynced, setLastSynced] = useState(() => localStorage.getItem('lastSyncedTime') || 'Never');
+    const [phoneLoginOpen, setPhoneLoginOpen] = useState(false);
 
     const handleLogin = async () => {
         try {
@@ -45,6 +47,7 @@ export const Settings = ({ user, userProfile, onEditProfile, animationsEnabled, 
             try {
                 await logOut();
                 trackEvent(ANALYTICS_EVENTS.LOGOUT);
+                onSignedOut?.();
             } catch (error) {
                 console.error(error);
                 alert("Logout failed.");
@@ -173,6 +176,7 @@ export const Settings = ({ user, userProfile, onEditProfile, animationsEnabled, 
                         </div>
 
                         {!user ? (
+                            <>
                             <button
                                 onClick={handleLogin}
                                 style={{
@@ -194,6 +198,10 @@ export const Settings = ({ user, userProfile, onEditProfile, animationsEnabled, 
                                 <img src="https://www.gstatic.com/firebasejs/ui/2.0.0/images/auth/google.svg" width="18" height="18" alt="Google" />
                                 Login with Google
                             </button>
+                            <Button variant="secondary" onClick={() => setPhoneLoginOpen(true)} style={{ padding: '12px', borderRadius: '12px' }}>
+                                Login with Phone
+                            </Button>
+                            </>
                         ) : (
                             <Button variant="secondary" onClick={handleLogout} style={{ padding: '8px', fontSize: '0.8rem', borderRadius: '10px' }}>
                                 Sign Out
@@ -284,6 +292,11 @@ export const Settings = ({ user, userProfile, onEditProfile, animationsEnabled, 
                     </Card>
                 </div>
             </div>
+
+            {phoneLoginOpen && <PhoneLoginModal onClose={() => setPhoneLoginOpen(false)} onSuccess={() => {
+                setPhoneLoginOpen(false);
+                trackEvent(ANALYTICS_EVENTS.LOGIN_SUCCESS, { method: 'phone' });
+            }} />}
 
             <div style={{ marginTop: '3rem', textAlign: 'center', opacity: 0.4 }}>
                 <p style={{ margin: 0, fontSize: '0.7rem', fontWeight: 600 }}>StreetScorer v1.3.0</p>

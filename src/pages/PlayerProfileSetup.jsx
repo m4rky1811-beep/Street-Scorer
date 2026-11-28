@@ -3,6 +3,7 @@ import { db } from '../firebase';
 import { doc, setDoc, serverTimestamp } from 'firebase/firestore';
 import { Button } from '../components/Common';
 import { uploadImage } from '../utils/uploadImage';
+import { playersDB } from '../utils/db';
 
 export const PlayerProfileSetup = ({ user, initialData, onComplete, onSkip }) => {
     const [step, setStep] = useState(1);
@@ -68,6 +69,18 @@ export const PlayerProfileSetup = ({ user, initialData, onComplete, onSkip }) =>
             };
 
             await setDoc(userRef, profileData);
+            try {
+                const allPlayers = await playersDB.getAll();
+                const normalizedName = formData.fullName.trim().toLowerCase().replace(/\s+/g, ' ');
+                const linkedByPhone = normalizedMobile
+                    ? allPlayers.find(player => String(player.phoneNumber || '').replace(/\D/g, '').slice(-10) === normalizedMobile)
+                    : null;
+                const sameNamePlayers = allPlayers.filter(player => String(player.name || '').trim().toLowerCase().replace(/\s+/g, ' ') === normalizedName);
+                const linkedPlayer = linkedByPhone || (sameNamePlayers.length === 1 ? sameNamePlayers[0] : null);
+                if (linkedPlayer) await playersDB.save({ ...linkedPlayer, city: formData.city.trim() || null });
+            } catch (linkError) {
+                console.warn('Could not update the linked player city:', linkError);
+            }
             onComplete(profileData);
         } catch (error) {
             console.error("Error saving profile:", error);

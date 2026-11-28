@@ -277,7 +277,7 @@ export const TournamentDetail = ({ tournamentId, user, onBack, onStartMatch, onV
     const leaderboardScopes = [
         { key: 'bat', label: 'Bat', title: 'Top Run Scorers', subtitle: 'Runs • Innings • Avg • SR', type: 'scorer' },
         { key: 'bowl', label: 'Bowl', title: 'Top Wicket Takers', subtitle: 'Wickets • Matches • Avg • Econ', type: 'wicket' },
-        { key: 'field', label: 'Field', title: 'Top Fielders', subtitle: 'Fielding stats coming soon', type: 'field' },
+        { key: 'field', label: 'Field', title: 'Top Fielders', subtitle: 'Catches · Stumpings · Run Outs · Points', type: 'field' },
         { key: 'mvp', label: 'MVP', title: 'Player of the Series', subtitle: 'MVP score tracks contributions with runs + wickets', type: 'mvp' }
     ];
 
@@ -313,7 +313,7 @@ export const TournamentDetail = ({ tournamentId, user, onBack, onStartMatch, onV
         if (type === 'field' && items.length === 0) {
             return (
                 <div className="leaderboard-empty">
-                    Fielding metrics are still on the roadmap—stay tuned for catches, run-outs, and direct hit highlights.
+                    No fielding stats recorded yet. Catches, stumpings, and run outs will appear here.
                 </div>
             );
         }
@@ -347,6 +347,14 @@ export const TournamentDetail = ({ tournamentId, user, onBack, onStartMatch, onV
                         `Wkts: ${player.wickets || 0}`,
                         `Avg: ${safeFixed(wicketAvg)}`,
                         `Econ: ${safeFixed(economy)}`
+                    ];
+                }
+                if (type === 'field') {
+                    return [
+                        `Catches: ${player.catches || 0}`,
+                        `Stumpings: ${player.stumpings || 0}`,
+                        `Run outs: ${player.runOuts || 0}`,
+                        `Points: ${player.fieldingPoints || 0}`
                     ];
                 }
                 return [

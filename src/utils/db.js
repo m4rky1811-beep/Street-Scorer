@@ -10,7 +10,7 @@ const ensureOwnerUid = (data) => {
 };
 
 const DB_NAME = 'StreetScorerDB';
-const DB_VERSION = 6;
+const DB_VERSION = 7;
 
 let dbPromise;
 
@@ -56,6 +56,10 @@ export const initDB = async () => {
             }
             if (!db.objectStoreNames.contains('tournaments')) {
                 db.createObjectStore('tournaments', { keyPath: 'id' });
+            }
+            if (!db.objectStoreNames.contains('grounds')) {
+                const groundStore = db.createObjectStore('grounds', { keyPath: 'id' });
+                groundStore.createIndex('city', 'city', { unique: false });
             }
 
             // Version 4: players registry + ownerUid indexes
@@ -391,10 +395,25 @@ export const auctionsDB = {
     }
 };
 
+export const groundsDB = {
+    async getAll() {
+        const db = await initDB();
+        return db.getAll('grounds');
+    },
+    async save(ground) {
+        const db = await initDB();
+        return db.put('grounds', ground);
+    },
+    async delete(id) {
+        const db = await initDB();
+        return db.delete('grounds', id);
+    }
+};
+
 export const resetAllData = async () => {
     try {
         const db = await initDB();
-        const stores = ['teams', 'matches', 'history', 'auctions', 'tournaments', 'players'];
+        const stores = ['teams', 'matches', 'history', 'auctions', 'tournaments', 'players', 'grounds'];
         const tx = db.transaction(stores, 'readwrite');
         for (const storeName of stores) {
             if (db.objectStoreNames.contains(storeName)) {

@@ -413,6 +413,8 @@ export const calculateTournamentLeaderboards = (matches, teams, playerMap = {}) 
                 matches: 0,
                 catches: 0,
                 stumpings: 0,
+                runOuts: 0,
+                fieldingPoints: 0,
                 ballsFaced: 0,
                 runsConceded: 0,
                 ballsBowled: 0,
@@ -423,7 +425,8 @@ export const calculateTournamentLeaderboards = (matches, teams, playerMap = {}) 
                     runsConceded: 0,
                     ballsBowled: 0,
                     catches: 0,
-                    stumpings: 0
+                    stumpings: 0,
+                    runOuts: 0
                 }
             };
         } else {
@@ -460,6 +463,7 @@ export const calculateTournamentLeaderboards = (matches, teams, playerMap = {}) 
     relevantMatches.forEach(match => {
         // Track which players participated in this match
         const playersInMatch = new Set();
+        const isCompletedMatch = match.status === 'COMPLETED';
 
         (match?.innings || []).forEach(innings => {
             if (!innings) return;
@@ -494,9 +498,27 @@ export const calculateTournamentLeaderboards = (matches, teams, playerMap = {}) 
                     p.ballsBowled += (stat.totalBalls || 0);
                 }
             });
-        });
 
-        const isCompletedMatch = match.status === 'COMPLETED';
+            // Fielding credits are recorded with the wicket ball. Run outs can
+            // credit both the primary fielder and an assisting fielder.
+            (innings.balls || []).forEach(ball => {
+                const wicketType = String(ball?.wicketType || '').toUpperCase();
+                const credits = [];
+                if (wicketType === 'CAUGHT' && ball.fielderId) credits.push({ id: ball.fielderId, type: 'catches', points: 2 });
+                if (wicketType === 'STUMPED' && ball.fielderId) credits.push({ id: ball.fielderId, type: 'stumpings', points: 3 });
+                if (wicketType === 'RUN_OUT' && ball.fielderId) credits.push({ id: ball.fielderId, type: 'runOuts', points: 2 });
+                if (wicketType === 'RUN_OUT' && ball.assistId) credits.push({ id: ball.assistId, type: 'runOuts', points: 2 });
+
+                credits.forEach(({ id, type, points }) => {
+                    const fielder = ensurePlayerStat(id, 'Unknown', bowlingTeamName);
+                    if (!fielder) return;
+                    fielder[type] += 1;
+                    fielder.fieldingPoints += points;
+                    playersInMatch.add(id);
+                    if (isCompletedMatch) fielder.mvpStats[type] += 1;
+                });
+            });
+        });
 
         if (isCompletedMatch) {
             (match?.innings || []).forEach(innings => {
@@ -521,8 +543,7 @@ export const calculateTournamentLeaderboards = (matches, teams, playerMap = {}) 
                     p.mvpStats.ballsBowled += (stat.totalBalls || 0);
                 });
 
-                // Fielding stats for MVP (Placeholders for now)
-                // If the app is updated later to track catches/stumpings, add them here.
+                // Fielding contributions are collected from each wicket ball above.
             });
         }
 
@@ -562,7 +583,12 @@ export const calculateTournamentLeaderboards = (matches, teams, playerMap = {}) 
         .sort((a, b) => b.mvpScore - a.mvpScore)
         .slice(0, 10);
 
-    return { topScorers, topWicketTakers, mvp, fielders: [] };
+    const fielders = [...statsArray]
+        .filter(p => p.fieldingPoints > 0)
+        .sort((a, b) => b.fieldingPoints - a.fieldingPoints || (b.catches + b.stumpings + b.runOuts) - (a.catches + a.stumpings + a.runOuts) || a.name.localeCompare(b.name))
+        .slice(0, 10);
+
+    return { topScorers, topWicketTakers, mvp, fielders };
 };
 
 const compareAwardScores = (a, b) => {

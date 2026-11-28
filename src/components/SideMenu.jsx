@@ -1,12 +1,35 @@
 import React, { useState, useEffect } from 'react';
 import './SideMenu.css';
-import { matchesDB, playersDB, teamsDB, tournamentsDB } from '../utils/db';
+import { groundsDB, matchesDB, playersDB, teamsDB, tournamentsDB } from '../utils/db';
+import { calculateMVPScore } from '../utils/mvpCalculator';
+import { calculatePlayerAchievements } from '../utils/achievementUtils';
 
 const normalizePhone = (value) => String(value || '').replace(/\D/g, '').slice(-10);
 const normalizeName = (value) => String(value || '').trim().toLowerCase().replace(/\s+/g, ' ');
 const getPlayerIdsFromTeam = (team) => (team?.players || [])
   .map(player => typeof player === 'string' ? player : player?.id)
   .filter(Boolean);
+const groundInputStyle = { width: '100%', boxSizing: 'border-box', padding: 10, borderRadius: 8, border: '1px solid #475569', background: '#101827', color: 'white' };
+const compressGroundImage = file => new Promise((resolve, reject) => {
+  if (!file?.type?.startsWith('image/')) return reject(new Error('Choose an image file.'));
+  if (file.size > 8 * 1024 * 1024) return reject(new Error('Image must be smaller than 8 MB.'));
+  const reader = new FileReader();
+  reader.onerror = () => reject(new Error('Could not read this image.'));
+  reader.onload = () => {
+    const image = new Image();
+    image.onerror = () => reject(new Error('Could not open this image.'));
+    image.onload = () => {
+      const scale = Math.min(1, 1200 / Math.max(image.width, image.height));
+      const canvas = document.createElement('canvas');
+      canvas.width = Math.max(1, Math.round(image.width * scale));
+      canvas.height = Math.max(1, Math.round(image.height * scale));
+      canvas.getContext('2d').drawImage(image, 0, 0, canvas.width, canvas.height);
+      resolve(canvas.toDataURL('image/jpeg', 0.82));
+    };
+    image.src = reader.result;
+  };
+  reader.readAsDataURL(file);
+});
 const formatScheduleDate = (value) => {
   if (!value) return 'Date not set';
   const date = new Date(value);
@@ -33,6 +56,108 @@ export const SideMenu = ({
   const [rating, setRating] = useState(5);
   const [ratingSubmitted, setRatingSubmitted] = useState(false);
   const [playerSchedule, setPlayerSchedule] = useState({ loading: false, linked: false, playerName: '', matches: [] });
+  const [leaderboardCity, setLeaderboardCity] = useState('all');
+  const [activeLeaderboardTab, setActiveLeaderboardTab] = useState('bat');
+  const [leaderboardData, setLeaderboardData] = useState({ loading: false, cities: [], runScorers: [], wicketTakers: [], mvps: [] });
+  const [achievementData, setAchievementData] = useState({ loading: false, groups: [] });
+  const [openedAchievementId, setOpenedAchievementId] = useState(null);
+  const [groundsData, setGroundsData] = useState({ loading: false, items: [] });
+  const [groundCity, setGroundCity] = useState(userProfile?.city || 'all');
+  const [showAddGround, setShowAddGround] = useState(false);
+  const [groundForm, setGroundForm] = useState({ name: '', village: '', city: userProfile?.city || '', groundType: '', pitchType: '' });
+  const [groundImage, setGroundImage] = useState('');
+  const [groundError, setGroundError] = useState('');
+
+  useEffect(() => {
+    if (activeModal !== 'grounds') return undefined;
+    let cancelled = false;
+    setGroundsData(current => ({ ...current, loading: true }));
+    groundsDB.getAll().then(items => {
+      if (!cancelled) setGroundsData({ loading: false, items: [...items].sort((a, b) => a.name.localeCompare(b.name)) });
+    }).catch(error => {
+      console.error('Failed to load grounds:', error);
+      if (!cancelled) setGroundsData({ loading: false, items: [] });
+    });
+    return () => { cancelled = true; };
+  }, [activeModal]);
+
+  useEffect(() => {
+    if (activeModal !== 'achievements') return undefined;
+    let cancelled = false;
+    const loadAchievements = async () => {
+      setAchievementData({ loading: true, groups: [] });
+      setOpenedAchievementId(null);
+      try {
+        const [players, matches, tournaments] = await Promise.all([playersDB.getAll(), matchesDB.getAll(), tournamentsDB.getAll()]);
+        const phone = normalizePhone(userProfile?.mobileNumber || user?.phoneNumber);
+        const name = normalizeName(userProfile?.fullName || user?.displayName);
+        const phoneMatches = phone ? players.filter(player => normalizePhone(player.phoneNumber) === phone) : [];
+        const nameMatches = name ? players.filter(player => normalizeName(player.name) === name) : [];
+        const currentPlayer = phoneMatches[0] || (nameMatches.length === 1 ? nameMatches[0] : null);
+        const groups = calculatePlayerAchievements(currentPlayer?.id || '__no_linked_player__', matches, tournaments, players);
+        if (!cancelled) setAchievementData({ loading: false, groups });
+      } catch (error) {
+        console.error('Failed to load player achievements:', error);
+        if (!cancelled) setAchievementData({ loading: false, groups: [] });
+      }
+    };
+    loadAchievements();
+    return () => { cancelled = true; };
+  }, [activeModal, userProfile, user]);
+
+  useEffect(() => {
+    if (activeModal !== 'leaderboards') return undefined;
+    let cancelled = false;
+    const loadLeaderboards = async () => {
+      setLeaderboardData(current => ({ ...current, loading: true }));
+      try {
+        const [players, matches] = await Promise.all([playersDB.getAll(), matchesDB.getAll()]);
+        const profileCity = String(userProfile?.city || '').trim();
+        const profilePhone = normalizePhone(userProfile?.mobileNumber || user?.phoneNumber);
+        const profileName = normalizeName(userProfile?.fullName || user?.displayName);
+        const playerById = new Map((players || []).map(player => {
+          const isCurrentUser = (profilePhone && normalizePhone(player.phoneNumber) === profilePhone)
+            || (profileName && normalizeName(player.name) === profileName);
+          return [player.id, { ...player, city: player.city || player.cityName || (isCurrentUser ? profileCity : '') }];
+        }));
+        const totals = new Map();
+        (matches || []).filter(match => match.status === 'COMPLETED').forEach(match => {
+          (match.innings || []).forEach(innings => {
+            (innings.battingStats || []).forEach(stat => {
+              const player = playerById.get(stat.id);
+              if (!player) return;
+              const row = totals.get(stat.id) || { id: stat.id, name: player.name || 'Unknown Player', city: String(player.city || player.cityName || '').trim(), runs: 0, balls: 0, wickets: 0, runsConceded: 0, ballsBowled: 0 };
+              row.runs += Number(stat.runs) || 0;
+              row.balls += Number(stat.balls) || 0;
+              totals.set(stat.id, row);
+            });
+            (innings.bowlingStats || []).forEach(stat => {
+              const player = playerById.get(stat.id);
+              if (!player) return;
+              const row = totals.get(stat.id) || { id: stat.id, name: player.name || 'Unknown Player', city: String(player.city || player.cityName || '').trim(), runs: 0, balls: 0, wickets: 0, runsConceded: 0, ballsBowled: 0 };
+              row.wickets += Number(stat.wickets) || 0;
+              row.runsConceded += Number(stat.runs) || 0;
+              row.ballsBowled += Number(stat.totalBalls) || 0;
+              totals.set(stat.id, row);
+            });
+          });
+        });
+        const rows = [...totals.values()];
+        if (!cancelled) setLeaderboardData({
+          loading: false,
+          cities: [...new Set(rows.map(row => row.city).filter(Boolean))].sort((a, b) => a.localeCompare(b)),
+          runScorers: rows.filter(row => row.runs > 0).sort((a, b) => b.runs - a.runs),
+          wicketTakers: rows.filter(row => row.wickets > 0).sort((a, b) => b.wickets - a.wickets),
+          mvps: rows.map(row => ({ ...row, mvpScore: calculateMVPScore({ runsScored: row.runs, ballsFaced: row.balls, wicketsTaken: row.wickets, runsConceded: row.runsConceded, ballsBowled: row.ballsBowled }) })).filter(row => row.mvpScore > 0).sort((a, b) => b.mvpScore - a.mvpScore)
+        });
+      } catch (error) {
+        console.error('Failed to load leaderboards:', error);
+        if (!cancelled) setLeaderboardData({ loading: false, cities: [], runScorers: [], wicketTakers: [], mvps: [] });
+      }
+    };
+    loadLeaderboards();
+    return () => { cancelled = true; };
+  }, [activeModal, userProfile, user]);
 
   useEffect(() => {
     if (activeModal !== 'schedule') return undefined;
@@ -142,6 +267,39 @@ export const SideMenu = ({
   const showToast = (msg) => {
     setToastMessage(msg);
     setTimeout(() => setToastMessage(null), 3000);
+  };
+
+  const handleAddGround = async (event) => {
+    event.preventDefault();
+    const name = groundForm.name.trim();
+    const village = groundForm.village.trim();
+    const city = groundForm.city.trim();
+    if (!name || !village || !city) {
+      setGroundError('Ground name, village, and city are required.');
+      return;
+    }
+    const ground = {
+      id: globalThis.crypto?.randomUUID?.() || `ground-${Date.now()}`,
+      name,
+      village,
+      city,
+      groundType: groundForm.groundType,
+      pitchType: groundForm.pitchType,
+      image: groundImage || null,
+      createdAt: Date.now()
+    };
+    try {
+      await groundsDB.save(ground);
+      setGroundsData(current => ({ ...current, items: [...current.items, ground].sort((a, b) => a.name.localeCompare(b.name)) }));
+      setGroundCity(city);
+      setGroundForm({ name: '', village: '', city, groundType: '', pitchType: '' });
+      setGroundImage('');
+      setGroundError('');
+      setShowAddGround(false);
+    } catch (error) {
+      console.error('Failed to save ground:', error);
+      setGroundError('Could not save this ground. Please try again.');
+    }
   };
 
   const handleShareApp = async () => {
@@ -858,54 +1016,54 @@ export const SideMenu = ({
         <div className="side-modal-overlay" onClick={() => setActiveModal(null)}>
           <div className="side-modal-card" onClick={(e) => e.stopPropagation()}>
             <div className="side-modal-header">
-              <h3>🎖️ Street Scorer Leaderboards</h3>
-              <button className="side-modal-close" onClick={() => setActiveModal(null)}>×</button>
+              <h3>Street Scorer Leaderboards</h3>
+              <button className="side-modal-close" onClick={() => setActiveModal(null)}>Close</button>
             </div>
             <div className="side-modal-body">
-              <div style={{ fontSize: '0.85rem', color: '#94a3b8', marginBottom: '8px' }}>
-                Top ranked performers across recent games & tournaments:
+              <div role="tablist" aria-label="Leaderboard category" style={{ display: 'flex', gap: 8, overflowX: 'auto', padding: '2px 0 14px' }}>
+                {[
+                  { key: 'bat', label: 'Bat' },
+                  { key: 'bowl', label: 'Bowl' },
+                  { key: 'field', label: 'Field' },
+                  { key: 'mvp', label: 'MVP' }
+                ].map(tab => <button
+                  key={tab.key}
+                  type="button"
+                  role="tab"
+                  aria-selected={activeLeaderboardTab === tab.key}
+                  onClick={() => setActiveLeaderboardTab(tab.key)}
+                  style={{ flex: '0 0 auto', minWidth: 68, padding: '12px 18px', borderRadius: 28, border: activeLeaderboardTab === tab.key ? '1px solid #0f9f92' : '1px solid #344054', background: activeLeaderboardTab === tab.key ? '#0f9f92' : '#10182c', color: 'white', fontWeight: 700, cursor: 'pointer' }}
+                >{tab.label}</button>)}
               </div>
-
-              <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
-                <div style={{ fontSize: '0.8rem', fontWeight: 'bold', color: '#f59e0b', textTransform: 'uppercase' }}>
-                  🏏 Top Run Scorers (Orange Cap)
-                </div>
-                <div className="stat-rank-item">
-                  <div style={{ display: 'flex', alignItems: 'center' }}>
-                    <div className="stat-rank-badge gold">1</div>
-                    <div>
-                      <div style={{ fontWeight: 'bold', fontSize: '0.9rem' }}>Dhruv Patel</div>
-                      <div style={{ fontSize: '0.75rem', color: '#94a3b8' }}>Avg: 64.5 • SR: 182.4</div>
+              <label htmlFor="leaderboard-city" style={{ display: 'block', fontSize: '0.8rem', color: '#cbd5e1', marginBottom: 6 }}>Rank players by city</label>
+              <select id="leaderboard-city" value={leaderboardCity} onChange={event => setLeaderboardCity(event.target.value)} style={{ width: '100%', padding: '10px 12px', marginBottom: 14, borderRadius: 8, color: 'white', background: '#1e293b', border: '1px solid #475569' }}>
+                <option value="all">All cities</option>
+                {leaderboardData.cities.map(city => <option key={city} value={city}>{city}</option>)}
+              </select>
+              {leaderboardData.loading ? <div style={{ color: '#94a3b8', textAlign: 'center', padding: 18 }}>Loading player rankings...</div> : (() => {
+                const visibleRows = rows => rows.filter(row => row.city && (leaderboardCity === 'all' || row.city.toLocaleLowerCase() === leaderboardCity.toLocaleLowerCase())).slice(0, 10);
+                const renderRows = (rows, statKey, suffix, color) => {
+                  const filtered = visibleRows(rows);
+                  if (!filtered.length) return <div style={{ color: '#94a3b8', fontSize: '0.82rem', padding: '8px 0 14px' }}>No players with a profile city and completed-match stats are available here yet.</div>;
+                  return filtered.map((player, index) => <div className="stat-rank-item" key={`${statKey}-${player.id}`}>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+                      <div className={`stat-rank-badge ${index === 0 ? 'gold' : index === 1 ? 'silver' : ''}`}>{index + 1}</div>
+                      <div><div style={{ fontWeight: 'bold', fontSize: '0.9rem' }}>{player.name}</div><div style={{ fontSize: '0.75rem', color: '#94a3b8' }}>{player.city || 'City not set'}</div></div>
                     </div>
-                  </div>
-                  <div style={{ fontWeight: 'bold', color: '#f59e0b', fontSize: '1.05rem' }}>384 Runs</div>
-                </div>
-
-                <div className="stat-rank-item">
-                  <div style={{ display: 'flex', alignItems: 'center' }}>
-                    <div className="stat-rank-badge silver">2</div>
-                    <div>
-                      <div style={{ fontWeight: 'bold', fontSize: '0.9rem' }}>Rahul Sharma</div>
-                      <div style={{ fontSize: '0.75rem', color: '#94a3b8' }}>Avg: 48.0 • SR: 155.0</div>
-                    </div>
-                  </div>
-                  <div style={{ fontWeight: 'bold', color: '#f8fafc', fontSize: '1.05rem' }}>312 Runs</div>
-                </div>
-
-                <div style={{ fontSize: '0.8rem', fontWeight: 'bold', color: '#a855f7', textTransform: 'uppercase', marginTop: '8px' }}>
-                  🎯 Highest Wicket Takers (Purple Cap)
-                </div>
-                <div className="stat-rank-item">
-                  <div style={{ display: 'flex', alignItems: 'center' }}>
-                    <div className="stat-rank-badge gold">1</div>
-                    <div>
-                      <div style={{ fontWeight: 'bold', fontSize: '0.9rem' }}>Amit Singh</div>
-                      <div style={{ fontSize: '0.75rem', color: '#94a3b8' }}>Econ: 5.4 • Best: 4/12</div>
-                    </div>
-                  </div>
-                  <div style={{ fontWeight: 'bold', color: '#a855f7', fontSize: '1.05rem' }}>18 Wkts</div>
-                </div>
-              </div>
+                    <div style={{ fontWeight: 'bold', color, fontSize: '1.05rem' }}>{player[statKey]} {suffix}</div>
+                  </div>);
+                };
+                if (activeLeaderboardTab === 'field') return <div style={{ color: '#94a3b8', fontSize: '0.85rem', padding: '12px 0' }}>Fielding stats are not recorded in match data yet.</div>;
+                const config = {
+                  bat: { title: 'Top Run Scorers', rows: leaderboardData.runScorers, stat: 'runs', suffix: 'Runs', color: '#f59e0b' },
+                  bowl: { title: 'Top Wicket Takers', rows: leaderboardData.wicketTakers, stat: 'wickets', suffix: 'Wkts', color: '#a855f7' },
+                  mvp: { title: 'Most Valuable Players', rows: leaderboardData.mvps || [], stat: 'mvpScore', suffix: 'Pts', color: '#0f9f92' }
+                }[activeLeaderboardTab];
+                return <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+                  <div style={{ fontSize: '0.8rem', fontWeight: 'bold', color: config.color, textTransform: 'uppercase' }}>{config.title}</div>
+                  {renderRows(config.rows, config.stat, config.suffix, config.color)}
+                </div>;
+              })()}
             </div>
           </div>
         </div>
@@ -914,31 +1072,37 @@ export const SideMenu = ({
       {/* 4. AWARDS & ACHIEVEMENTS MODAL */}
       {activeModal === 'achievements' && (
         <div className="side-modal-overlay" onClick={() => setActiveModal(null)}>
-          <div className="side-modal-card" onClick={(e) => e.stopPropagation()}>
+          <div className="side-modal-card" onClick={event => event.stopPropagation()}>
             <div className="side-modal-header">
-              <h3>🏆 Awards & Achievements</h3>
-              <button className="side-modal-close" onClick={() => setActiveModal(null)}>×</button>
+              <h3>Awards & Achievements</h3>
+              <button className="side-modal-close" onClick={() => setActiveModal(null)}>Close</button>
             </div>
             <div className="side-modal-body">
-              <div style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
-                <div className="pro-feature-item" style={{ borderLeft: '4px solid #f59e0b' }}>
-                  <span style={{ fontSize: '1.5rem' }}>💯</span>
-                  <div style={{ flex: 1 }}>
-                    <div style={{ fontWeight: 'bold' }}>Century Maker</div>
-                    <div style={{ fontSize: '0.75rem', color: '#94a3b8' }}>Score 100+ runs in a single innings</div>
+              {achievementData.loading ? (
+                <div style={{ textAlign: 'center', color: '#94a3b8', padding: 20 }}>Loading achievements...</div>
+              ) : achievementData.groups.length === 0 ? (
+                <div style={{ textAlign: 'center', color: '#94a3b8', padding: 20 }}>Complete your player profile and play completed matches to track achievements.</div>
+              ) : achievementData.groups.map(group => (
+                <section key={group.name} style={{ marginBottom: 18 }}>
+                  <h4 style={{ margin: '4px 0 10px', color: '#f8fafc' }}>{group.icon} {group.name}</h4>
+                  <div style={{ display: 'grid', gap: 8 }}>
+                    {group.achievements.map(item => {
+                      const isOpen = openedAchievementId === item.id;
+                      return <div key={item.id} style={{ border: `1px solid ${item.unlocked ? 'rgba(16,185,129,.45)' : 'rgba(148,163,184,.18)'}`, borderRadius: 10, background: item.unlocked ? 'rgba(16,185,129,.07)' : 'rgba(255,255,255,.025)', overflow: 'hidden' }}>
+                        <button type="button" disabled={!item.unlocked} onClick={() => setOpenedAchievementId(isOpen ? null : item.id)} aria-expanded={item.unlocked ? isOpen : undefined} style={{ width: '100%', display: 'flex', alignItems: 'center', gap: 10, padding: 12, textAlign: 'left', background: 'transparent', border: 0, color: item.unlocked ? '#f8fafc' : '#77808d', cursor: item.unlocked ? 'pointer' : 'not-allowed' }}>
+                          <span style={{ fontSize: '1.35rem', filter: item.unlocked ? 'none' : 'grayscale(1)', opacity: item.unlocked ? 1 : .55 }}>{item.icon}</span>
+                          <span style={{ flex: 1 }}><strong style={{ display: 'block', fontSize: '.9rem' }}>{item.title}</strong><small style={{ color: item.unlocked ? '#a7f3d0' : '#77808d' }}>{item.unlocked ? 'UNLOCKED' : 'LOCKED'}</small></span>
+                          <span aria-hidden="true">{item.unlocked ? (isOpen ? '-' : '>') : 'LOCKED'}</span>
+                        </button>
+                        {isOpen && item.unlocked && <div style={{ padding: '0 12px 12px 48px', color: '#cbd5e1', fontSize: '.8rem' }}>
+                          <div>{item.description}</div>
+                          {item.result && <strong style={{ display: 'block', marginTop: 5, color: '#6ee7b7' }}>{item.result}</strong>}
+                        </div>}
+                      </div>;
+                    })}
                   </div>
-                  <span style={{ fontSize: '0.75rem', color: '#10b981', fontWeight: 'bold' }}>UNLOCKED ✓</span>
-                </div>
-
-                <div className="pro-feature-item" style={{ borderLeft: '4px solid #ec4899' }}>
-                  <span style={{ fontSize: '1.5rem' }}>🎩</span>
-                  <div style={{ flex: 1 }}>
-                    <div style={{ fontWeight: 'bold' }}>Hat-trick Hero</div>
-                    <div style={{ fontSize: '0.75rem', color: '#94a3b8' }}>Take 3 consecutive wickets in an over</div>
-                  </div>
-                  <span style={{ fontSize: '0.75rem', color: '#10b981', fontWeight: 'bold' }}>UNLOCKED ✓</span>
-                </div>
-              </div>
+                </section>
+              ))}
             </div>
           </div>
         </div>
@@ -947,31 +1111,75 @@ export const SideMenu = ({
       {/* 5. GROUNDS & VENUES MODAL */}
       {activeModal === 'grounds' && (
         <div className="side-modal-overlay" onClick={() => setActiveModal(null)}>
-          <div className="side-modal-card" onClick={(e) => e.stopPropagation()}>
+          <div className="side-modal-card" onClick={event => event.stopPropagation()}>
             <div className="side-modal-header">
-              <h3>📍 Grounds & Venues</h3>
-              <button className="side-modal-close" onClick={() => setActiveModal(null)}>×</button>
+              <h3>Grounds & Venues</h3>
+              <button className="side-modal-close" onClick={() => setActiveModal(null)}>Close</button>
             </div>
             <div className="side-modal-body">
-              <div style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
-                <div className="glass-card" style={{ padding: '12px' }}>
-                  <div style={{ fontWeight: 'bold', fontSize: '0.95rem' }}>Shivaji Park Turf Arena</div>
-                  <div style={{ fontSize: '0.75rem', color: '#94a3b8', margin: '2px 0 6px 0' }}>Mumbai • Box Turf (Astro)</div>
-                  <div style={{ display: 'flex', gap: '8px', fontSize: '0.75rem' }}>
-                    <span style={{ background: 'rgba(255,255,255,0.08)', padding: '2px 8px', borderRadius: '4px' }}>📏 45m Boundaries</span>
-                    <span style={{ background: 'rgba(255,255,255,0.08)', padding: '2px 8px', borderRadius: '4px' }}>💡 Floodlights</span>
-                  </div>
-                </div>
-
-                <div className="glass-card" style={{ padding: '12px' }}>
-                  <div style={{ fontWeight: 'bold', fontSize: '0.95rem' }}>Central Cricket Ground</div>
-                  <div style={{ fontSize: '0.75rem', color: '#94a3b8', margin: '2px 0 6px 0' }}>Sector 14 • Natural Turf</div>
-                  <div style={{ display: 'flex', gap: '8px', fontSize: '0.75rem' }}>
-                    <span style={{ background: 'rgba(255,255,255,0.08)', padding: '2px 8px', borderRadius: '4px' }}>📏 65m Boundaries</span>
-                    <span style={{ background: 'rgba(255,255,255,0.08)', padding: '2px 8px', borderRadius: '4px' }}>🏏 Clay Pitch</span>
-                  </div>
-                </div>
+              <label htmlFor="ground-city-filter" style={{ display: 'block', fontSize: '.8rem', color: '#cbd5e1', marginBottom: 6 }}>Show grounds in</label>
+              <div style={{ display: 'flex', gap: 8, marginBottom: 14 }}>
+                <select id="ground-city-filter" value={groundCity} onChange={event => setGroundCity(event.target.value)} style={{ flex: 1, minWidth: 0, padding: 10, borderRadius: 8, color: 'white', background: '#1e293b', border: '1px solid #475569' }}>
+                  <option value="all">All cities</option>
+                  {[...new Set([...groundsData.items.map(item => item.city), userProfile?.city].filter(Boolean))].sort((a, b) => a.localeCompare(b)).map(city => <option key={city} value={city}>{city}</option>)}
+                </select>
+                <button type="button" onClick={() => { setGroundForm(current => ({ ...current, city: current.city || userProfile?.city || (groundCity !== 'all' ? groundCity : '') })); setGroundError(''); setShowAddGround(value => !value); }} style={{ padding: '9px 12px', borderRadius: 8, border: 0, background: '#0f9f92', color: 'white', fontWeight: 700, cursor: 'pointer', whiteSpace: 'nowrap' }}>
+                  {showAddGround ? 'Cancel' : 'Add Ground'}
+                </button>
               </div>
+              {showAddGround && <form onSubmit={handleAddGround} style={{ display: 'grid', gap: 8, padding: 12, marginBottom: 14, borderRadius: 10, background: 'rgba(255,255,255,.04)', border: '1px solid rgba(255,255,255,.1)' }}>
+                <input aria-label="Ground name" placeholder="Ground name *" value={groundForm.name} onChange={event => setGroundForm(current => ({ ...current, name: event.target.value }))} required style={groundInputStyle} />
+                <input aria-label="Village" placeholder="Village *" value={groundForm.village} onChange={event => setGroundForm(current => ({ ...current, village: event.target.value }))} required style={groundInputStyle} />
+                <input aria-label="City" placeholder="City *" value={groundForm.city} onChange={event => setGroundForm(current => ({ ...current, city: event.target.value }))} required style={groundInputStyle} />
+                <label style={{ display: 'grid', gap: 6, color: '#cbd5e1', fontSize: '.8rem' }}>
+                  Ground type *
+                  <select aria-label="Ground type" value={groundForm.groundType} onChange={event => setGroundForm(current => ({ ...current, groundType: event.target.value }))} required style={groundInputStyle}>
+                    <option value="" disabled>Select ground type</option>
+                    <option value="Turf">Turf</option>
+                    <option value="Natural Grass">Natural Grass</option>
+                  </select>
+                </label>
+                <label style={{ display: 'grid', gap: 6, color: '#cbd5e1', fontSize: '.8rem' }}>
+                  Pitchનો પ્રકાર *
+                  <select aria-label="Pitch type" value={groundForm.pitchType} onChange={event => setGroundForm(current => ({ ...current, pitchType: event.target.value }))} required style={groundInputStyle}>
+                    <option value="" disabled>Select pitch type</option>
+                    <option value="Cement Pitch">Cement Pitch</option>
+                    <option value="Matting Pitch">Matting Pitch</option>
+                  </select>
+                </label>
+                <label style={{ display: 'grid', gap: 7, color: '#cbd5e1', fontSize: '.8rem' }}>
+                  Ground image (optional)
+                  <input type="file" accept="image/*" aria-label="Choose ground image" onChange={async event => {
+                    const file = event.target.files?.[0];
+                    if (!file) return;
+                    try {
+                      setGroundImage(await compressGroundImage(file));
+                      setGroundError('');
+                    } catch (error) {
+                      setGroundError(error.message || 'Could not load this image.');
+                      event.target.value = '';
+                    }
+                  }} style={{ color: '#cbd5e1', fontSize: '.8rem' }} />
+                </label>
+                {groundImage && <div style={{ position: 'relative' }}>
+                  <img src={groundImage} alt="Ground preview" style={{ width: '100%', maxHeight: 180, objectFit: 'cover', borderRadius: 8 }} />
+                  <button type="button" onClick={() => setGroundImage('')} style={{ marginTop: 5, padding: '5px 9px', borderRadius: 6, border: '1px solid #475569', background: '#1e293b', color: 'white', cursor: 'pointer' }}>Remove image</button>
+                </div>}
+                {groundError && <div role="alert" style={{ color: '#fca5a5', fontSize: '.8rem' }}>{groundError}</div>}
+                <button type="submit" style={{ padding: 10, borderRadius: 8, border: 0, background: '#0f9f92', color: 'white', fontWeight: 700, cursor: 'pointer' }}>Save Ground</button>
+              </form>}
+              {groundsData.loading ? <div style={{ color: '#94a3b8', textAlign: 'center', padding: 18 }}>Loading grounds...</div> : (() => {
+                const filteredGrounds = groundsData.items.filter(item => groundCity === 'all' || item.city.toLocaleLowerCase() === groundCity.toLocaleLowerCase());
+                if (!filteredGrounds.length) return <div style={{ color: '#94a3b8', textAlign: 'center', padding: '24px 10px', fontSize: '.85rem' }}>No grounds saved for this city yet. Add a ground to get started.</div>;
+                return <div style={{ display: 'grid', gap: 10 }}>{filteredGrounds.map(ground => <article key={ground.id} className="glass-card" style={{ padding: 12 }}>
+                  {ground.image && <img src={ground.image} alt={ground.name} loading="lazy" style={{ display: 'block', width: '100%', maxHeight: 200, objectFit: 'cover', borderRadius: 8, marginBottom: 10 }} />}
+                  <div style={{ fontWeight: 800, fontSize: '.95rem' }}>{ground.name}</div>
+                  {ground.village && <div style={{ color: '#cbd5e1', fontSize: '.8rem', marginTop: 3 }}>Village: {ground.village}</div>}
+                  <div style={{ color: '#2dd4bf', fontSize: '.8rem', marginTop: 3 }}>{ground.city}</div>
+                  {ground.groundType && <div style={{ color: '#94a3b8', fontSize: '.75rem', marginTop: 5 }}>Ground type: {ground.groundType}</div>}
+                  {ground.pitchType && <div style={{ color: '#94a3b8', fontSize: '.75rem', marginTop: 5 }}>Pitch type: {ground.pitchType}</div>}
+                </article>)}</div>;
+              })()}
             </div>
           </div>
         </div>
