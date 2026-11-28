@@ -142,6 +142,7 @@ export const PlayerProfileSetup = ({ user, initialData, onComplete, onSkip }) =>
                             <div className="input-group">
                                 <label>Full Name *</label>
                                 <input
+                                    className="form-control form-control--dark"
                                     type="text"
                                     placeholder="Enter your full name"
                                     value={formData.fullName}
@@ -151,6 +152,7 @@ export const PlayerProfileSetup = ({ user, initialData, onComplete, onSkip }) =>
                             <div className="input-group">
                                 <label>Date of Birth</label>
                                 <input
+                                    className="form-control form-control--dark"
                                     type="date"
                                     value={formData.dob}
                                     onChange={(e) => setFormData({ ...formData, dob: e.target.value })}
@@ -159,6 +161,7 @@ export const PlayerProfileSetup = ({ user, initialData, onComplete, onSkip }) =>
                             <div className="input-group">
                                 <label>Mobile Number</label>
                                 <input
+                                    className="form-control form-control--dark"
                                     type="tel"
                                     placeholder="10-digit mobile number"
                                     value={formData.mobileNumber}
@@ -168,6 +171,7 @@ export const PlayerProfileSetup = ({ user, initialData, onComplete, onSkip }) =>
                             <div className="input-group">
                                 <label>City</label>
                                 <input
+                                    className="form-control form-control--dark"
                                     type="text"
                                     placeholder="Which city do you play in?"
                                     value={formData.city}
@@ -206,6 +210,7 @@ export const PlayerProfileSetup = ({ user, initialData, onComplete, onSkip }) =>
                             <div className="input-group">
                                 <label>About</label>
                                 <textarea
+                                    className="form-control form-control--dark"
                                     placeholder="Write a short bio about yourself"
                                     value={formData.about}
                                     onChange={(e) => setFormData({ ...formData, about: e.target.value })}
@@ -241,6 +246,7 @@ export const PlayerProfileSetup = ({ user, initialData, onComplete, onSkip }) =>
                                     <div className="input-group">
                                         <label>Batting Style</label>
                                         <select
+                                            className="form-control form-control--dark"
                                             value={formData.battingStyle}
                                             onChange={(e) => setFormData({ ...formData, battingStyle: e.target.value })}
                                         >
@@ -252,6 +258,7 @@ export const PlayerProfileSetup = ({ user, initialData, onComplete, onSkip }) =>
                                     <div className="input-group">
                                         <label>Bowling Style</label>
                                         <select
+                                            className="form-control form-control--dark"
                                             value={formData.bowlingStyle}
                                             onChange={(e) => setFormData({ ...formData, bowlingStyle: e.target.value })}
                                         >
@@ -268,6 +275,7 @@ export const PlayerProfileSetup = ({ user, initialData, onComplete, onSkip }) =>
                                 <div className="input-group">
                                     <label>Jersey Number</label>
                                     <input
+                                        className="form-control form-control--dark"
                                         type="number"
                                         placeholder="e.g. 7"
                                         value={formData.jerseyNumber}
@@ -360,14 +368,30 @@ export const PlayerProfileSetup = ({ user, initialData, onComplete, onSkip }) =>
                 }
                 .input-group input, .input-group select, .input-group textarea {
                     width: 100%;
-                    background: rgba(255,255,255,0.05);
-                    border: 1px solid rgba(255,255,255,0.1);
+                    background: var(--form-control-background, var(--surface-light));
+                    border: 1px solid var(--glass-border);
                     border-radius: 12px;
                     padding: 12px 16px;
-                    color: white;
+                    color: var(--form-control-foreground, var(--text-light));
+                    caret-color: var(--text-light);
+                    color-scheme: dark;
                     font-size: 0.95rem;
-                    transition: border-color 0.2s;
+                    transition: border-color 0.18s ease, box-shadow 0.18s ease;
                     font-family: inherit;
+                }
+                .input-group input::placeholder, .input-group textarea::placeholder {
+                    color: #cbd5e1;
+                    opacity: 1;
+                }
+                .input-group select option {
+                    color: var(--text-primary);
+                    background: var(--card-bg);
+                }
+                .input-group input:disabled, .input-group select:disabled, .input-group textarea:disabled {
+                    color: #cbd5e1;
+                    background: #334155;
+                    cursor: not-allowed;
+                    opacity: 1;
                 }
                 .input-group textarea {
                     resize: vertical;
@@ -376,6 +400,7 @@ export const PlayerProfileSetup = ({ user, initialData, onComplete, onSkip }) =>
                 .input-group input:focus, .input-group textarea:focus, .input-group select:focus {
                     border-color: var(--stadium-highlight);
                     outline: none;
+                    box-shadow: 0 0 0 3px rgba(0, 200, 83, 0.18);
                 }
                 .roles-grid {
                     display: grid;

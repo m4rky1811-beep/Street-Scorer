@@ -1167,7 +1167,7 @@ export const TournamentDetail = ({ tournamentId, user, onBack, onStartMatch, onV
                         <div style={{ marginBottom: '1.2rem' }}>
                             <label style={{ display: 'block', fontSize: '0.85rem', marginBottom: '0.6rem', color: 'var(--text-secondary)' }}>Stage</label>
                             <select
-                                className="custom-textarea"
+                                className="form-control custom-textarea"
                                 style={{ padding: '12px' }}
                                 value={manualFixture.stage}
                                 onChange={(e) => setManualFixture({ ...manualFixture, stage: e.target.value })}
@@ -1182,7 +1182,7 @@ export const TournamentDetail = ({ tournamentId, user, onBack, onStartMatch, onV
                         <div style={{ marginBottom: '1.2rem' }}>
                             <label style={{ display: 'block', fontSize: '0.85rem', marginBottom: '0.6rem', color: 'var(--text-secondary)' }}>Team 1</label>
                             <select
-                                className="custom-textarea"
+                                className="form-control custom-textarea"
                                 style={{ padding: '12px' }}
                                 value={manualFixture.team1Id}
                                 onChange={(e) => setManualFixture({ ...manualFixture, team1Id: e.target.value })}
@@ -1194,7 +1194,7 @@ export const TournamentDetail = ({ tournamentId, user, onBack, onStartMatch, onV
                         <div style={{ marginBottom: '1.2rem' }}>
                             <label style={{ display: 'block', fontSize: '0.85rem', marginBottom: '0.6rem', color: 'var(--text-secondary)' }}>Team 2</label>
                             <select
-                                className="custom-textarea"
+                                className="form-control custom-textarea"
                                 style={{ padding: '12px' }}
                                 value={manualFixture.team2Id}
                                 onChange={(e) => setManualFixture({ ...manualFixture, team2Id: e.target.value })}
@@ -1207,7 +1207,7 @@ export const TournamentDetail = ({ tournamentId, user, onBack, onStartMatch, onV
                             <div style={{ marginBottom: '1.5rem' }}>
                                 <label style={{ display: 'block', fontSize: '0.85rem', marginBottom: '0.6rem', color: 'var(--text-secondary)' }}>Group</label>
                                 <select
-                                    className="custom-textarea"
+                                    className="form-control custom-textarea"
                                     style={{ padding: '12px' }}
                                     value={manualFixture.groupName}
                                     onChange={(e) => setManualFixture({ ...manualFixture, groupName: e.target.value })}

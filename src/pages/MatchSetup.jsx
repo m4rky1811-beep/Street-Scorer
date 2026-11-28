@@ -44,6 +44,8 @@ export const MatchSetup = ({ onStartMatch, onNavigate, initialData }) => {
     const [oversError, setOversError] = useState('');
     const [venue, setVenue] = useState('');
     const [startingMatch, setStartingMatch] = useState(false);
+    const [currentStep, setCurrentStep] = useState(0);
+    const [stepError, setStepError] = useState('');
     const { resolvePlayers } = usePlayerMap();
 
     useEffect(() => {
@@ -100,6 +102,13 @@ export const MatchSetup = ({ onStartMatch, onNavigate, initialData }) => {
     const battingTeam = getBattingTeam();
     // bowlingTeam unused
     const battingPlayers = setupMode === 'saved' ? getResolvedPlayers(battingTeam) : (battingTeam?.players || []);
+
+    // If the toss changes which team bats first, the prior opening pair may no
+    // longer belong to that team's roster.
+    useEffect(() => {
+        setSelectedStriker('');
+        setSelectedNonStriker('');
+    }, [battingTeam?.id]);
 
     const validateQuickTeams = () => {
         const nameA = quickTeamA.name.trim();
@@ -262,33 +271,30 @@ export const MatchSetup = ({ onStartMatch, onNavigate, initialData }) => {
         }
     };
 
-    const renderSavedTeamPicker = () => (
-        <>
+    const renderSavedTeamPicker = (side) => {
+        const selectedId = side === 'A' ? selectedTeamA : selectedTeamB;
+        const setSelectedId = side === 'A' ? setSelectedTeamA : setSelectedTeamB;
+        return (
             <div className="match-setup-field">
-                <label className="match-setup-label">Select Team A</label>
+                <label className="match-setup-label" htmlFor={`saved-team-${side}`}>Select Team {side}</label>
                 <select
-                    className="match-setup-select"
-                    value={selectedTeamA}
-                    onChange={(e) => setSelectedTeamA(e.target.value)}
+                    id={`saved-team-${side}`}
+                    className="form-control match-setup-select"
+                    value={selectedId}
+                    onChange={(event) => setSelectedId(event.target.value)}
                 >
                     <option value="">Choose Team...</option>
-                    {teams.map(t => <option key={t.id} value={t.id}>{t.name}</option>)}
+                    {teams.map(team => <option key={team.id} value={team.id}>{team.name}</option>)}
                 </select>
+                {selectedId === selectedTeamA && side === 'A' && savedTeamA && (
+                    <p className="match-setup-helper">{getResolvedPlayers(savedTeamA).length} players on this roster</p>
+                )}
+                {selectedId === selectedTeamB && side === 'B' && savedTeamB && (
+                    <p className="match-setup-helper">{getResolvedPlayers(savedTeamB).length} players on this roster</p>
+                )}
             </div>
-
-            <div className="match-setup-field">
-                <label className="match-setup-label">Select Team B</label>
-                <select
-                    className="match-setup-select"
-                    value={selectedTeamB}
-                    onChange={(e) => setSelectedTeamB(e.target.value)}
-                >
-                    <option value="">Choose Team...</option>
-                    {teams.map(t => <option key={t.id} value={t.id}>{t.name}</option>)}
-                </select>
-            </div>
-        </>
-    );
+        );
+    };
 
     const renderQuickTeamEditor = (label, state, setState, hint) => (
         <div className="match-setup-quick-card">
@@ -297,186 +303,195 @@ export const MatchSetup = ({ onStartMatch, onNavigate, initialData }) => {
             </div>
             <Input
                 label={`${label} Name`}
+                id={`quick-team-${label.toLowerCase().replace(' ', '-')}-name`}
                 value={state.name}
-                onChange={(e) => setState(prev => ({ ...prev, name: e.target.value }))}
+                onChange={(event) => setState(previous => ({ ...previous, name: event.target.value }))}
                 placeholder={hint}
             />
             <div className="input-group match-setup-textarea-group" style={{ marginBottom: 0 }}>
-                <label className="match-setup-label">
-                    Players
-                </label>
+                <label className="match-setup-label" htmlFor={`quick-players-${label.toLowerCase().replace(' ', '-')}`}>Players</label>
                 <textarea
-                    className="match-setup-textarea"
+                    id={`quick-players-${label.toLowerCase().replace(' ', '-')}`}
+                    className="form-control match-setup-textarea"
                     value={state.playersText}
-                    onChange={(e) => setState(prev => ({ ...prev, playersText: e.target.value }))}
-                    placeholder={"One player per line or comma separated\nPlayer 1\nPlayer 2\nPlayer 3"}
+                    onChange={(event) => setState(previous => ({ ...previous, playersText: event.target.value }))}
+                    placeholder={'One player per line or comma separated\nPlayer 1\nPlayer 2\nPlayer 3'}
                 />
-                <p className="match-setup-helper">
-                    Minimum 2 players. These teams are used only for this match.
-                </p>
+                <p className="match-setup-helper">Minimum 2 players. These teams are used only for this match.</p>
             </div>
         </div>
     );
 
+    const validateCurrentStep = () => {
+        setStepError('');
+        const reject = (message) => {
+            setStepError(message);
+            return false;
+        };
+        if (currentStep === 0) {
+            if (setupMode === 'quick') {
+                if (!quickTeamA.name.trim()) return reject('Enter a name for Team A.');
+                if (quickPlayersA.length < 2) return reject('Add at least 2 players to Team A.');
+            } else {
+                if (!savedTeamA) return reject('Select Team A to continue.');
+                if (getResolvedPlayers(savedTeamA).length < 2) return reject('Team A needs at least 2 players.');
+            }
+        }
+        if (currentStep === 1) {
+            if (setupMode === 'quick') {
+                if (!quickTeamB.name.trim()) return reject('Enter a name for Team B.');
+                if (quickTeamB.name.trim().toLowerCase() === quickTeamA.name.trim().toLowerCase()) return reject('Choose a different name for Team B.');
+                if (quickPlayersB.length < 2) return reject('Add at least 2 players to Team B.');
+            } else {
+                if (!savedTeamB) return reject('Select Team B to continue.');
+                if (selectedTeamA === selectedTeamB) return reject('Choose two different saved teams.');
+                if (getResolvedPlayers(savedTeamB).length < 2) return reject('Team B needs at least 2 players.');
+            }
+        }
+        if (currentStep === 2) {
+            const numericOvers = Number(overs);
+            if (!Number.isInteger(numericOvers) || numericOvers < 1 || numericOvers > 50) {
+                setOversError('Enter a whole number from 1 to 50.');
+                return reject('Check the overs value before continuing.');
+            }
+            setOversError('');
+        }
+        if (currentStep === 3) {
+            if ((tossWinner && !tossDecision) || (!tossWinner && tossDecision)) return reject('Choose both the toss winner and decision, or leave the toss unselected.');
+            if (battingPlayers.length < 2) return reject('The batting team needs at least 2 players.');
+            if (!selectedStriker || !selectedNonStriker) return reject('Select both opening batters.');
+            if (selectedStriker === selectedNonStriker) return reject('Striker and non-striker must be different players.');
+        }
+        return true;
+    };
+
+    const stepTitles = ['Team A', 'Team B', 'Match Settings', 'Toss & Opening Players', 'Review & Start'];
+    const stepDescriptions = [
+        'Choose a saved side or create a quick match team.',
+        'Add the opposition and confirm its roster.',
+        'Set the overs and match venue.',
+        'Set the optional toss and choose the opening batters.',
+        'Check the details before creating your match.'
+    ];
+    const continueStep = () => {
+        if (validateCurrentStep()) setCurrentStep(step => Math.min(step + 1, stepTitles.length - 1));
+    };
+    const battingRosterLabel = battingTeam?.name || 'Batting team';
+    const getSelectedPlayerName = (selection, roster) => roster.find(player => (setupMode === 'quick' ? player.name : player.id) === selection)?.name || 'Not selected';
+
     return (
-        <div className="match-setup">
-            <h2 className="match-setup-title">
-                New Match
-            </h2>
-            <div className="glass-card match-setup-card">
-                <div className="match-setup-mode-switch">
-                    <button
-                        type="button"
-                        onClick={() => setSetupMode('quick')}
-                        className={`match-setup-mode-btn ${setupMode === 'quick' ? 'active' : ''}`}
-                    >
-                        Quick Match
-                    </button>
-                    <button
-                        type="button"
-                        onClick={() => setSetupMode('saved')}
-                        className={`match-setup-mode-btn ${setupMode === 'saved' ? 'active' : ''}`}
-                    >
-                        Saved Teams
-                    </button>
+        <section className="match-setup" aria-labelledby="match-setup-title">
+            <h1 className="match-setup-title" id="match-setup-title">New Match</h1>
+            <div className="glass-card match-setup-card match-wizard-card">
+                <div className="match-wizard-progress" role="group" aria-label={`Step ${currentStep + 1} of ${stepTitles.length}`}>
+                    <div className="match-wizard-progress-copy"><span>STEP {currentStep + 1} OF {stepTitles.length}</span><strong>{stepTitles[currentStep]}</strong></div>
+                    <div className="match-wizard-progress-track" aria-hidden="true">
+                        {stepTitles.map((title, index) => <span key={title} className={index === currentStep ? 'active' : index < currentStep ? 'complete' : 'upcoming'} />)}
+                    </div>
+                    <div className="match-wizard-step-list" aria-hidden="true">
+                        {['Team A', 'Team B', 'Settings', 'Toss', 'Review'].map((title, index) => (
+                            <span key={title} className={index === currentStep ? 'active' : index < currentStep ? 'complete' : 'upcoming'} aria-current={index === currentStep ? 'step' : undefined}>{title}</span>
+                        ))}
+                    </div>
                 </div>
 
-                {setupMode === 'saved' ? renderSavedTeamPicker() : (
-                    <div className="match-setup-quick-grid">
-                        {renderQuickTeamEditor('Team A', quickTeamA, setQuickTeamA, 'Enter Team A name')}
-                        {renderQuickTeamEditor('Team B', quickTeamB, setQuickTeamB, 'Enter Team B name')}
-                    </div>
+                <div className="match-wizard-heading">
+                    <h2>{stepTitles[currentStep]}</h2>
+                    <p>{stepDescriptions[currentStep]}</p>
+                </div>
+
+                {currentStep < 2 && (
+                    <>
+                        {currentStep === 0 && <div className="match-setup-mode-switch" role="group" aria-label="Team setup mode">
+                            <button type="button" onClick={() => setSetupMode('quick')} className={`match-setup-mode-btn ${setupMode === 'quick' ? 'active' : ''}`}>Quick Match</button>
+                            <button type="button" onClick={() => setSetupMode('saved')} className={`match-setup-mode-btn ${setupMode === 'saved' ? 'active' : ''}`}>Saved Teams</button>
+                        </div>}
+                        {setupMode === 'saved' ? renderSavedTeamPicker(currentStep === 0 ? 'A' : 'B') : currentStep === 0
+                            ? renderQuickTeamEditor('Team A', quickTeamA, setQuickTeamA, 'Enter Team A name')
+                            : renderQuickTeamEditor('Team B', quickTeamB, setQuickTeamB, 'Enter Team B name')}
+                        {setupMode === 'saved' && teams.length < 2 && <div className="match-setup-notice">
+                            <p className="match-setup-notice-text">You need two saved teams for this mode.</p>
+                            <div className="match-setup-notice-actions">
+                                <Button variant="secondary" onClick={() => onNavigate('teams')}>Add Teams</Button>
+                                <Button onClick={() => setSetupMode('quick')}>Use Quick Match</Button>
+                            </div>
+                        </div>}
+                    </>
                 )}
 
-                {setupMode === 'saved' && teams.length < 2 && (
-                    <div className="match-setup-notice">
-                        <div className="match-setup-notice-text">You need 2 saved teams for this mode.</div>
-                        <div className="match-setup-notice-actions">
-                            <Button variant="secondary" onClick={() => onNavigate('teams')}>Add Teams</Button>
-                            <Button onClick={() => setSetupMode('quick')}>Use Quick Match</Button>
-                        </div>
-                    </div>
-                )}
+                {currentStep === 2 && <div className="match-wizard-fields">
+                    <Input id="match-overs" label="Overs (1–50)" type="number" min="1" max="50" step="1" value={overs} onWheel={(event) => event.target.blur()}
+                        onChange={(event) => {
+                            const value = event.target.value;
+                            setOvers(value);
+                            const numeric = Number(value);
+                            setOversError(value === '' ? 'Overs is required' : !Number.isInteger(numeric) ? 'Overs must be a whole number' : numeric < 1 ? 'Minimum 1 over required' : numeric > 50 ? 'Maximum 50 overs allowed' : '');
+                        }} />
+                    {oversError && <p className="match-wizard-error">{oversError}</p>}
+                    <Input id="match-venue" label="Venue (Optional)" value={venue} onChange={(event) => setVenue(event.target.value)} placeholder="e.g. Lords, London" />
+                    <p className="match-setup-helper">Other match options keep their existing defaults.</p>
+                </div>}
 
-                <Input
-                    label="Overs (1-50)"
-                    type="number"
-                    min="1"
-                    max="50"
-                    step="1"
-                    value={overs}
-                    onWheel={(e) => e.target.blur()}
-                    onChange={(e) => {
-                        const val = e.target.value;
-                        setOvers(val);
-                        const num = parseInt(val, 10);
-                        if (val === '') setOversError('Overs is required');
-                        else if (isNaN(num)) setOversError('Please enter a valid number');
-                        else if (num < 1) setOversError('Minimum 1 over required');
-                        else if (num > 50) setOversError('Maximum 50 overs allowed');
-                        else if (val.includes('.')) setOversError('Overs must be a whole number');
-                        else setOversError('');
-                    }}
-                />
-                {oversError && <p style={{ color: 'var(--error)', fontSize: '0.8rem', marginTop: '-0.8rem', marginBottom: '1rem' }}>{oversError}</p>}
-
-                {teamA && teamB && (teamA.players || []).length > 0 && (teamB.players || []).length > 0 && (
+                {currentStep === 3 && <div className="match-wizard-fields">
                     <div className="match-setup-panel match-setup-panel-toss">
-                        <h4 className="match-setup-panel-title">Toss</h4>
+                        <h3 className="match-setup-panel-title">Optional toss</h3>
+                        <p className="match-setup-helper">Skip this section if the toss has not been decided. Team A will bat first.</p>
                         <div className="match-setup-field">
-                            <label className="match-setup-label">Toss Winner</label>
+                            <span className="match-setup-label">Toss winner</span>
                             <div className="match-setup-two-col">
-                                <Button
-                                    type="button"
-                                    variant={tossWinner === teamA.id ? 'primary' : 'secondary'}
-                                    onClick={() => setTossWinner(teamA.id)}
-                                    className="match-setup-mini-btn"
-                                >
-                                    {teamA.name}
-                                </Button>
-                                <Button
-                                    type="button"
-                                    variant={tossWinner === teamB.id ? 'primary' : 'secondary'}
-                                    onClick={() => setTossWinner(teamB.id)}
-                                    className="match-setup-mini-btn"
-                                >
-                                    {teamB.name}
-                                </Button>
+                                <Button type="button" variant={tossWinner === teamA?.id ? 'primary' : 'secondary'} onClick={() => setTossWinner(teamA?.id || '')} className="match-setup-mini-btn">{teamA?.name || 'Team A'}</Button>
+                                <Button type="button" variant={tossWinner === teamB?.id ? 'primary' : 'secondary'} onClick={() => setTossWinner(teamB?.id || '')} className="match-setup-mini-btn">{teamB?.name || 'Team B'}</Button>
                             </div>
                         </div>
                         <div className="match-setup-field">
-                            <label className="match-setup-label">Decision</label>
+                            <span className="match-setup-label">Decision</span>
                             <div className="match-setup-two-col">
-                                <Button
-                                    type="button"
-                                    variant={tossDecision === 'Bat' ? 'primary' : 'secondary'}
-                                    onClick={() => setTossDecision('Bat')}
-                                    className="match-setup-mini-btn"
-                                >
-                                    Bat
-                                </Button>
-                                <Button
-                                    type="button"
-                                    variant={tossDecision === 'Bowl' ? 'primary' : 'secondary'}
-                                    onClick={() => setTossDecision('Bowl')}
-                                    className="match-setup-mini-btn"
-                                >
-                                    Bowl
-                                </Button>
+                                <Button type="button" variant={tossDecision === 'Bat' ? 'primary' : 'secondary'} onClick={() => setTossDecision('Bat')} className="match-setup-mini-btn">Bat</Button>
+                                <Button type="button" variant={tossDecision === 'Bowl' ? 'primary' : 'secondary'} onClick={() => setTossDecision('Bowl')} className="match-setup-mini-btn">Bowl</Button>
                             </div>
                         </div>
                     </div>
-                )}
-
-                {teamA && teamB && battingPlayers.length >= 2 && (
                     <div className="match-setup-panel">
-                        <h4 className="match-setup-panel-title">
-                            Select Opening Pair ({battingTeam?.name})
-                        </h4>
+                        <h3 className="match-setup-panel-title">Opening batters · {battingRosterLabel}</h3>
                         <div className="match-setup-field">
-                            <label className="match-setup-label">Striker</label>
-                            <select
-                                className="match-setup-select"
-                                value={selectedStriker}
-                                onChange={(e) => setSelectedStriker(e.target.value)}
-                            >
-                                <option value="">Select Striker...</option>
-                                {battingPlayers.map(p => (
-                                    <option key={p.id} value={setupMode === 'quick' ? p.name : p.id}>{p.name}</option>
-                                ))}
+                            <label className="match-setup-label" htmlFor="opening-striker">Striker</label>
+                            <select id="opening-striker" className="form-control match-setup-select" value={selectedStriker} onChange={(event) => setSelectedStriker(event.target.value)}>
+                                <option value="">Select striker...</option>
+                                {battingPlayers.map(player => <option key={player.id} value={setupMode === 'quick' ? player.name : player.id}>{player.name}</option>)}
                             </select>
                         </div>
                         <div className="match-setup-field">
-                            <label className="match-setup-label">Non-Striker</label>
-                            <select
-                                className="match-setup-select"
-                                value={selectedNonStriker}
-                                onChange={(e) => setSelectedNonStriker(e.target.value)}
-                            >
-                                <option value="">Select Non-Striker...</option>
-                                {battingPlayers.map(p => (
-                                    <option key={p.id} value={setupMode === 'quick' ? p.name : p.id}>{p.name}</option>
-                                ))}
+                            <label className="match-setup-label" htmlFor="opening-non-striker">Non-striker</label>
+                            <select id="opening-non-striker" className="form-control match-setup-select" value={selectedNonStriker} onChange={(event) => setSelectedNonStriker(event.target.value)}>
+                                <option value="">Select non-striker...</option>
+                                {battingPlayers.map(player => <option key={player.id} value={setupMode === 'quick' ? player.name : player.id}>{player.name}</option>)}
                             </select>
                         </div>
                     </div>
-                )}
+                </div>}
 
-                <Input
-                    label="Venue (Optional)"
-                    value={venue}
-                    onChange={(e) => setVenue(e.target.value)}
-                    placeholder="e.g. Lords, London"
-                />
+                {currentStep === 4 && <div className="match-wizard-review">
+                    {[[ 'Team A', teamA, 0 ], [ 'Team B', teamB, 1 ]].map(([label, team, step]) => <section className="match-wizard-review-card" key={label}>
+                        <div className="match-wizard-review-heading"><div><span>{label}</span><strong>{team?.name || 'Not selected'}</strong></div><Button type="button" variant="secondary" className="match-wizard-edit-btn" onClick={() => setCurrentStep(step)}>Edit</Button></div>
+                        <p>{(setupMode === 'saved' ? getResolvedPlayers(team) : team?.players || []).map(player => player.name).join(' · ') || 'No players added'}</p>
+                    </section>)}
+                    <section className="match-wizard-review-card match-wizard-review-settings">
+                        <div className="match-wizard-review-heading"><div><span>Match settings</span><strong>{overs} overs</strong></div><Button type="button" variant="secondary" className="match-wizard-edit-btn" onClick={() => setCurrentStep(2)}>Edit</Button></div><p>{venue.trim() || 'Venue not set'}</p>
+                    </section>
+                    <section className="match-wizard-review-card match-wizard-review-settings">
+                        <div className="match-wizard-review-heading"><div><span>Toss & opening players</span><strong>{tossWinner && tossDecision ? `${tossWinner === teamA?.id ? teamA?.name : teamB?.name} · ${tossDecision}` : 'Not set · Team A bats first'}</strong></div><Button type="button" variant="secondary" className="match-wizard-edit-btn" onClick={() => setCurrentStep(3)}>Edit</Button></div>
+                        <p>Striker: {getSelectedPlayerName(selectedStriker, battingPlayers)} · Non-striker: {getSelectedPlayerName(selectedNonStriker, battingPlayers)}</p>
+                    </section>
+                </div>}
 
-                <Button
-                    onClick={handleStart}
-                    disabled={startingMatch || (setupMode === 'saved' && teams.length < 2)}
-                    className="match-setup-start-btn"
-                >
-                    {startingMatch ? 'Starting Match...' : 'Start Match'}
-                </Button>
+                {stepError && <p className="match-wizard-error" role="alert">{stepError}</p>}
+                <div className="match-wizard-actions">
+                    {currentStep > 0 && <Button variant="secondary" onClick={() => { setStepError(''); setCurrentStep(step => step - 1); }}>Back</Button>}
+                    {currentStep < stepTitles.length - 1
+                        ? <Button onClick={continueStep}>Continue</Button>
+                        : <Button onClick={handleStart} disabled={startingMatch} className="match-setup-start-btn">{startingMatch ? 'Starting Match...' : 'Start Match'}</Button>}
+                </div>
             </div>
-        </div>
+        </section>
     );
 };

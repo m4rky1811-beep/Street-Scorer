@@ -19,10 +19,11 @@ export const Card = ({ children, className = '', ...props }) => (
     </div>
 );
 
-export const Input = ({ label, type = 'text', value, onChange, placeholder, ...props }) => (
+export const Input = ({ label, type = 'text', value, onChange, placeholder, className = '', ...props }) => (
     <div className="input-group" style={{ marginBottom: '1rem' }}>
-        {label && <label style={{ display: 'block', marginBottom: '0.5rem', color: 'var(--text-secondary)' }}>{label}</label>}
+        {label && <label htmlFor={props.id} style={{ display: 'block', marginBottom: '0.5rem', color: 'var(--text-secondary)' }}>{label}</label>}
         <input
+            className={`form-control ${className}`.trim()}
             type={type}
             value={value}
             onChange={onChange}
@@ -31,9 +32,6 @@ export const Input = ({ label, type = 'text', value, onChange, placeholder, ...p
                 width: '100%',
                 padding: '12px',
                 borderRadius: '8px',
-                border: '1px solid var(--glass-border)',
-                backgroundColor: 'var(--surface-light)',
-                color: 'var(--text-primary)',
                 fontSize: '1rem'
             }}
             {...props}

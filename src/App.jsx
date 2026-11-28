@@ -726,7 +726,7 @@ function App() {
   }
 
   return (
-    <div className={`app-container ${!animationsEnabled ? 'animations-disabled' : ''} ${(currentScreen === 'scoring' && activeMatch?.status === 'LIVE') ? 'scoring-active' : ''}`}>
+    <div className={`app-container ${!animationsEnabled ? 'animations-disabled' : ''} ${currentScreen === 'scoring' ? 'scoring-active' : ''}`}>
       {!onboardingCompleted && (
         <Onboarding onComplete={() => {
           setOnboardingCompleted(true);
@@ -844,8 +844,8 @@ function App() {
         </div>
       )}
 
-      <main className={`content ${(currentScreen === 'scoring' && activeMatch?.status === 'LIVE') ? 'scoring-layout-active' : ''}`}>
-        <div className={`container ${(currentScreen === 'scoring' && activeMatch?.status === 'LIVE') ? 'scoring-container-active' : ''}`}>
+      <main className={`content ${currentScreen === 'scoring' ? 'scoring-layout-active' : ''} ${currentScreen === 'match-setup' ? 'wizard-layout-active' : ''}`}>
+        <div className={`container ${currentScreen === 'scoring' ? 'scoring-container-active' : ''}`}>
           {/* Profile Setup Onboarding Logic */}
           {profileStatus === 'checking' && user && (
             <div style={{ position: 'fixed', top: '10px', right: '10px', zIndex: 3000, background: 'rgba(0,0,0,0.5)', padding: '4px 8px', borderRadius: '12px', fontSize: '0.6rem', color: 'var(--stadium-highlight)', display: 'flex', alignItems: 'center', gap: '6px' }}>
@@ -879,7 +879,7 @@ function App() {
         />
       )}
 
-      {currentScreen !== 'viewer' && currentScreen !== 'scoring' && (
+      {currentScreen !== 'viewer' && currentScreen !== 'scoring' && currentScreen !== 'match-setup' && (
         <nav className="bottom-nav">
           <button className={`nav-item ${currentScreen === 'welcome' ? 'active' : ''}`} onClick={() => { setTournamentMatchData(null); setCurrentScreen('welcome'); }}>
             <svg className="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">

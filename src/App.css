@@ -104,6 +104,14 @@
 .app-search-close { border: 0; background: transparent; color: #cbd5e1; font-size: 1.7rem; line-height: 1; cursor: pointer; }
 .app-search-input { margin: 0 16px 12px; padding: 13px 14px; color: #f8fafc; background: #0b1220; border: 1px solid #374151; border-radius: 10px; font: inherit; outline: none; }
 .app-search-input:focus { border-color: #00c853; box-shadow: 0 0 0 3px rgba(0, 200, 83, 0.15); }
+.app-search-input::placeholder { color: #cbd5e1; opacity: 1; }
+.app-search-input:-webkit-autofill,
+.app-search-input:-webkit-autofill:hover,
+.app-search-input:-webkit-autofill:focus {
+  -webkit-text-fill-color: #f8fafc !important;
+  caret-color: #f8fafc;
+  box-shadow: inset 0 0 0 1000px #0b1220, 0 0 0 3px rgba(0, 200, 83, 0.15);
+}
 .app-search-results { overflow-y: auto; padding: 0 8px 10px; }
 .app-search-empty { margin: 0; padding: 22px 14px; color: #94a3b8; text-align: center; font-size: 0.9rem; }
 .app-search-result { display: flex; align-items: center; gap: 12px; width: 100%; padding: 12px; color: inherit; background: transparent; border: 0; border-radius: 9px; text-align: left; cursor: pointer; }
@@ -122,6 +130,39 @@
 
 .content.scoring-layout-active {
   padding-bottom: 0 !important;
+}
+
+.content.wizard-layout-active {
+  padding-bottom: 0;
+}
+
+/* The live scorer owns the remaining viewport beneath the compact app header. */
+.app-container.scoring-active {
+  height: 100dvh;
+  min-height: 0;
+  overflow: hidden;
+}
+
+.content.scoring-layout-active {
+  display: flex;
+  flex: 1 1 0;
+  flex-direction: column;
+  height: 0;
+  min-height: 0;
+  padding: 0 !important;
+  overflow: hidden;
+}
+
+.container.scoring-container-active {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  width: 100%;
+  height: 100%;
+  min-height: 0;
+  max-width: 100% !important;
+  padding: 0 !important;
+  overflow: hidden;
 }
 
 @media (max-width: 900px) {
@@ -160,8 +201,9 @@
   }
 
   .content.scoring-layout-active {
-    min-height: calc(100dvh - 120px);
-    padding-bottom: calc(68px + env(safe-area-inset-bottom, 0)) !important;
+    height: 0;
+    min-height: 0;
+    padding: 0 !important;
   }
 }
 
@@ -580,8 +622,8 @@
   padding: 12px;
   border-radius: 8px;
   border: 1px solid var(--glass-border);
-  background-color: var(--surface-light);
-  color: var(--text-primary);
+  background-color: var(--form-control-background, var(--card-bg));
+  color: var(--form-control-foreground, var(--text-primary));
   font-size: 1rem;
   resize: vertical;
   font-family: inherit;
@@ -590,7 +632,7 @@
 .custom-textarea:focus {
   outline: none;
   border-color: var(--primary);
-  box-shadow: 0 0 0 2px rgba(var(--primary-rgb), 0.2);
+  box-shadow: 0 0 0 3px rgba(14, 122, 61, 0.18);
 }
 
 /* Tournament Styles */

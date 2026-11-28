@@ -114,9 +114,10 @@ export const JoinTeam = ({ teamId, token, onFinish }) => {
                 <div style={{ textAlign: 'left', marginBottom: '2rem' }}>
                     <label style={{ display: 'block', marginBottom: '0.8rem', fontSize: '0.9rem', color: 'var(--text-secondary)' }}>Select Player Profile</label>
                     <select
+                        className="form-control form-control--dark"
                         value={selectedPlayerId}
                         onChange={(e) => setSelectedPlayerId(e.target.value)}
-                        style={{ width: '100%', padding: '12px', background: 'var(--surface-light)', border: '1px solid var(--glass-border)', color: 'var(--text-primary)', borderRadius: '8px', marginBottom: '1rem' }}
+                        style={{ width: '100%', padding: '12px', borderRadius: '8px', marginBottom: '1rem' }}
                         disabled={joining}
                     >
                         {myPlayers.map(p => (

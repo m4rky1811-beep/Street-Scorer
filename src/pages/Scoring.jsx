@@ -247,81 +247,58 @@ export const ScoringDashboard = ({ initialMatch, onUpdateMatch }) => {
             )}
 
             <div className="neo-scroll-area">
-                <div className={`neo-hero ${pulseScore ? 'pulse-animation' : ''} ${activeAnimation ? `feedback-${activeAnimation.type.toLowerCase()}` : ''}`} style={{ borderRadius: '16px', padding: '10px 14px' }}>
-                    <div className="neo-hero-row" style={{ marginBottom: '2px' }}>
-                        <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-                            <button onClick={() => window.location.reload()} style={{ background: 'rgba(255,255,255,0.1)', border: 'none', borderRadius: '50%', width: '30px', height: '30px', display: 'flex', alignItems: 'center', justifyContent: 'center', color: 'white', cursor: 'pointer' }}>
+                <div className={`neo-hero ${pulseScore ? 'pulse-animation' : ''} ${activeAnimation ? `feedback-${activeAnimation.type.toLowerCase()}` : ''}`}>
+                    <div className="neo-hero-row neo-score-header">
+                        <div className="neo-score-matchup">
+                            <button aria-label="Return to home" onClick={() => window.location.reload()} className="neo-home-btn">
                                 <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"><path d="m3 9 9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"></path><polyline points="9 22 9 12 15 12 15 22"></polyline></svg>
                             </button>
-                            <p className="neo-matchup" style={{ fontSize: '0.8rem' }}>{matchup}</p>
+                            <p className="neo-matchup">{matchup}</p>
                         </div>
-                        <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
+                        <div className="neo-score-badges">
                             {isFreeHit && (
-                                <span className="neo-live-pill" style={{ background: 'var(--accent)', color: 'white', border: 'none', fontSize: '0.65rem', padding: '3px 8px', letterSpacing: '1px', animation: 'pulse 1.5s infinite' }}>FREE HIT</span>
+                                <span className="neo-live-pill neo-free-hit">FREE HIT</span>
                             )}
-                            <span className="neo-live-pill" style={{ fontSize: '0.6rem', padding: '2px 6px' }}>LIVE</span>
+                            <span className="neo-live-pill neo-live-status">LIVE</span>
                         </div>
                     </div>
 
-                    <div className="neo-score-line" style={{ display: 'flex', alignItems: 'baseline' }}>
-                        <span className="score-runs" style={{ fontSize: '3rem' }}>{innings.totalRuns}</span>
-                        <span className="score-sep" style={{ fontSize: '2rem' }}>/</span>
-                        <span className="score-wickets" style={{ fontSize: '2.5rem' }}>{innings.totalWickets}</span>
-                        <div style={{ marginLeft: 'auto', textAlign: 'right' }}>
-                            <p className="neo-metric-value" style={{ fontSize: '1.2rem', margin: 0 }}>{overStr}</p>
-                            <p className="neo-metric-label" style={{ fontSize: '0.55rem', margin: 0 }}>OVERS</p>
+                    <div className="neo-score-line">
+                        <div className="neo-total-score">
+                            <span className="score-runs">{innings.totalRuns}</span>
+                            <span className="score-sep">/</span>
+                            <span className="score-wickets">{innings.totalWickets}</span>
+                        </div>
+                        <div className="neo-over-readout">
+                            <p className="neo-metric-value">{overStr}</p>
+                            <p className="neo-metric-label">OVERS</p>
                         </div>
                     </div>
 
-                    <div className="neo-metrics" style={{ marginTop: '0', display: 'flex', justifyContent: 'space-between', borderTop: '1px solid rgba(255,255,255,0.05)', paddingTop: '4px' }}>
-                        <div style={{ display: 'flex', gap: '12px' }}>
-                            <div>
-                                <span className="neo-metric-label" style={{ fontSize: '0.5rem' }}>CRR: </span>
-                                <span className="neo-metric-value" style={{ fontSize: '0.8rem' }}>{crr}</span>
-                            </div>
-                            <div>
-                                <span className="neo-metric-label" style={{ fontSize: '0.5rem' }}>P/S: </span>
-                                <span className="neo-metric-value" style={{ fontSize: '0.8rem' }}>{partnershipRuns}</span>
-                            </div>
-                        </div>
-                        {isSecondInnings && (
-                            <div>
-                                <span className="neo-metric-label" style={{ fontSize: '0.5rem' }}>NEED: </span>
-                                <span className="neo-metric-value" style={{ fontSize: '0.8rem' }}>{runsNeeded}</span>
-                            </div>
-                        )}
+                    <div className="neo-score-stats">
+                        <div className="neo-score-stat"><span className="neo-metric-label">CRR</span><span className="neo-metric-value">{crr}</span></div>
+                        <div className="neo-score-stat"><span className="neo-metric-label">PARTNERSHIP</span><span className="neo-metric-value">{partnershipRuns}</span></div>
+                        {isSecondInnings && <div className="neo-score-stat"><span className="neo-metric-label">NEED</span><span className="neo-metric-value">{runsNeeded}</span></div>}
+                        {isSecondInnings && ballsRemaining > 0 && <div className="neo-score-stat"><span className="neo-metric-label">RRR</span><span className="neo-metric-value">{reqRate}</span></div>}
                     </div>
 
-                    <div style={{ marginTop: '8px', paddingTop: '8px', borderTop: '1px solid rgba(255,255,255,0.05)' }}>
-                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '4px', gap: '8px' }}>
-                            <span className="neo-metric-label" style={{ fontSize: '0.55rem' }}>{winProbability.phaseLabel}</span>
-                            <span className="neo-metric-value" style={{ fontSize: '0.72rem' }}>
-                                {match.teamA?.name}: {winProbability.teamA.toFixed(0)}% | {match.teamB?.name}: {winProbability.teamB.toFixed(0)}%
+                    <div className="neo-win-projection">
+                        <div className="neo-win-labels">
+                            <span className="neo-metric-label">{winProbability.phaseLabel}</span>
+                            <span className="neo-win-percentages">
+                                <span>{match.teamA?.name}: {winProbability.teamA.toFixed(0)}%</span>
+                                <span>{match.teamB?.name}: {winProbability.teamB.toFixed(0)}%</span>
                             </span>
                         </div>
-                        <div style={{
-                            height: '8px',
-                            borderRadius: '999px',
-                            overflow: 'hidden',
-                            background: 'rgba(255,255,255,0.08)',
-                            display: 'flex'
-                        }}>
-                            <div style={{
-                                width: `${winProbability.teamA}%`,
-                                background: 'linear-gradient(90deg, var(--primary), #5eb6ff)',
-                                transition: 'width 0.25s ease'
-                            }} />
-                            <div style={{
-                                width: `${winProbability.teamB}%`,
-                                background: 'linear-gradient(90deg, var(--accent), #ffe36d)',
-                                transition: 'width 0.25s ease'
-                            }} />
+                        <div className="neo-win-bar" aria-label={`${match.teamA?.name} ${winProbability.teamA.toFixed(0)} percent, ${match.teamB?.name} ${winProbability.teamB.toFixed(0)} percent`}>
+                            <div className="neo-win-bar-a" style={{ width: `${winProbability.teamA}%` }} />
+                            <div className="neo-win-bar-b" style={{ width: `${winProbability.teamB}%` }} />
                         </div>
                     </div>
                 </div>
 
-                <div className="recent-balls-parent neo-balls-wrap" style={{ margin: '0 -8px' }}>
-                    <div className="recent-balls-strip neo-balls-strip" ref={ballsStripRef} style={{ padding: '4px 8px' }}>
+                <div className="recent-balls-parent neo-balls-wrap">
+                    <div className="recent-balls-strip neo-balls-strip" ref={ballsStripRef}>
                         {innings.balls.length === 0 ? (
                             <p className="neo-empty" style={{ fontSize: '0.7rem' }}>Waiting for first ball...</p>
                         ) : (
@@ -329,7 +306,6 @@ export const ScoringDashboard = ({ initialMatch, onUpdateMatch }) => {
                                 <div
                                     key={idx}
                                     className={`ball-circle neo-ball ${ball.isWicket ? 'neo-ball-w' : ''} ${ball.runs === 4 ? 'neo-ball-4' : ''} ${ball.runs === 6 ? 'neo-ball-6' : ''}`}
-                                    style={{ width: '30px', height: '30px', minWidth: '30px', fontSize: '0.75rem' }}
                                 >
                                     {ball.isWicket ? 'W' : (ball.extraType && ball.extraType !== 'NONE' ? `${ball.runs}${ball.extraType.toLowerCase().charAt(0)}` : ball.runs)}
                                 </div>
@@ -342,7 +318,7 @@ export const ScoringDashboard = ({ initialMatch, onUpdateMatch }) => {
                     <div className={`neo-player-row ${innings.strikerId ? 'active' : ''}`} onClick={() => !innings.strikerId && setBatsmanSelector('striker')}>
                         <div>
                             <span className="neo-row-name">{striker ? striker.name : 'Select Striker'}</span>
-                            {innings.strikerId && <span style={{ marginLeft: '4px', color: 'var(--primary)', fontSize: '0.7rem' }}>*</span>}
+                            {innings.strikerId && <span style={{ marginLeft: '4px', color: 'var(--secondary)', fontSize: '0.7rem' }}>*</span>}
                         </div>
                         <span className="neo-row-stats">{striker ? `${striker.runs} (${striker.balls})` : '-'}</span>
                     </div>
@@ -352,34 +328,29 @@ export const ScoringDashboard = ({ initialMatch, onUpdateMatch }) => {
                         <span className="neo-row-stats">{nonStriker ? `${nonStriker.runs} (${nonStriker.balls})` : '-'}</span>
                     </div>
 
-                    <div style={{ display: 'flex', justifyContent: 'center', margin: '2px 0' }}>
-                        <span style={{ color: 'rgba(255, 255, 255, 0.7)', fontSize: '0.65rem' }}>
-                            Partnership: {partnershipRuns} ({partnershipBalls} balls)
-                        </span>
+                    <div className="neo-partnership-line">
+                        Partnership {partnershipRuns} runs · {partnershipBalls} balls
                     </div>
 
-                    <div className="neo-player-row" style={{ background: 'rgba(255,100,100,0.03)', marginTop: '4px' }}>
-                        <div style={{ display: 'flex', alignItems: 'center' }}>
-                            <span className="neo-row-name" style={{ fontSize: '0.85rem' }}>{bowler ? bowler.name : 'No Bowler'}</span>
-                            <Button variant="secondary" onClick={() => setBowlerSelector(true)} style={{ height: '24px', padding: '0 8px', fontSize: '0.65rem', marginLeft: '8px', minWidth: '0' }}>CHANGE</Button>
+                    <div className="neo-player-row neo-bowler-row">
+                        <div className="neo-bowler-name-group">
+                            <span className="neo-row-name">{bowler ? bowler.name : 'No Bowler'}</span>
+                            <Button variant="secondary" className="neo-change-btn" onClick={() => setBowlerSelector(true)}>CHANGE</Button>
                         </div>
-                        <div style={{ textAlign: 'right' }}>
-                            <span className="neo-row-stats" style={{ fontSize: '0.85rem' }}>{bowler ? `${bowler.wickets}-${bowler.runs} (${bowler.overs})` : '-'}</span>
-                            {isSecondInnings && ballsRemaining > 0 && <div style={{ fontSize: '0.6rem', color: 'var(--accent)' }}>RRR {reqRate}</div>}
-                        </div>
+                        <span className="neo-row-stats">{bowler ? `${bowler.wickets}-${bowler.runs} (${bowler.overs})` : '-'}</span>
                     </div>
                 </div>
             </div>
 
             <div className="neo-fixed-bottom">
-                <div className="neo-keypad-wrap" style={{ position: 'relative' }}>
+                <div className="neo-keypad-wrap">
                     {!innings.currentBowlerId && (
-                        <div className="neo-overlay-blocker" style={{ borderRadius: '12px' }}>
+                        <div className="neo-overlay-blocker">
                             <Button onClick={() => setBowlerSelector(true)}>Select Bowler</Button>
                         </div>
                     )}
 
-                    <div className="action-grid neo-keypad" style={{ gridTemplateColumns: 'repeat(4, 1fr)', gap: '6px' }}>
+                    <div className="action-grid neo-keypad">
                         {keypadMode === 'STANDARD' ? (
                             [
                                 { label: '0', val: 0 },
@@ -410,7 +381,7 @@ export const ScoringDashboard = ({ initialMatch, onUpdateMatch }) => {
                                             else handleAddBall(btn.val);
                                         }}
                                         className={`neo-key-btn ${isBoundary ? 'neo-key-boundary' : ''} ${isWicket ? 'neo-key-out' : ''} ${isAction ? 'neo-key-action' : ''} ${btn.mode === 'BY' ? 'neo-key-by' : ''} ${btn.mode === 'LB' ? 'neo-key-lb' : ''}`}
-                                        style={{ height: '64px', fontSize: isAction ? '1rem' : '1.8rem', opacity: (!innings.currentBowlerId || match.status === 'COMPLETED') ? 0.4 : 1 }}
+                                        style={{ opacity: (!innings.currentBowlerId || match.status === 'COMPLETED') ? 0.4 : 1 }}
                                     >
                                         {btn.label}
                                     </button>
@@ -432,7 +403,6 @@ export const ScoringDashboard = ({ initialMatch, onUpdateMatch }) => {
                                         }
                                     }}
                                     className={`neo-key-btn ${btn.mode ? '' : 'neo-key-extra'}`}
-                                    style={{ height: '64px', fontSize: btn.mode ? '1rem' : '1.8rem' }}
                                 >
                                     {btn.label}
                                 </button>
@@ -441,10 +411,10 @@ export const ScoringDashboard = ({ initialMatch, onUpdateMatch }) => {
                     </div>
                 </div>
 
-                <div className="neo-bottom-actions" style={{ display: 'grid', gridTemplateColumns: 'repeat(2, 1fr)', gap: '6px' }}>
-                    <Button variant="secondary" onClick={swapBatsmen} className="neo-bottom-btn" style={{ height: '64px', fontSize: '0.8rem', padding: 0 }}>
-                        <span style={{ display: 'block', fontSize: '1.2rem', marginBottom: '2px' }}>🔄</span>
-                        <span style={{ fontSize: '0.7rem' }}>SWAP</span>
+                <div className="neo-bottom-actions">
+                    <Button variant="secondary" onClick={swapBatsmen} className="neo-bottom-btn">
+                        <span className="neo-bottom-icon" aria-hidden="true">↔</span>
+                        <span>SWAP</span>
                     </Button>
                     <Button variant="secondary" onClick={async () => {
                         if (window.confirm('Abandon match?')) {
@@ -453,8 +423,8 @@ export const ScoringDashboard = ({ initialMatch, onUpdateMatch }) => {
                             if (onUpdateMatch) onUpdateMatch(updatedMatch);
                             await matchesDB.save(updatedMatch);
                         }
-                    }} className="neo-bottom-btn neo-bottom-warning" style={{ height: '64px', fontSize: '0.7rem', opacity: 0.7, padding: 0 }}>
-                        <span style={{ display: 'block', fontSize: '1rem', marginBottom: '2px' }}>⚠️</span>
+                    }} className="neo-bottom-btn neo-bottom-warning">
+                        <span className="neo-bottom-icon" aria-hidden="true">!</span>
                         <span>ABANDON</span>
                     </Button>
                 </div>
@@ -506,7 +476,7 @@ export const ScoringDashboard = ({ initialMatch, onUpdateMatch }) => {
                                     setPendingNbPrompt(null);
                                     commitBall(runs, extra, isWicket, wicketType, wicketMeta, true);
                                 }} 
-                                style={{ flex: 1, padding: '12px', fontSize: '1rem', background: '#22c55e', color: 'white' }}
+                                style={{ flex: 1, padding: '12px', fontSize: '1rem', background: 'var(--primary)', color: 'var(--text-light)' }}
                             >
                                 YES
                             </Button>
@@ -517,7 +487,7 @@ export const ScoringDashboard = ({ initialMatch, onUpdateMatch }) => {
                                     setPendingNbPrompt(null);
                                     commitBall(runs, extra, isWicket, wicketType, wicketMeta, false);
                                 }} 
-                                style={{ flex: 1, padding: '12px', fontSize: '1rem', background: '#ef4444', color: 'white' }}
+                                style={{ flex: 1, padding: '12px', fontSize: '1rem', background: 'var(--danger)', color: 'var(--text-light)' }}
                             >
                                 NO
                             </Button>
@@ -559,9 +529,10 @@ export const ScoringDashboard = ({ initialMatch, onUpdateMatch }) => {
                                 <label style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-start', fontSize: '0.85rem', color: 'var(--text-secondary)' }}>
                                     {wicketExtraPrompt.type === 'STUMPED' ? 'Keeper' : 'Fielder'}
                                     <select
+                                        className="form-control form-control--dark"
                                         value={wicketExtraPrompt.fielderId || ''}
                                         onChange={(e) => setWicketExtraPrompt(prev => ({ ...prev, fielderId: e.target.value }))}
-                                        style={{ marginTop: '4px', width: '100%', padding: '10px', borderRadius: '8px', border: '1px solid rgba(255,255,255,0.2)', background: '#0c0f14', color: 'white' }}
+                                        style={{ marginTop: '4px', width: '100%', padding: '10px', borderRadius: '8px' }}
                                     >
                                         <option value="">Select player</option>
                                         {fieldingPlayers.map(player => (
@@ -574,9 +545,10 @@ export const ScoringDashboard = ({ initialMatch, onUpdateMatch }) => {
                                 <label style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-start', fontSize: '0.85rem', color: 'var(--text-secondary)' }}>
                                     Thrower
                                     <select
+                                        className="form-control form-control--dark"
                                         value={wicketExtraPrompt.assistId || ''}
                                         onChange={(e) => setWicketExtraPrompt(prev => ({ ...prev, assistId: e.target.value }))}
-                                        style={{ marginTop: '4px', width: '100%', padding: '10px', borderRadius: '8px', border: '1px solid rgba(255,255,255,0.2)', background: '#0c0f14', color: 'white' }}
+                                        style={{ marginTop: '4px', width: '100%', padding: '10px', borderRadius: '8px' }}
                                     >
                                         <option value="">Select player</option>
                                         {fieldingPlayers.map(player => (
@@ -601,9 +573,9 @@ export const ScoringDashboard = ({ initialMatch, onUpdateMatch }) => {
             {/* Compact Selectors */}
             {batsmanSelector && (
                 <div className="modal-overlay" onClick={() => setBatsmanSelector(null)} style={{ background: 'rgba(5, 10, 20, 0.9)', backdropFilter: 'blur(15px)', zIndex: 3000 }}>
-                    <div className="modal-content glass-card" onClick={e => e.stopPropagation()} style={{ padding: '16px', background: 'rgba(255,255,255,0.03)', border: '1px solid var(--glass-border)', borderRadius: '24px' }}>
+                    <div className="modal-content glass-card neo-selector-modal" onClick={e => e.stopPropagation()} style={{ padding: '16px' }}>
                         <h3 className="neo-row-name" style={{ marginBottom: '12px', textAlign: 'center' }}>Select {batsmanSelector === 'striker' ? 'Striker' : 'Non-Striker'}</h3>
-                        <div className="team-grid" style={{ gridTemplateColumns: '1fr', gap: '8px' }}>
+                        <div className="neo-selector-options">
                             {availablePlayers.map(player => (
                                 <div key={player.id} className="neo-player-row" onClick={() => handlePlayerSelect(player.id)}>
                                     <span className="neo-row-name">{player.name}</span>
@@ -618,9 +590,9 @@ export const ScoringDashboard = ({ initialMatch, onUpdateMatch }) => {
 
             {bowlerSelector && (
                 <div className="modal-overlay" onClick={() => setBowlerSelector(false)} style={{ background: 'rgba(5, 10, 20, 0.9)', backdropFilter: 'blur(15px)', zIndex: 3000 }}>
-                    <div className="modal-content glass-card" onClick={e => e.stopPropagation()} style={{ padding: '16px', background: 'rgba(255,255,255,0.03)', border: '1px solid var(--glass-border)', borderRadius: '24px' }}>
+                    <div className="modal-content glass-card neo-selector-modal" onClick={e => e.stopPropagation()} style={{ padding: '16px' }}>
                         <h3 className="neo-row-name" style={{ marginBottom: '12px', textAlign: 'center' }}>Select Bowler</h3>
-                        <div className="team-grid" style={{ gridTemplateColumns: '1fr', gap: '8px' }}>
+                        <div className="neo-selector-options">
                             {getResolvedPlayers(bowlingTeam).filter(p => p.id !== (innings.balls.length > 0 && innings.totalBalls % 6 === 0 ? innings.balls[innings.balls.length - 1].bowlerId : null)).map(player => (
                                 <div key={player.id} className="neo-player-row" onClick={() => handleBowlerSelect(player.id)}>
                                     <span className="neo-row-name">{player.name}</span>

@@ -40,15 +40,13 @@ export const AuctionSetup = ({ onComplete }) => {
                         value={teamInput}
                         onChange={(e) => setTeamInput(e.target.value)}
                         placeholder="e.g. Warriors, Titans, Kings"
-                        className="custom-textarea"
+                        className="form-control custom-textarea"
                         style={{
                             width: '100%',
                             minHeight: '80px',
                             padding: '12px',
                             borderRadius: '8px',
                             border: '1px solid var(--glass-border)',
-                            backgroundColor: 'var(--surface-light)',
-                            color: 'var(--text-primary)',
                             fontSize: '1rem',
                             resize: 'vertical'
                         }}
@@ -73,6 +71,7 @@ export const AuctionSetup = ({ onComplete }) => {
                 <div style={{ marginBottom: '1.5rem' }}>
                     <label style={{ display: 'block', marginBottom: '0.5rem', fontWeight: 'bold' }}>Player pool (one per line or comma separated)</label>
                     <textarea
+                        className="form-control custom-textarea"
                         value={playerInput}
                         onChange={(e) => setPlayerInput(e.target.value)}
                         placeholder="e.g. Virat, Rohit, Dhoni, Rahul..."
@@ -82,8 +81,6 @@ export const AuctionSetup = ({ onComplete }) => {
                             padding: '12px',
                             borderRadius: '8px',
                             border: '1px solid var(--glass-border)',
-                            backgroundColor: 'var(--surface-light)',
-                            color: 'var(--text-primary)',
                             fontSize: '1rem',
                             resize: 'vertical'
                         }}

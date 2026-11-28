@@ -148,7 +148,7 @@ export const Tournaments = ({ onSelectTournament }) => {
                             <div className="form-group" style={{ marginTop: '1rem' }}>
                                 <label style={{ display: 'block', marginBottom: '0.5rem', fontSize: '0.9rem' }}>Format</label>
                                 <select
-                                    className="custom-textarea"
+                                    className="form-control custom-textarea"
                                     style={{ padding: '8px' }}
                                     value={newTournament.format}
                                     onChange={(e) => setNewTournament({ ...newTournament, format: e.target.value })}
@@ -162,7 +162,7 @@ export const Tournaments = ({ onSelectTournament }) => {
                                 <div className="form-group" style={{ marginTop: '1rem' }}>
                                     <label style={{ display: 'block', marginBottom: '0.5rem', fontSize: '0.9rem' }}>Number of Groups</label>
                                     <select
-                                        className="custom-textarea"
+                                        className="form-control custom-textarea"
                                         style={{ padding: '8px' }}
                                         value={newTournament.numGroups}
                                         onChange={(e) => setNewTournament({ ...newTournament, numGroups: parseInt(e.target.value) })}
@@ -207,7 +207,7 @@ export const Tournaments = ({ onSelectTournament }) => {
                                 <div style={{ display: 'grid', gridTemplateColumns: '1fr auto', gap: '8px', marginBottom: '10px' }}>
                                     <input
                                         type="text"
-                                        className="custom-textarea"
+                                        className="form-control custom-textarea"
                                         style={{ padding: '10px' }}
                                         placeholder="Quick add team (e.g. Titans)"
                                         value={quickTeamName}
