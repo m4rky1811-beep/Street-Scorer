@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { matchesDB, tournamentsDB, teamsDB } from '../utils/db';
+import { matchesDB, tournamentsDB, teamsDB, groundsDB, playersDB } from '../utils/db';
 import { syncTournament, syncMatch, syncTeam } from '../utils/syncService';
 import { calculatePointsTable, generateKnockoutFixtures, generateRoundRobinFixtures, calculateTournamentLeaderboards } from '../utils/tournamentUtils';
 import { Button, Card, EmptyState, TeamAvatar } from '../components/Common';
@@ -7,16 +7,20 @@ import { TeamForm } from './Teams';
 import { usePlayerMap } from '../hooks/usePlayers';
 import './Tournaments.css';
 
-export const TournamentDetail = ({ tournamentId, user, onBack, onStartMatch, onViewScorecard, onViewPlayer }) => {
+const normalizeAreaText = (value) => String(value || '').trim().toLocaleLowerCase();
+
+export const TournamentDetail = ({ tournamentId, user, userProfile, onBack, onStartMatch, onViewScorecard, onViewPlayer }) => {
     const [tournament, setTournament] = useState(null);
     const [matches, setMatches] = useState([]);
+    const [grounds, setGrounds] = useState([]);
+    const [areaCity, setAreaCity] = useState(userProfile?.city || '');
     const [activeTab, setActiveTab] = useState('fixtures');
     const [fixtureSubTab, setFixtureSubTab] = useState('UPCOMING');
     const [showScheduleMenu, setShowScheduleMenu] = useState(false);
     const [showTieResolver, setShowTieResolver] = useState(false);
     const [selectedFixtureForTie, setSelectedFixtureForTie] = useState(null);
     const [showAddFixture, setShowAddFixture] = useState(false);
-    const [manualFixture, setManualFixture] = useState({ team1Id: '', team2Id: '', stage: 'GROUP_STAGE', groupName: '' });
+    const [manualFixture, setManualFixture] = useState({ team1Id: '', team2Id: '', stage: 'GROUP_STAGE', groupName: '', date: '', time: '', venue: '' });
     const [leaderboards, setLeaderboards] = useState({ topScorers: [], topWicketTakers: [], mvp: [], fielders: [] });
     const [leaderboardScope, setLeaderboardScope] = useState('bat');
     const [loading, setLoading] = useState(true);
@@ -31,7 +35,7 @@ export const TournamentDetail = ({ tournamentId, user, onBack, onStartMatch, onV
     useEffect(() => {
         loadData();
         // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, [tournamentId]);
+    }, [tournamentId, userProfile?.city, userProfile?.mobileNumber]);
 
     useEffect(() => {
         if (!tournament || playersLoading) return;
@@ -48,8 +52,16 @@ export const TournamentDetail = ({ tournamentId, user, onBack, onStartMatch, onV
                 setLoading(false);
                 return;
             }
-            const allMatches = await matchesDB.getAll();
+            const [allMatches, allGrounds] = await Promise.all([matchesDB.getAll(), groundsDB.getAll()]);
             const tournamentMatches = Array.isArray(allMatches) ? allMatches.filter(m => m.tournamentId === tournamentId) : [];
+            setGrounds(allGrounds || []);
+
+            let profileCity = userProfile?.city || '';
+            if (!profileCity && userProfile?.mobileNumber) {
+                const linkedPlayer = await playersDB.getByPhoneNumber(userProfile.mobileNumber);
+                profileCity = linkedPlayer?.city || linkedPlayer?.cityName || '';
+            }
+            setAreaCity(profileCity);
 
             const stats = calculateTournamentLeaderboards(tournamentMatches, tour.teams, playerMap);
 
@@ -122,7 +134,7 @@ export const TournamentDetail = ({ tournamentId, user, onBack, onStartMatch, onV
 
     // Calculate standings (either global or per group)
     const getStandingsForTeams = (teamList) => {
-        const stageFilter = isGroupFormat ? 'GROUP_STAGE' : 'LEAGUE';
+        const stageFilter = isGroupFormat ? 'GROUP_STAGE' : tournament.format === 'KNOCKOUT' ? 'KNOCKOUT' : 'LEAGUE';
         const relevantMatches = matches.filter(m =>
             m && m.stage === stageFilter &&
             teamList.some(t => t && t.id === m.teamA?.id)
@@ -143,7 +155,7 @@ export const TournamentDetail = ({ tournamentId, user, onBack, onStartMatch, onV
 
     const handleGenerateKnockouts = async (targetStage = 'SEMI_FINAL') => {
         // Check if all group or league matches are done
-        const initialStage = isGroupFormat ? 'GROUP_STAGE' : 'LEAGUE';
+        const initialStage = isGroupFormat ? 'GROUP_STAGE' : tournament.format === 'KNOCKOUT' ? 'KNOCKOUT' : 'LEAGUE';
         const initialFixtures = tournament.fixtures.filter(f => f.stage === initialStage);
         const completedInitialMatches = matches.filter(m => m.stage === initialStage && m.status === 'COMPLETED');
 
@@ -430,19 +442,33 @@ export const TournamentDetail = ({ tournamentId, user, onBack, onStartMatch, onV
     const champions = finalMatch ? tournament.teams.find(t => t.id === finalMatch.winnerId) : null;
     const playerOfTheSeries = isCompleted ? (leaderboards.mvp?.[0] || null) : null;
 
+    const fixtureIsInArea = (fixture, associatedMatch) => {
+        if (!user) return true;
+        const targetArea = normalizeAreaText(areaCity);
+        if (!targetArea) return false;
+        const venues = [fixture.venue, associatedMatch?.venue, tournament?.groundLocation, tournament?.venue]
+            .map(normalizeAreaText)
+            .filter(Boolean);
+        return venues.some(venue => {
+            const ground = grounds.find(item => normalizeAreaText(item.name) === venue);
+            return ground ? normalizeAreaText(ground.city) === targetArea : venue.includes(targetArea);
+        });
+    };
+
     const renderFixturesList = (stageFilter) => {
         const allFixturesInStage = tournament.fixtures.filter(f => f.stage === stageFilter);
 
         // Filter based on sub-tab
         const filteredFixtures = allFixturesInStage.filter(fixture => {
             const associatedMatch = matches.find(m => m.fixtureId === fixture.id);
+            if (!fixtureIsInArea(fixture, associatedMatch)) return false;
             if (fixtureSubTab === 'LIVE') return associatedMatch && associatedMatch.status === 'LIVE';
             if (fixtureSubTab === 'PAST') return associatedMatch && associatedMatch.status === 'COMPLETED';
             if (fixtureSubTab === 'UPCOMING') return !associatedMatch || (associatedMatch.status !== 'LIVE' && associatedMatch.status !== 'COMPLETED');
             return true;
         });
 
-        const isInitialStage = (stageFilter === 'GROUP_STAGE' || stageFilter === 'LEAGUE');
+        const isInitialStage = (stageFilter === 'GROUP_STAGE' || stageFilter === 'LEAGUE' || stageFilter === 'KNOCKOUT');
 
         // Label Consolidation: Use "League" for single group, "Group Stage" for multiple groups
         let displayLabel = stageFilter.replace('_', ' ');
@@ -641,7 +667,11 @@ export const TournamentDetail = ({ tournamentId, user, onBack, onStartMatch, onV
                                                                             fixtureId: fixture.id,
                                                                             stage: fixture.stage,
                                                                             ownerUid: tournament.ownerUid,
-                                                                            isPublic: true
+                                                                            isPublic: true,
+                                                                            overs: tournament.matchOvers,
+                                                                            venue: tournament.groundName || tournament.groundLocation || tournament.venue,
+                                                                            matchFormat: tournament.matchFormat,
+                                                                            ballType: tournament.ballType
                                                                         })}
                                                                         style={{ padding: '6px 15px', fontSize: '0.85rem', background: tournament.themeColor }}
                                                                     >
@@ -653,6 +683,11 @@ export const TournamentDetail = ({ tournamentId, user, onBack, onStartMatch, onV
                                                     )}
                                                 </div>
                                             </div>
+                                            {(fixture.date || fixture.time || fixture.venue || tournament.groundLocation || tournament.groundName) && (
+                                                <div style={{ marginTop: 10, fontSize: '0.78rem', color: 'var(--text-secondary)' }}>
+                                                    {[fixture.date && new Date(fixture.date).toLocaleDateString(), fixture.time, fixture.venue || tournament.groundName, tournament.groundLocation].filter(Boolean).join(' · ')}
+                                                </div>
+                                            )}
                                         </div>
                                     </Card>
                                 );
@@ -670,15 +705,27 @@ export const TournamentDetail = ({ tournamentId, user, onBack, onStartMatch, onV
             alert("Select two different teams.");
             return;
         }
+        if (!manualFixture.date) {
+            alert('Choose a date for this match.');
+            return;
+        }
+        if ((tournament.startDate && manualFixture.date < tournament.startDate) || (tournament.endDate && manualFixture.date > tournament.endDate)) {
+            alert('Choose a match date within the tournament dates.');
+            return;
+        }
 
+        const defaultStage = isGroupFormat ? 'GROUP_STAGE' : tournament.format === 'KNOCKOUT' ? 'KNOCKOUT' : 'LEAGUE';
         const newFix = {
             id: `manual-${Date.now()}-${Math.floor(Math.random() * 1000)}`,
             team1Id: manualFixture.team1Id,
             team2Id: manualFixture.team2Id,
             status: 'SCHEDULED',
             matchId: null,
-            stage: manualFixture.stage || (isGroupFormat ? 'GROUP_STAGE' : 'LEAGUE'),
+            stage: manualFixture.stage || defaultStage,
             groupName: manualFixture.groupName || (isGroupFormat ? (tournament.groups?.[0]?.name || '') : ''),
+            date: manualFixture.date || tournament.startDate || null,
+            time: manualFixture.time || null,
+            venue: manualFixture.venue || tournament.groundName || tournament.groundLocation || tournament.venue || '',
             label: 'Manual Match'
         };
 
@@ -686,13 +733,25 @@ export const TournamentDetail = ({ tournamentId, user, onBack, onStartMatch, onV
         await tournamentsDB.save(updatedTour);
         setTournament(updatedTour);
         setShowAddFixture(false);
-        setManualFixture({ team1Id: '', team2Id: '', stage: 'GROUP_STAGE', groupName: '' });
+        setManualFixture({ team1Id: '', team2Id: '', stage: defaultStage, groupName: '', date: '', time: '', venue: '' });
     };
 
     const handleAutoSchedule = async () => {
         let newFixtures = [];
         if (tournament.format === 'LEAGUE') {
             newFixtures = generateRoundRobinFixtures(tournament.teams, 'LEAGUE');
+        } else if (tournament.format === 'KNOCKOUT') {
+            for (let index = 0; index + 1 < tournament.teams.length; index += 2) {
+                newFixtures.push({
+                    id: `knockout-${Date.now()}-${index}`,
+                    team1Id: tournament.teams[index].id,
+                    team2Id: tournament.teams[index + 1].id,
+                    status: 'SCHEDULED',
+                    matchId: null,
+                    stage: 'KNOCKOUT',
+                    label: `Knockout Match ${Math.floor(index / 2) + 1}`
+                });
+            }
         } else {
             tournament.groups.forEach(group => {
                 const groupFixtures = generateRoundRobinFixtures(group.teams, 'GROUP_STAGE', group.name);
@@ -797,7 +856,9 @@ export const TournamentDetail = ({ tournamentId, user, onBack, onStartMatch, onV
                         }}>
                             {tournament.name}
                         </h2>
-                        <span style={{ fontSize: '0.75rem', color: '#475569', fontWeight: 600, marginTop: '4px' }}>{tournament.format.replace('_', ' + ')}</span>
+                        <span style={{ fontSize: '0.75rem', color: '#475569', fontWeight: 600, marginTop: '4px' }}>
+                            {tournament.type === 'LEAGUE_KNOCKOUT' ? 'League + Knockout' : tournament.type === 'KNOCKOUT' ? 'Knockout' : 'League'}
+                        </span>
                     </div>
                 </div>
                 <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
@@ -820,6 +881,24 @@ export const TournamentDetail = ({ tournamentId, user, onBack, onStartMatch, onV
                     </Button>
                 </div>
             </div>
+
+            {(tournament.bannerUrl || tournament.description || tournament.season || tournament.matchFormat || tournament.ballType || tournament.organizerName || tournament.groundName || tournament.startDate || tournament.endDate) && (
+                <Card style={{ marginBottom: '1.25rem', overflow: 'hidden' }}>
+                    {tournament.bannerUrl && <img src={tournament.bannerUrl} alt={`${tournament.name} banner`} style={{ width: '100%', maxHeight: 220, objectFit: 'cover', borderRadius: 10, marginBottom: 12 }} />}
+                    {tournament.description && <p style={{ margin: '0 0 12px', color: 'var(--text-secondary)' }}>{tournament.description}</p>}
+                    <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px 18px', fontSize: '0.82rem', color: 'var(--text-secondary)' }}>
+                        {tournament.season && <span>{tournament.season}</span>}
+                        {tournament.matchFormat && <span>{tournament.matchFormat} · {tournament.matchOvers} overs</span>}
+                        {tournament.ballType && <span>{tournament.ballType === 'TENNIS' ? 'Tennis Ball' : 'Leather Ball'}</span>}
+                        {tournament.groundName && <span>{tournament.groundName}</span>}
+                        {tournament.groundLocation && <span>{tournament.groundLocation}</span>}
+                        {tournament.startDate && <span>Starts {new Date(tournament.startDate).toLocaleDateString()}</span>}
+                        {tournament.endDate && <span>Ends {new Date(tournament.endDate).toLocaleDateString()}</span>}
+                        {tournament.organizerName && <span>Organizer: {tournament.organizerName}</span>}
+                        {tournament.organizerContact && <span>Contact: {tournament.organizerContact}</span>}
+                    </div>
+                </Card>
+            )}
 
             <div className="tabs">
                 <button className={`tab-item ${activeTab === 'fixtures' ? 'active' : ''}`} onClick={() => setActiveTab('fixtures')}>Fixtures</button>
@@ -1009,8 +1088,8 @@ export const TournamentDetail = ({ tournamentId, user, onBack, onStartMatch, onV
                         {/* Fixtures rendering order based on tab */}
                         {(() => {
                             // Consolidate initial stage rendering
-                            const initialStage = isGroupFormat ? 'GROUP_STAGE' : 'LEAGUE';
-                            const stages = [initialStage, 'QUARTER_FINAL', 'SEMI_FINAL', 'FINAL'];
+            const initialStage = isGroupFormat ? 'GROUP_STAGE' : tournament.format === 'KNOCKOUT' ? 'KNOCKOUT' : 'LEAGUE';
+            const stages = [initialStage, 'KNOCKOUT', 'QUARTER_FINAL', 'SEMI_FINAL', 'FINAL'].filter((stage, index, list) => list.indexOf(stage) === index);
 
                             // For PAST tab, show most recent stages on top based on completion time
                             let displayStages = [...stages];
@@ -1035,6 +1114,7 @@ export const TournamentDetail = ({ tournamentId, user, onBack, onStartMatch, onV
                                     const allInStage = tournament.fixtures.filter(f => f.stage === stage);
                                     return allInStage.some(f => {
                                         const match = matches.find(m => m.fixtureId === f.id);
+                                        if (!fixtureIsInArea(f, match)) return false;
                                         if (fixtureSubTab === 'LIVE') return match && match.status === 'LIVE';
                                         if (fixtureSubTab === 'PAST') return match && match.status === 'COMPLETED';
                                         if (fixtureSubTab === 'UPCOMING') return !match || (match.status !== 'LIVE' && match.status !== 'COMPLETED');
@@ -1046,7 +1126,9 @@ export const TournamentDetail = ({ tournamentId, user, onBack, onStartMatch, onV
                                         {fixtureSubTab === 'LIVE' ? (champions ? '🏆' : '🏟️') : fixtureSubTab === 'UPCOMING' ? '📅' : '🏁'}
                                     </div>
                                     <h3 style={{ color: '#475569', fontWeight: 500 }}>
-                                        {fixtureSubTab === 'LIVE'
+                                        {user && !normalizeAreaText(areaCity)
+                                            ? 'Add your city to your profile to see matches in your area.'
+                                            : fixtureSubTab === 'LIVE'
                                             ? (champions ? "The tournament has concluded." : "There is no live match right now.")
                                             : fixtureSubTab === 'UPCOMING'
                                                 ? "All matches are scheduled or completed."
@@ -1154,7 +1236,7 @@ export const TournamentDetail = ({ tournamentId, user, onBack, onStartMatch, onV
                     <Card className="modal-content" style={{ maxWidth: '360px' }} onClick={e => e.stopPropagation()}>
                         <h3 style={{ textAlign: 'center', marginBottom: '1.5rem' }}>Schedule Options</h3>
                         <div style={{ display: 'grid', gap: '12px' }}>
-                            <Button className="btn-block" onClick={() => { setShowScheduleMenu(false); setShowAddFixture(true); }}>
+                            <Button className="btn-block" onClick={() => { setShowScheduleMenu(false); setManualFixture(current => ({ ...current, stage: isGroupFormat ? 'GROUP_STAGE' : tournament.format === 'KNOCKOUT' ? 'KNOCKOUT' : 'LEAGUE', date: current.date || tournament.startDate || '', venue: current.venue || tournament.groundName || tournament.groundLocation || tournament.venue || '' })); setShowAddFixture(true); }}>
                                 ✍️ Manual Selection
                             </Button>
                             <Button variant="secondary" className="btn-block" onClick={() => { handleAutoSchedule(); setShowScheduleMenu(false); }}>
@@ -1171,7 +1253,7 @@ export const TournamentDetail = ({ tournamentId, user, onBack, onStartMatch, onV
             {showAddFixture && (
                 <div className="modal-overlay" onClick={() => setShowAddFixture(false)}>
                     <Card className="modal-content" style={{ maxWidth: '400px' }} onClick={e => e.stopPropagation()}>
-                        <h3 style={{ marginBottom: '1.5rem' }}>Add Match Manually</h3>
+                        <h3 style={{ marginBottom: '1.5rem' }}>Schedule a Match</h3>
                         <div style={{ marginBottom: '1.2rem' }}>
                             <label style={{ display: 'block', fontSize: '0.85rem', marginBottom: '0.6rem', color: 'var(--text-secondary)' }}>Stage</label>
                             <select
@@ -1182,6 +1264,7 @@ export const TournamentDetail = ({ tournamentId, user, onBack, onStartMatch, onV
                             >
                                 <option value="GROUP_STAGE">Group Stage</option>
                                 <option value="LEAGUE">League</option>
+                                <option value="KNOCKOUT">Knockout</option>
                                 <option value="QUARTER_FINAL">Quarter Final</option>
                                 <option value="SEMI_FINAL">Semi Final</option>
                                 <option value="FINAL">Grand Final</option>
@@ -1210,6 +1293,20 @@ export const TournamentDetail = ({ tournamentId, user, onBack, onStartMatch, onV
                                 <option value="">Select Team...</option>
                                 {tournament.teams.map(t => <option key={t.id} value={t.id}>{t.name}</option>)}
                             </select>
+                        </div>
+                        <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12, marginBottom: '1.2rem' }}>
+                            <div>
+                                <label style={{ display: 'block', fontSize: '0.85rem', marginBottom: '0.6rem', color: 'var(--text-secondary)' }}>Match Date</label>
+                                <input className="custom-textarea" type="date" required value={manualFixture.date || ''} min={tournament.startDate || undefined} max={tournament.endDate || undefined} onChange={e => setManualFixture({ ...manualFixture, date: e.target.value })} />
+                            </div>
+                            <div>
+                                <label style={{ display: 'block', fontSize: '0.85rem', marginBottom: '0.6rem', color: 'var(--text-secondary)' }}>Start Time</label>
+                                <input className="custom-textarea" type="time" value={manualFixture.time || ''} onChange={e => setManualFixture({ ...manualFixture, time: e.target.value })} />
+                            </div>
+                        </div>
+                        <div style={{ marginBottom: '1.2rem' }}>
+                            <label style={{ display: 'block', fontSize: '0.85rem', marginBottom: '0.6rem', color: 'var(--text-secondary)' }}>Ground / Venue</label>
+                            <input className="custom-textarea" type="text" value={manualFixture.venue || ''} placeholder="Ground name or location" onChange={e => setManualFixture({ ...manualFixture, venue: e.target.value })} />
                         </div>
                         {isGroupFormat && manualFixture.stage === 'GROUP_STAGE' && (
                             <div style={{ marginBottom: '1.5rem' }}>

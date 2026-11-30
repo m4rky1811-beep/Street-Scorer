@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { teamsDB, matchesDB, playersDB } from '../utils/db';
 import { Button, Input } from '../components/Common';
 import { generateId } from '../utils/utils';
@@ -23,7 +23,16 @@ const buildNewPlayerRecord = (name) => ({
     badges: []
 });
 
-export const MatchSetup = ({ onStartMatch, onNavigate, initialData }) => {
+const toDateInputValue = (value) => {
+    if (!value) return '';
+    if (typeof value === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(value)) return value;
+    const date = new Date(value);
+    if (Number.isNaN(date.getTime())) return '';
+    const localDate = new Date(date.getTime() - date.getTimezoneOffset() * 60000);
+    return localDate.toISOString().slice(0, 10);
+};
+
+export const MatchSetup = ({ onStartMatch, onNavigate, initialData, user, userProfile }) => {
     const [teams, setTeams] = useState([]);
     const [setupMode, setSetupMode] = useState(initialData?.team1?.id && initialData?.team2?.id ? 'saved' : 'quick');
     const [selectedTeamA, setSelectedTeamA] = useState(initialData?.team1?.id || '');
@@ -42,7 +51,12 @@ export const MatchSetup = ({ onStartMatch, onNavigate, initialData }) => {
     const [tossDecision, setTossDecision] = useState('');
     const [overs, setOvers] = useState(initialData?.overs || 20);
     const [oversError, setOversError] = useState('');
-    const [venue, setVenue] = useState('');
+    const [venue, setVenue] = useState(initialData?.venue || '');
+    const [matchDate, setMatchDate] = useState(toDateInputValue(initialData?.date));
+    const [startTime, setStartTime] = useState(initialData?.time || '');
+    const [ballType, setBallType] = useState(initialData?.ballType || '');
+    const matchDateInputRef = useRef(null);
+    const startTimeInputRef = useRef(null);
     const [startingMatch, setStartingMatch] = useState(false);
     const { resolvePlayers } = usePlayerMap();
 
@@ -65,6 +79,13 @@ export const MatchSetup = ({ onStartMatch, onNavigate, initialData }) => {
 
     const quickPlayersA = getManualPlayerNames(quickTeamA.playersText);
     const quickPlayersB = getManualPlayerNames(quickTeamB.playersText);
+
+    const openNativePicker = (inputRef) => {
+        const input = inputRef.current;
+        if (!input) return;
+        if (typeof input.showPicker === 'function') input.showPicker();
+        else { input.focus(); input.click(); }
+    };
 
     const quickTeamAData = {
         id: 'quick-team-a',
@@ -145,7 +166,7 @@ export const MatchSetup = ({ onStartMatch, onNavigate, initialData }) => {
         return { persistedTeamA, persistedTeamB };
     };
 
-    const handleStart = async () => {
+    const handleStart = async (scheduleOnly = false) => {
         if (setupMode === 'saved') {
             if (!selectedTeamA || !selectedTeamB || selectedTeamA === selectedTeamB) {
                 alert("Please select two different teams.");
@@ -155,13 +176,18 @@ export const MatchSetup = ({ onStartMatch, onNavigate, initialData }) => {
             return;
         }
 
-        const numericOvers = parseInt(overs, 10);
-        if (isNaN(numericOvers) || numericOvers < 1 || numericOvers > 50) {
-            alert("Invalid overs. Match must be between 1 and 50 overs.");
+        const numericOvers = Number(overs);
+        if (!Number.isSafeInteger(numericOvers) || numericOvers < 1) {
+            alert("Please enter a valid whole number of overs (at least 1).");
             return;
         }
 
-        if (!selectedStriker || !selectedNonStriker || selectedStriker === selectedNonStriker) {
+        if (!matchDate || !startTime || !venue.trim() || !ballType) {
+            alert('Please enter the match date, start time, ground / venue, and ball type.');
+            return;
+        }
+
+        if (!scheduleOnly && (!selectedStriker || !selectedNonStriker || selectedStriker === selectedNonStriker)) {
             alert("Please select two different opening batsmen.");
             return;
         }
@@ -185,6 +211,13 @@ export const MatchSetup = ({ onStartMatch, onNavigate, initialData }) => {
                 finalTeamA = quickTeams.persistedTeamA;
                 finalTeamB = quickTeams.persistedTeamB;
             }
+
+            const profilePhone = String(userProfile?.mobileNumber || user?.phoneNumber || '').replace(/\D/g, '').slice(-10);
+            const profileName = String(userProfile?.fullName || user?.displayName || '').trim().toLowerCase();
+            const knownPlayers = await playersDB.getAll();
+            const scheduledByPlayer = knownPlayers.find(player =>
+                profilePhone && String(player.phoneNumber || '').replace(/\D/g, '').slice(-10) === profilePhone
+            ) || knownPlayers.find(player => profileName && String(player.name || '').trim().toLowerCase() === profileName);
 
             const finalBattingTeam = (() => {
                 if (!tossWinner || !tossDecision) return finalTeamA;
@@ -219,17 +252,21 @@ export const MatchSetup = ({ onStartMatch, onNavigate, initialData }) => {
                 teamB: finalTeamB,
                 tossWinnerTeamId: tossWinner ? (tossWinner === teamA.id ? finalTeamA.id : finalTeamB.id) : '',
                 tossDecision,
-                oversPerInnings: Math.max(1, Math.min(50, numericOvers)),
+                oversPerInnings: numericOvers,
                 venue,
+                matchFormat: initialData?.matchFormat || 'CUSTOM',
+                ballType,
                 tournamentId: initialData?.tournamentId || null,
                 fixtureId: initialData?.fixtureId || null,
                 stage: initialData?.stage || 'LEAGUE',
-                ownerUid: initialData?.ownerUid || null,
+                ownerUid: initialData?.ownerUid || user?.uid || null,
+                scheduledByPlayerId: scheduledByPlayer?.id || null,
                 isPublic: initialData?.isPublic ?? true,
-                date: Date.now(),
-                status: 'LIVE',
+                date: new Date(`${matchDate}T${startTime}`).getTime(),
+                time: startTime,
+                status: scheduleOnly ? 'SCHEDULED' : 'LIVE',
                 currentInningsIndex: 0,
-                innings: [
+                innings: scheduleOnly ? [] : [
                     {
                         battingTeamId: finalBattingTeam.id,
                         bowlingTeamId: finalBowlingTeam.id,
@@ -249,14 +286,18 @@ export const MatchSetup = ({ onStartMatch, onNavigate, initialData }) => {
             };
 
             await matchesDB.save(match);
-            const { trackEvent, ANALYTICS_EVENTS } = await import('../utils/analytics');
-            trackEvent(ANALYTICS_EVENTS.MATCH_STARTED, {
-                teamA: finalTeamA.name,
-                teamB: finalTeamB.name,
-                overs: match.oversPerInnings,
-                mode: setupMode
-            });
-            onStartMatch(match);
+            if (scheduleOnly) {
+                window.alert('Match scheduled. Find it under Matches > Upcoming.');
+            } else {
+                const { trackEvent, ANALYTICS_EVENTS } = await import('../utils/analytics');
+                trackEvent(ANALYTICS_EVENTS.MATCH_STARTED, {
+                    teamA: finalTeamA.name,
+                    teamB: finalTeamB.name,
+                    overs: match.oversPerInnings,
+                    mode: setupMode
+                });
+                onStartMatch(match);
+            }
         } finally {
             setStartingMatch(false);
         }
@@ -359,10 +400,10 @@ export const MatchSetup = ({ onStartMatch, onNavigate, initialData }) => {
                 )}
 
                 <Input
-                    label="Overs (1-50)"
+                    label="Match Overs *"
                     type="number"
+                    id="match-overs"
                     min="1"
-                    max="50"
                     step="1"
                     value={overs}
                     onWheel={(e) => e.target.blur()}
@@ -373,12 +414,27 @@ export const MatchSetup = ({ onStartMatch, onNavigate, initialData }) => {
                         if (val === '') setOversError('Overs is required');
                         else if (isNaN(num)) setOversError('Please enter a valid number');
                         else if (num < 1) setOversError('Minimum 1 over required');
-                        else if (num > 50) setOversError('Maximum 50 overs allowed');
+                        else if (!Number.isSafeInteger(num)) setOversError('Enter a whole number of overs');
                         else if (val.includes('.')) setOversError('Overs must be a whole number');
                         else setOversError('');
                     }}
                 />
                 {oversError && <p style={{ color: 'var(--error)', fontSize: '0.8rem', marginTop: '-0.8rem', marginBottom: '1rem' }}>{oversError}</p>}
+
+                <div className="match-setup-field">
+                    <label className="match-setup-label" htmlFor="match-date">Match Date <span aria-hidden="true">*</span></label>
+                    <div className="match-setup-picker-row">
+                        <input ref={matchDateInputRef} id="match-date" className="match-setup-select" type="date" value={matchDate} onChange={e => setMatchDate(e.target.value)} required />
+                        <Button type="button" variant="secondary" onClick={() => openNativePicker(matchDateInputRef)}>Choose date</Button>
+                    </div>
+                </div>
+                <div className="match-setup-field">
+                    <label className="match-setup-label" htmlFor="match-time">Start Time <span aria-hidden="true">*</span></label>
+                    <div className="match-setup-picker-row">
+                        <input ref={startTimeInputRef} id="match-time" className="match-setup-select" type="time" value={startTime} onChange={e => setStartTime(e.target.value)} required />
+                        <Button type="button" variant="secondary" onClick={() => openNativePicker(startTimeInputRef)}>Choose time</Button>
+                    </div>
+                </div>
 
                 {teamA && teamB && (teamA.players || []).length > 0 && (teamB.players || []).length > 0 && (
                     <div className="match-setup-panel match-setup-panel-toss">
@@ -463,19 +519,39 @@ export const MatchSetup = ({ onStartMatch, onNavigate, initialData }) => {
                 )}
 
                 <Input
-                    label="Venue (Optional)"
+                    label="Ground / Venue *"
                     value={venue}
                     onChange={(e) => setVenue(e.target.value)}
                     placeholder="e.g. Lords, London"
                 />
 
-                <Button
-                    onClick={handleStart}
-                    disabled={startingMatch || (setupMode === 'saved' && teams.length < 2)}
-                    className="match-setup-start-btn"
-                >
-                    {startingMatch ? 'Starting Match...' : 'Start Match'}
-                </Button>
+                <div className="match-setup-field">
+                    <label className="match-setup-label" htmlFor="match-ball-type">Ball Type <span aria-hidden="true">*</span></label>
+                    <select id="match-ball-type" className="match-setup-select" value={ballType} onChange={e => setBallType(e.target.value)} required>
+                        <option value="">Select ball type...</option>
+                        <option value="TENNIS">Tennis Ball</option>
+                        <option value="LEATHER">Leather Ball</option>
+                    </select>
+                </div>
+
+                <div className="match-setup-actions">
+                    <Button
+                        onClick={() => handleStart(false)}
+                        disabled={startingMatch || (setupMode === 'saved' && teams.length < 2)}
+                        className="match-setup-start-btn"
+                    >
+                        {startingMatch ? 'Saving Match...' : 'Start Match'}
+                    </Button>
+                    <Button
+                        type="button"
+                        variant="secondary"
+                        onClick={() => handleStart(true)}
+                        disabled={startingMatch || (setupMode === 'saved' && teams.length < 2)}
+                        className="match-setup-start-btn match-setup-schedule-btn"
+                    >
+                        {startingMatch ? 'Saving Match...' : 'Schedule Match'}
+                    </Button>
+                </div>
             </div>
         </div>
     );

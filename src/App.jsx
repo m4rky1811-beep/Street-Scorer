@@ -135,6 +135,7 @@ function App() {
       setCurrentScreen('player-profile');
     } else if (result.type === 'Team') {
       setSearchTeamId(result.item.id);
+      setTeamsForCurrentPlayer(false);
       setCurrentScreen('teams');
     } else if (result.type === 'Tournament') {
       setSelectedTournament(result.item);
@@ -146,8 +147,27 @@ function App() {
     }
   };
 
-  const handleNotificationClick = () => {
-    window.alert("Notifications will be available once you sign in and sync match updates.");
+  const handleNotificationClick = async () => {
+    try {
+      await initDB();
+      const [matches, tournaments] = await Promise.all([matchesDB.getAll(), tournamentsDB.getAll()]);
+      const now = new Date();
+      const scheduled = (matches || []).filter(match =>
+        ['SCHEDULED', 'UPCOMING'].includes(match.status) && (!match.date || new Date(match.date) >= new Date(now.toDateString()))
+      );
+      const fixtures = (tournaments || []).flatMap(tournament => (tournament.fixtures || [])
+        .filter(fixture => ['SCHEDULED', 'UPCOMING'].includes(fixture.status) && (!fixture.date || new Date(fixture.date) >= new Date(now.toDateString())))
+        .map(fixture => ({ ...fixture, teamA: fixture.teamA || { name: fixture.teamAName }, teamB: fixture.teamB || { name: fixture.teamBName }, tournamentName: tournament.name })));
+      const upcoming = [...scheduled, ...fixtures].sort((a, b) => new Date(a.date || 0) - new Date(b.date || 0));
+      if (!upcoming.length) {
+        window.alert('No upcoming scheduled matches.');
+        return;
+      }
+      window.alert(`Upcoming matches:\n${upcoming.slice(0, 8).map(match => `${match.teamA?.name || 'Team A'} vs ${match.teamB?.name || 'Team B'}${match.date ? ` · ${new Date(match.date).toLocaleDateString()}` : ''}${match.time ? ` at ${match.time}` : ''}`).join('\n')}`);
+    } catch (error) {
+      console.error('Could not load scheduled match notifications:', error);
+      window.alert('Could not load scheduled matches. Please try again.');
+    }
   };
   const [joinData, setJoinData] = useState(initialJoinData);
   const [currentScreen, setCurrentScreen] = useState(initialJoinData ? 'join-team' : 'welcome');
@@ -164,6 +184,9 @@ function App() {
   const [authInitialized, setAuthInitialized] = useState(false);
   const [pendingMigration, setPendingMigration] = useState(false);
   const [recentMatches, setRecentMatches] = useState([]);
+  const [historyViewMode, setHistoryViewMode] = useState('area');
+  const [matchesReturnScreen, setMatchesReturnScreen] = useState('history');
+  const [teamsForCurrentPlayer, setTeamsForCurrentPlayer] = useState(false);
   const [shouldDownloadScorecard, setShouldDownloadScorecard] = useState(false);
   const [animationsEnabled, setAnimationsEnabled] = useState(() => {
     try {
@@ -224,10 +247,29 @@ function App() {
     const loadRecents = async () => {
       try {
         await initDB();
-        const allMatches = await matchesDB.getAll();
+        const [allMatches, player] = await Promise.all([
+          matchesDB.getAll(),
+          userProfile?.mobileNumber ? playersDB.getByPhoneNumber(userProfile.mobileNumber) : Promise.resolve(null)
+        ]);
         if (!mounted) return;
+        const playerId = player?.id;
         const completed = (allMatches || [])
-          .filter(m => m.status === 'COMPLETED')
+          .filter(match => {
+            if (match.status !== 'COMPLETED' || !playerId) return false;
+            return (match.innings || []).some(innings => {
+              const batted = (innings.battingStats || []).some(stat =>
+                stat.id === playerId && (Number(stat.balls) > 0 || stat.dismissed)
+              );
+              const bowled = (innings.bowlingStats || []).some(stat =>
+                stat.id === playerId && (Number(stat.overs) > 0 || Number(stat.totalBalls) > 0 || Number(stat.wickets) > 0)
+              );
+              const fielded = (innings.balls || []).some(ball =>
+                ball.strikerId === playerId || ball.bowlerId === playerId ||
+                ball.fielderId === playerId || ball.assistId === playerId
+              );
+              return batted || bowled || fielded;
+            });
+          })
           .sort((a, b) => new Date(b.date) - new Date(a.date))
           .slice(0, 3);
         setRecentMatches(completed);
@@ -239,7 +281,7 @@ function App() {
     return () => {
       mounted = false;
     };
-  }, []);
+  }, [userProfile?.mobileNumber]);
 
   useEffect(() => {
     if (!pendingSharedMatchId) return;
@@ -252,7 +294,7 @@ function App() {
           if (sharedMatch) {
             setViewedMatch(sharedMatch);
             setSelectedTeamId(sharedMatch.teamA?.id || sharedMatch.teamB?.id || null);
-            setCurrentScreen('match-summary');
+            setCurrentScreen(['LIVE', 'SCHEDULED', 'UPCOMING'].includes(sharedMatch.status) ? 'scorecard' : 'match-summary');
           } else {
             window.alert("Shared match could not be loaded.");
           }
@@ -409,6 +451,24 @@ function App() {
     setCurrentScreen('match-setup');
   };
 
+  const renderMatchesPage = (viewMode) => (
+    <History user={user} userProfile={userProfile} viewMode={viewMode} onSelectMatch={(match, teamId) => {
+      setMatchesReturnScreen(currentScreen);
+      setViewedMatch(match);
+      setSelectedTeamId(teamId || null);
+      if (currentScreen === 'my-matches') {
+        setCurrentScreen('scorecard');
+      } else if (match.status === 'LIVE') {
+        setActiveMatch(match);
+        setCurrentScreen('scoring');
+      } else if (match.status === 'SCHEDULED' || match.status === 'UPCOMING') {
+        setCurrentScreen('scorecard');
+      } else {
+        setCurrentScreen('match-summary');
+      }
+    }} />
+  );
+
   const renderScreen = () => {
     switch (currentScreen) {
     case 'sign-in':
@@ -422,7 +482,7 @@ function App() {
         const isEntryMode = !activeMatch || activeMatch.status !== 'LIVE';
         const actionItems = [
           { title: 'Create Tournament', subtitle: 'Local Leagues', icon: '🏆', color: '#00C853', onClick: () => { setTournamentMatchData(null); setCurrentScreen('tournaments'); } },
-          { title: 'My Matches', subtitle: 'History & Logs', icon: '📅', color: '#FF7043', onClick: () => setCurrentScreen('history') },
+          { title: 'My Matches', subtitle: 'History & Logs', icon: '📅', color: '#FF7043', onClick: () => setCurrentScreen('my-matches') },
           { title: 'My Teams', subtitle: 'Roster & Stats', icon: '👥', color: '#8B5CF6', onClick: () => setCurrentScreen('teams') },
           { title: 'Stats & Performance', subtitle: 'Player Analytics', icon: '📊', color: '#3B82F6', onClick: () => setCurrentScreen('my-profile') },
           { title: 'Grounds', subtitle: 'Venues & Turfs', icon: '📍', color: '#0E7A3D', onClick: () => setIsSideMenuOpen(true) }
@@ -446,7 +506,10 @@ function App() {
                 <button
                   key={action.title}
                   className="home-action-card"
-                  onClick={action.onClick}
+                  onClick={() => {
+                    if (action.title === 'My Teams') setTeamsForCurrentPlayer(true);
+                    action.onClick();
+                  }}
                   type="button"
                 >
                   <div className="home-action-icon">{action.icon}</div>
@@ -461,7 +524,7 @@ function App() {
             <section className="home-recent-section">
               <div className="home-section-heading">
                 <h3>Recent Matches</h3>
-                <button type="button" className="text-link" onClick={() => setCurrentScreen('history')}>View All</button>
+                <button type="button" className="text-link" onClick={() => { setHistoryViewMode('played'); setCurrentScreen('history'); }}>View All</button>
               </div>
               <div className="home-recent-list">
                 {recentMatches.length === 0 ? (
@@ -516,6 +579,8 @@ function App() {
         />;
       case 'teams':
         return <TeamList
+          playerOnly={teamsForCurrentPlayer}
+          userProfile={userProfile}
           selectedTeamId={searchTeamId}
           onSelectTeam={() => { /* setViewedTeam(team); */ setCurrentScreen('team-detail'); }}
           onAddTeam={() => { setEditingTeam(null); /* setIsTeamLocked(false); */ setCurrentScreen('team-form'); }}
@@ -537,6 +602,8 @@ function App() {
           onStartMatch={handleStartMatch}
           onNavigate={setCurrentScreen}
           initialData={tournamentMatchData}
+          user={user}
+          userProfile={userProfile}
         />;
       case 'scoring':
         if (activeMatch && activeMatch.status === 'COMPLETED') {
@@ -574,7 +641,7 @@ function App() {
               setCurrentScreen('scorecard');
             }}
             onDownloadScorecard={() => { setShouldDownloadScorecard(true); setCurrentScreen('scorecard'); }}
-            onBack={() => { setViewedMatch(null); setSelectedTeamId(null); setCurrentScreen('history'); }}
+            onBack={() => { setViewedMatch(null); setSelectedTeamId(null); setCurrentScreen(matchesReturnScreen); }}
             onBackToTournament={viewedMatch.tournamentId ? () => {
               setCurrentScreen('tournament-detail');
               setViewedMatch(null);
@@ -591,24 +658,28 @@ function App() {
           onSelectPlayer={(id) => { setViewedPlayerId(id); setCurrentScreen('player-profile'); }}
           onBack={() => {
             setShouldDownloadScorecard(false);
-            if (activeMatch && viewedMatch && activeMatch.id === viewedMatch.id && activeMatch.status === 'COMPLETED') {
+            if (matchesReturnScreen === 'my-matches') {
+              setCurrentScreen('my-matches');
+            } else if (activeMatch && viewedMatch && activeMatch.id === viewedMatch.id && activeMatch.status === 'COMPLETED') {
               setCurrentScreen('scoring');
             } else if (viewedMatch && viewedMatch.status === 'COMPLETED') {
               setCurrentScreen('match-summary');
+            } else if (viewedMatch && ['SCHEDULED', 'UPCOMING'].includes(viewedMatch.status)) {
+              setCurrentScreen(matchesReturnScreen);
             } else {
               setCurrentScreen('scoring');
             }
           }} />;
       case 'history':
-        return <History user={user} userProfile={userProfile} onSelectMatch={(match, teamId) => {
-          setViewedMatch(match);
-          setSelectedTeamId(teamId || null);
-          setCurrentScreen('match-summary');
-        }} />;
+        return renderMatchesPage(historyViewMode);
+      case 'my-matches':
+        return renderMatchesPage('player');
       case 'auction':
         return <Auction onHome={() => setCurrentScreen('welcome')} />;
       case 'tournaments':
         return <Tournaments
+          user={user}
+          userProfile={userProfile}
           onSelectTournament={(tour) => {
             setSelectedTournament(tour);
             setCurrentScreen('tournament-detail');
@@ -618,6 +689,7 @@ function App() {
         return <TournamentDetail
           tournamentId={selectedTournament?.id}
           user={user}
+          userProfile={userProfile}
           onBack={() => setCurrentScreen('tournaments')}
           onStartMatch={(matchData) => {
             setTournamentMatchData(matchData);
@@ -766,7 +838,16 @@ function App() {
         onClose={() => setIsSideMenuOpen(false)}
         user={user}
         userProfile={userProfile}
-        onNavigate={setCurrentScreen}
+        onStartMatch={handleStartMatch}
+        onNavigate={(screen) => {
+          if (screen === 'history') {
+            setHistoryViewMode('player');
+            setCurrentScreen('my-matches');
+            return;
+          }
+          if (screen === 'teams') setTeamsForCurrentPlayer(false);
+          setCurrentScreen(screen);
+        }}
         activeMatch={activeMatch}
         isPro={isPro}
         onTogglePro={handleTogglePro}
@@ -897,7 +978,7 @@ function App() {
             </svg>
             <span>Home</span>
           </button>
-          <button className={`nav-item ${currentScreen === 'history' ? 'active' : ''}`} onClick={() => { setTournamentMatchData(null); setCurrentScreen('history'); }}>
+          <button className={`nav-item ${currentScreen === 'history' ? 'active' : ''}`} onClick={() => { setTournamentMatchData(null); setHistoryViewMode('area'); setCurrentScreen('history'); }}>
             <svg className="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><circle cx="12" cy="12" r="10"></circle><polyline points="12 6 12 12 16 14"></polyline></svg>
             <span>Matches</span>
           </button>
