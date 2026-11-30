@@ -122,10 +122,14 @@ export const SideMenu = ({
         const includedMatchIds = new Set();
 
         (tournaments || []).forEach(tournament => {
+          const isOrganizer = Boolean(user?.uid && tournament.ownerUid === user.uid);
           const tournamentTeams = tournament.teams || [];
           const tournamentTeamById = new Map(tournamentTeams.map(team => [team.id, team]));
           (tournament.fixtures || []).forEach(fixture => {
-            if (!linkedPlayer || (!playerTeamIds.has(fixture.team1Id) && !playerTeamIds.has(fixture.team2Id))) return;
+            const isParticipatingPlayer = Boolean(
+              linkedPlayer && (playerTeamIds.has(fixture.team1Id) || playerTeamIds.has(fixture.team2Id))
+            );
+            if (!isOrganizer && !isParticipatingPlayer) return;
             const associatedMatch = (matches || []).find(match => match.fixtureId === fixture.id || match.id === fixture.matchId);
             if (associatedMatch && ['LIVE', 'COMPLETED'].includes(associatedMatch.status)) return;
             const team1 = tournamentTeamById.get(fixture.team1Id) || teamById.get(fixture.team1Id);

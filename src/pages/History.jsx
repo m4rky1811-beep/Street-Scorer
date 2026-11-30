@@ -109,14 +109,17 @@ export const History = ({ onSelectMatch, user, userProfile }) => {
 
             if (user) {
                 const player = await playersDB.resolveForUser(user, userProfile);
-                if (!player?.id) {
+                completedMatches = completedMatches.filter(match =>
+                    match.ownerUid === user.uid ||
+                    (player?.id && getMatchPlayerIds(match).has(player.id) && (!match.ownerUid || match.ownerUid === user.uid))
+                );
+
+                if (completedMatches.length === 0 && !player?.id) {
                     const normalizedMobile = normalizePhone(userProfile?.mobileNumber);
                     setMatches([]);
                     setFilterState(!userProfile?.linkedPlayerId && !normalizedMobile ? 'missing-mobile' : 'player-not-found');
                     return;
                 }
-
-                completedMatches = completedMatches.filter(match => getMatchPlayerIds(match).has(player.id));
             }
 
             setMatches(completedMatches);
@@ -247,7 +250,7 @@ export const History = ({ onSelectMatch, user, userProfile }) => {
             <EmptyState
                 icon="History"
                 title={user ? "No played matches found yet." : "No completed matches yet."}
-                description={user ? "Completed matches linked to your mobile number will appear here." : "Once you finish a match, it will appear here."}
+                description={user ? "Completed matches you scored or played in will appear here." : "Once you finish a match, it will appear here."}
             />
         );
     }
