@@ -1,8 +1,17 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { teamsDB, matchesDB, playersDB } from '../utils/db';
 import { Button, Input } from '../components/Common';
 import { generateId } from '../utils/utils';
 import { usePlayerMap } from '../hooks/usePlayers';
+
+const toDateInputValue = (value) => {
+    const parsed = value ? new Date(value) : new Date();
+    const safeDate = Number.isNaN(parsed.getTime()) ? new Date() : parsed;
+    const year = safeDate.getFullYear();
+    const month = String(safeDate.getMonth() + 1).padStart(2, '0');
+    const day = String(safeDate.getDate()).padStart(2, '0');
+    return `${year}-${month}-${day}`;
+};
 
 const getManualPlayerNames = (value) =>
     value
@@ -42,8 +51,24 @@ export const MatchSetup = ({ onStartMatch, onNavigate, initialData }) => {
     const [tossDecision, setTossDecision] = useState('');
     const [overs, setOvers] = useState(initialData?.overs || 20);
     const [oversError, setOversError] = useState('');
-    const [venue, setVenue] = useState('');
+    const [venue, setVenue] = useState(initialData?.venue || initialData?.groundName || initialData?.groundLocation || '');
+    const [matchDate, setMatchDate] = useState(() => toDateInputValue(initialData?.date || Date.now()));
+    const [startTime, setStartTime] = useState(initialData?.time || '');
+    const [ballType, setBallType] = useState(initialData?.ballType || 'Tennis');
+    const dateInputRef = useRef(null);
+    const timeInputRef = useRef(null);
     const [startingMatch, setStartingMatch] = useState(false);
+
+    const openNativePicker = (inputRef) => {
+        const el = inputRef?.current;
+        if (!el) return;
+        try {
+            if (typeof el.showPicker === 'function') el.showPicker();
+            else el.focus();
+        } catch {
+            el.focus();
+        }
+    };
     const [currentStep, setCurrentStep] = useState(0);
     const [stepError, setStepError] = useState('');
     const { resolvePlayers } = usePlayerMap();
@@ -233,6 +258,11 @@ export const MatchSetup = ({ onStartMatch, onNavigate, initialData }) => {
                 ? quickPlayerIdMap[selectedNonStriker]
                 : selectedNonStriker;
 
+            const parsedMatchDate = matchDate ? new Date(`${matchDate}T${startTime || '00:00'}`) : null;
+            const matchTimestamp = parsedMatchDate && !Number.isNaN(parsedMatchDate.getTime())
+                ? parsedMatchDate.getTime()
+                : Date.now();
+
             const match = {
                 id: generateId(),
                 teamA: finalTeamA,
@@ -241,12 +271,14 @@ export const MatchSetup = ({ onStartMatch, onNavigate, initialData }) => {
                 tossDecision,
                 oversPerInnings: Math.max(1, Math.min(50, numericOvers)),
                 venue,
+                time: startTime,
+                ballType,
                 tournamentId: initialData?.tournamentId || null,
                 fixtureId: initialData?.fixtureId || null,
                 stage: initialData?.stage || 'LEAGUE',
                 ownerUid: initialData?.ownerUid || null,
                 isPublic: initialData?.isPublic ?? true,
-                date: Date.now(),
+                date: matchTimestamp,
                 status: 'LIVE',
                 currentInningsIndex: 0,
                 innings: [
@@ -440,6 +472,46 @@ export const MatchSetup = ({ onStartMatch, onNavigate, initialData }) => {
                         }} />
                     {oversError && <p className="match-wizard-error">{oversError}</p>}
                     <Input id="match-venue" label="Venue (Optional)" value={venue} onChange={(event) => setVenue(event.target.value)} placeholder="e.g. Lords, London" />
+                    <div className="match-setup-two-col">
+                        <div className="match-setup-field">
+                            <label className="match-setup-label" htmlFor="match-date">Match Date</label>
+                            <input
+                                ref={dateInputRef}
+                                id="match-date"
+                                type="date"
+                                className="form-control match-setup-select"
+                                value={matchDate}
+                                onClick={() => openNativePicker(dateInputRef)}
+                                onChange={(event) => setMatchDate(event.target.value)}
+                            />
+                        </div>
+                        <div className="match-setup-field">
+                            <label className="match-setup-label" htmlFor="match-start-time">Start Time (Optional)</label>
+                            <input
+                                ref={timeInputRef}
+                                id="match-start-time"
+                                type="time"
+                                className="form-control match-setup-select"
+                                value={startTime}
+                                onClick={() => openNativePicker(timeInputRef)}
+                                onChange={(event) => setStartTime(event.target.value)}
+                            />
+                        </div>
+                    </div>
+                    <div className="match-setup-field">
+                        <label className="match-setup-label" htmlFor="match-ball-type">Ball Type</label>
+                        <select
+                            id="match-ball-type"
+                            className="form-control match-setup-select"
+                            value={ballType}
+                            onChange={(event) => setBallType(event.target.value)}
+                        >
+                            <option value="Tennis">Tennis</option>
+                            <option value="Leather">Leather</option>
+                            <option value="Synthetic">Synthetic</option>
+                            <option value="Other">Other</option>
+                        </select>
+                    </div>
                     <p className="match-setup-helper">Other match options keep their existing defaults.</p>
                 </div>}
 
@@ -487,7 +559,7 @@ export const MatchSetup = ({ onStartMatch, onNavigate, initialData }) => {
                         <p>{(setupMode === 'saved' ? getResolvedPlayers(team) : team?.players || []).map(player => player.name).join(' · ') || 'No players added'}</p>
                     </section>)}
                     <section className="match-wizard-review-card match-wizard-review-settings">
-                        <div className="match-wizard-review-heading"><div><span>Match settings</span><strong>{overs} overs</strong></div><Button type="button" variant="secondary" className="match-wizard-edit-btn" onClick={() => setCurrentStep(2)}>Edit</Button></div><p>{venue.trim() || 'Venue not set'}</p>
+                        <div className="match-wizard-review-heading"><div><span>Match settings</span><strong>{overs} overs</strong></div><Button type="button" variant="secondary" className="match-wizard-edit-btn" onClick={() => setCurrentStep(2)}>Edit</Button></div><p>{venue.trim() || 'Venue not set'} · {matchDate}{startTime ? ` ${startTime}` : ''} · {ballType} ball</p>
                     </section>
                     <section className="match-wizard-review-card match-wizard-review-settings">
                         <div className="match-wizard-review-heading"><div><span>Toss & opening players</span><strong>{tossWinner && tossDecision ? `${tossWinner === teamA?.id ? teamA?.name : teamB?.name} · ${tossDecision}` : 'Not set · Team A bats first'}</strong></div><Button type="button" variant="secondary" className="match-wizard-edit-btn" onClick={() => setCurrentStep(3)}>Edit</Button></div>

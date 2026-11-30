@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useRef, useCallback } from 'react';
 import './SideMenu.css';
-import { matchesDB, playersDB, teamsDB, tournamentsDB } from '../utils/db';
+import { matchesDB, playersDB, teamsDB, tournamentsDB, getScopeEpoch } from '../utils/db';
 
 const getPlayerIdsFromTeam = (team) => (team?.players || [])
   .map(player => typeof player === 'string' ? player : player?.id)
@@ -26,6 +26,7 @@ export const SideMenu = ({
   onClose,
   user,
   userProfile,
+  onStartMatch,
   onNavigate,
   activeMatch,
   isPro,
@@ -41,23 +42,80 @@ export const SideMenu = ({
   const [playerSchedule, setPlayerSchedule] = useState({ loading: false, linked: false, playerName: '', matches: [] });
   const searchActionHandlers = useRef(null);
 
+  const startScheduledMatch = async (matchId) => {
+    const startEpoch = getScopeEpoch();
+    try {
+      const match = await matchesDB.getById(matchId);
+      if (getScopeEpoch() !== startEpoch) return;
+      if (!match || !['SCHEDULED', 'UPCOMING'].includes(match.status)) return;
+
+      const teamAPlayers = (match.teamA?.players || []).map(player => typeof player === 'string' ? { id: player, name: player } : player);
+      const teamBPlayers = (match.teamB?.players || []).map(player => typeof player === 'string' ? { id: player, name: player } : player);
+      if (teamAPlayers.length < 2 || teamBPlayers.length < 2) {
+        window.alert('Both teams need at least two players before this match can start.');
+        return;
+      }
+
+      const teamAId = match.teamA.id;
+      const teamBId = match.teamB.id;
+      const tossWinnerId = match.tossWinnerTeamId;
+      const battingTeam = tossWinnerId && match.tossDecision
+        ? (match.tossDecision === 'Bat'
+          ? (tossWinnerId === teamAId ? match.teamA : match.teamB)
+          : (tossWinnerId === teamAId ? match.teamB : match.teamA))
+        : match.teamA;
+      const bowlingTeam = battingTeam.id === teamAId ? match.teamB : match.teamA;
+      const battingPlayers = (battingTeam.players || []).map(player => typeof player === 'string' ? { id: player, name: player } : player);
+      const bowlingPlayers = (bowlingTeam.players || []).map(player => typeof player === 'string' ? { id: player, name: player } : player);
+      const liveMatch = {
+        ...match,
+        status: 'LIVE',
+        currentInningsIndex: 0,
+        innings: [{
+          battingTeamId: battingTeam.id,
+          bowlingTeamId: bowlingTeam.id,
+          totalRuns: 0,
+          totalWickets: 0,
+          totalBalls: 0,
+          balls: [],
+          battingStats: battingPlayers.map(player => ({ id: player.id || player.name, name: player.name || 'Unknown', runs: 0, balls: 0, fours: 0, sixes: 0, dismissed: false })),
+          bowlingStats: bowlingPlayers.map(player => ({ id: player.id || player.name, name: player.name || 'Unknown', overs: 0, maidens: 0, runs: 0, wickets: 0 })),
+          strikerId: battingPlayers[0].id || battingPlayers[0].name,
+          nonStrikerId: battingPlayers[1].id || battingPlayers[1].name,
+          currentBowlerId: null,
+          lastWicketScore: 0,
+          ballsAtLastWicket: 0
+        }]
+      };
+
+      if (getScopeEpoch() !== startEpoch) return;
+      await matchesDB.save(liveMatch);
+      if (getScopeEpoch() !== startEpoch) return;
+
+      setActiveModal(null);
+      onClose();
+      onStartMatch?.(liveMatch);
+    } catch (error) {
+      if (getScopeEpoch() !== startEpoch) return;
+      console.error('Failed to start scheduled match:', error);
+      window.alert('Could not start this scheduled match. Please try again.');
+    }
+  };
+
   useEffect(() => {
     if (activeModal !== 'schedule') return undefined;
     let cancelled = false;
+    const runEpoch = getScopeEpoch();
     const loadPlayerSchedule = async () => {
       setPlayerSchedule({ loading: true, linked: false, playerName: '', matches: [] });
       try {
         const [linkedPlayer, teams, tournaments, matches] = await Promise.all([
           playersDB.resolveForUser(user, userProfile), teamsDB.getAll(), tournamentsDB.getAll(), matchesDB.getAll()
         ]);
-
-        if (!linkedPlayer) {
-          if (!cancelled) setPlayerSchedule({ loading: false, linked: false, playerName: userProfile?.fullName || user?.displayName || '', matches: [] });
-          return;
-        }
+        if (cancelled || getScopeEpoch() !== runEpoch) return;
 
         const playerTeamIds = new Set((teams || [])
-          .filter(team => getPlayerIdsFromTeam(team).includes(linkedPlayer.id))
+          .filter(team => linkedPlayer && getPlayerIdsFromTeam(team).includes(linkedPlayer.id))
           .map(team => team.id));
         const teamById = new Map((teams || []).map(team => [team.id, team]));
         const upcoming = [];
@@ -67,7 +125,7 @@ export const SideMenu = ({
           const tournamentTeams = tournament.teams || [];
           const tournamentTeamById = new Map(tournamentTeams.map(team => [team.id, team]));
           (tournament.fixtures || []).forEach(fixture => {
-            if (!playerTeamIds.has(fixture.team1Id) && !playerTeamIds.has(fixture.team2Id)) return;
+            if (!linkedPlayer || (!playerTeamIds.has(fixture.team1Id) && !playerTeamIds.has(fixture.team2Id))) return;
             const associatedMatch = (matches || []).find(match => match.fixtureId === fixture.id || match.id === fixture.matchId);
             if (associatedMatch && ['LIVE', 'COMPLETED'].includes(associatedMatch.status)) return;
             const team1 = tournamentTeamById.get(fixture.team1Id) || teamById.get(fixture.team1Id);
@@ -77,8 +135,9 @@ export const SideMenu = ({
               title: `${team1?.name || 'Team'} vs ${team2?.name || 'Team'}`,
               competition: tournament.name,
               stage: fixture.label || fixture.groupName || String(fixture.stage || '').replaceAll('_', ' '),
-              date: fixture.date || associatedMatch?.date || tournament.date,
-              venue: fixture.venue || associatedMatch?.venue || tournament.venue || ''
+              date: fixture.date || associatedMatch?.date || tournament.startDate || tournament.date,
+              time: fixture.time || associatedMatch?.time || '',
+              venue: fixture.venue || associatedMatch?.venue || tournament.groundName || tournament.groundLocation || tournament.venue || ''
             });
             if (associatedMatch?.id) includedMatchIds.add(associatedMatch.id);
           });
@@ -88,13 +147,17 @@ export const SideMenu = ({
           if (includedMatchIds.has(match.id) || match.fixtureId || !['SCHEDULED', 'UPCOMING'].includes(match.status)) return;
           const teamAId = match.teamA?.id;
           const teamBId = match.teamB?.id;
-          if (!playerTeamIds.has(teamAId) && !playerTeamIds.has(teamBId)) return;
+          const scheduledByCurrentPlayer = (user?.uid && match.ownerUid === user.uid)
+            || (linkedPlayer && match.scheduledByPlayerId === linkedPlayer.id);
+          if (!scheduledByCurrentPlayer && (!linkedPlayer || (!playerTeamIds.has(teamAId) && !playerTeamIds.has(teamBId)))) return;
           upcoming.push({
             id: match.id,
+            canStart: true,
             title: `${match.teamA?.name || 'Team A'} vs ${match.teamB?.name || 'Team B'}`,
             competition: match.tournamentName || 'Scheduled Match',
             stage: match.stage ? String(match.stage).replaceAll('_', ' ') : 'Upcoming',
             date: match.date,
+            time: match.time || '',
             venue: match.venue || ''
           });
         });
@@ -104,10 +167,19 @@ export const SideMenu = ({
           const timeB = b.date ? new Date(b.date).getTime() : Infinity;
           return timeA - timeB;
         });
-        if (!cancelled) setPlayerSchedule({ loading: false, linked: true, playerName: linkedPlayer.name, matches: upcoming });
+        if (!cancelled && getScopeEpoch() === runEpoch) {
+          setPlayerSchedule({
+            loading: false,
+            linked: Boolean(linkedPlayer),
+            playerName: linkedPlayer?.name || userProfile?.fullName || user?.displayName || '',
+            matches: upcoming
+          });
+        }
       } catch (error) {
         console.error('Failed to load player match schedule:', error);
-        if (!cancelled) setPlayerSchedule({ loading: false, linked: false, playerName: '', matches: [] });
+        if (!cancelled && getScopeEpoch() === runEpoch) {
+          setPlayerSchedule({ loading: false, linked: false, playerName: '', matches: [] });
+        }
       }
     };
     loadPlayerSchedule();
@@ -821,9 +893,9 @@ export const SideMenu = ({
             <div className="side-modal-body">
               {playerSchedule.loading ? (
                 <p>Loading upcoming matches...</p>
-              ) : !playerSchedule.linked ? (
+              ) : !playerSchedule.linked && playerSchedule.matches.length === 0 ? (
                 <div className="glass-card" style={{ padding: '16px', textAlign: 'center' }}>
-                  <p style={{ margin: 0 }}>Link your player profile with the mobile number on your player record to see its upcoming matches.</p>
+                  <p style={{ margin: 0 }}>Link your player profile to see your upcoming matches.</p>
                 </div>
               ) : playerSchedule.matches.length === 0 ? (
                 <div className="glass-card" style={{ padding: '16px', textAlign: 'center' }}>
@@ -831,19 +903,40 @@ export const SideMenu = ({
                 </div>
               ) : (
                 <div style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
-                  <div style={{ fontSize: '0.85rem', color: '#cbd5e1', marginBottom: '2px' }}>
-                    Upcoming matches for <strong style={{ color: '#f8fafc' }}>{playerSchedule.playerName}</strong>
-                  </div>
+                  {playerSchedule.playerName && (
+                    <div style={{ fontSize: '0.85rem', color: '#cbd5e1', marginBottom: '2px' }}>
+                      Upcoming matches for <strong style={{ color: '#f8fafc' }}>{playerSchedule.playerName}</strong>
+                    </div>
+                  )}
                   {playerSchedule.matches.map(match => (
                     <div key={match.id} className="glass-card" style={{ padding: '14px', borderLeft: '4px solid #0d9488' }}>
                       <div style={{ display: 'flex', justifyContent: 'space-between', gap: '12px', fontSize: '0.75rem', color: '#5eead4', fontWeight: 600 }}>
                         <span>{[match.competition, match.stage].filter(Boolean).join(' · ')}</span>
-                        <span>{formatScheduleDate(match.date)}</span>
+                        <span>{[formatScheduleDate(match.date), match.time].filter(Boolean).join(' · ')}</span>
                       </div>
                       <div style={{ fontSize: '1rem', fontWeight: 700, margin: '8px 0', color: '#f8fafc' }}>
                         {match.title}
                       </div>
-                      {match.venue && <div style={{ fontSize: '0.8rem', color: '#cbd5e1' }}>Venue: {match.venue}</div>}
+                      {match.venue && <div style={{ fontSize: '0.8rem', color: '#cbd5e1', marginBottom: match.canStart ? '10px' : 0 }}>Venue: {match.venue}</div>}
+                      {match.canStart && (
+                        <button
+                          type="button"
+                          onClick={() => startScheduledMatch(match.id)}
+                          style={{
+                            marginTop: '6px',
+                            padding: '8px 14px',
+                            borderRadius: '8px',
+                            border: 'none',
+                            background: '#0d9488',
+                            color: '#ffffff',
+                            fontWeight: 700,
+                            fontSize: '0.82rem',
+                            cursor: 'pointer'
+                          }}
+                        >
+                          Start Match
+                        </button>
+                      )}
                     </div>
                   ))}
                 </div>

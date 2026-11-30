@@ -12,7 +12,7 @@ export const Scorecard = ({ match, selectedTeamId, onBack, downloadOnMount, onDo
             if (match.status === 'LIVE') {
                 setActiveInnings(match.currentInningsIndex);
             } else if (selectedTeamId) {
-                const index = match.innings.findIndex(inn => inn.battingTeamId === selectedTeamId);
+                const index = (match.innings || []).findIndex(inn => inn.battingTeamId === selectedTeamId);
                 if (index !== -1) setActiveInnings(index);
                 else setActiveInnings(0);
             } else {
@@ -48,6 +48,8 @@ export const Scorecard = ({ match, selectedTeamId, onBack, downloadOnMount, onDo
             </EmptyState>
         );
     }
+
+    const innings = match.innings || [];
 
     const calculateStats = (innings) => {
         const battingStats = {};
@@ -182,7 +184,7 @@ export const Scorecard = ({ match, selectedTeamId, onBack, downloadOnMount, onDo
                 position: 'relative',
                 zIndex: 1
             }}>
-                {match.innings.map((inn, idx) => {
+                {innings.map((inn, idx) => {
                     const team = inn.battingTeamId === match.teamA.id ? match.teamA : match.teamB;
                     const isActive = activeInnings === idx;
                     return (
@@ -214,7 +216,7 @@ export const Scorecard = ({ match, selectedTeamId, onBack, downloadOnMount, onDo
                 <div className="pdf-only-label">Official Match Report</div>
                 <div className="pdf-header" style={{ textAlign: 'center', padding: '20px 0' }}>
                     <h1 style={{ margin: '0 0 15px 0', fontSize: '1.5rem', color: 'var(--primary)' }}>
-                        {match.result || 'Match in Progress'}
+                        {match.result || (['SCHEDULED', 'UPCOMING'].includes(match.status) ? 'Scheduled Match' : 'Match in Progress')}
                     </h1>
                     <div className="match-meta" style={{ display: 'flex', justifyContent: 'center', gap: '20px', opacity: 0.7, fontSize: '0.85rem' }}>
                         <span>📍 {match.venue || 'Local Ground'}</span>
@@ -222,7 +224,12 @@ export const Scorecard = ({ match, selectedTeamId, onBack, downloadOnMount, onDo
                     </div>
                 </div>
 
-                {match.innings.map((inn, idx) => {
+                {innings.length === 0 ? (
+                    <div style={{ padding: '24px', textAlign: 'center', color: 'var(--text-secondary)' }}>
+                        <h3 style={{ marginTop: 0 }}>Scorecard not available yet</h3>
+                        <p style={{ marginBottom: 0 }}>Scoring will appear here once the match starts.</p>
+                    </div>
+                ) : innings.map((inn, idx) => {
                     const battingTeam = inn.battingTeamId === match.teamA.id ? match.teamA : match.teamB;
                     const { batting, bowling, extras, fow, totalRuns, totalWickets, totalBalls } = calculateStats(inn);
                     const crr = (totalRuns / (totalBalls / 6 || 1)).toFixed(2);

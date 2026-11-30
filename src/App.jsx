@@ -147,8 +147,80 @@ function App() {
     }
   };
 
-  const handleNotificationClick = () => {
-    window.alert("Notifications will be available once you sign in and sync match updates.");
+  const handleNotificationClick = async () => {
+    if (!authReady) return;
+    const seq = authSeqRef.current;
+
+    try {
+      const [matches, tournaments, teams] = await Promise.all([
+        matchesDB.getAll(),
+        tournamentsDB.getAll(),
+        teamsDB.getAll()
+      ]);
+      if (seq !== authSeqRef.current) return;
+
+      const todayStart = new Date();
+      todayStart.setHours(0, 0, 0, 0);
+
+      const teamById = new Map((teams || []).filter(t => t?.id).map(t => [t.id, t]));
+      const upcoming = [];
+      const includedMatchIds = new Set();
+
+      (tournaments || []).forEach(tournament => {
+        const tourTeamById = new Map((tournament?.teams || []).filter(t => t?.id).map(t => [t.id, t]));
+        (tournament?.fixtures || []).forEach(fixture => {
+          const associatedMatch = (matches || []).find(
+            m => m.fixtureId === fixture.id || m.id === fixture.matchId
+          );
+          const status = associatedMatch?.status || fixture.status || 'SCHEDULED';
+          if (!['SCHEDULED', 'UPCOMING'].includes(status)) return;
+
+          const rawDate = fixture.date || associatedMatch?.date || tournament.date;
+          const parsed = rawDate ? new Date(rawDate) : null;
+          if (!parsed || Number.isNaN(parsed.getTime()) || parsed < todayStart) return;
+
+          if (associatedMatch?.id) includedMatchIds.add(associatedMatch.id);
+          const team1 = tourTeamById.get(fixture.team1Id) || teamById.get(fixture.team1Id);
+          const team2 = tourTeamById.get(fixture.team2Id) || teamById.get(fixture.team2Id);
+          upcoming.push({
+            title: `${team1?.name || 'Team 1'} vs ${team2?.name || 'Team 2'}`,
+            date: parsed,
+            timestamp: parsed.getTime()
+          });
+        });
+      });
+
+      (matches || []).forEach(match => {
+        if (!match || includedMatchIds.has(match.id)) return;
+        if (!['SCHEDULED', 'UPCOMING'].includes(match.status)) return;
+        const parsed = match.date ? new Date(match.date) : null;
+        if (!parsed || Number.isNaN(parsed.getTime()) || parsed < todayStart) return;
+
+        upcoming.push({
+          title: `${match.teamA?.name || 'Team A'} vs ${match.teamB?.name || 'Team B'}`,
+          date: parsed,
+          timestamp: parsed.getTime()
+        });
+      });
+
+      upcoming.sort((a, b) => a.timestamp - b.timestamp);
+      const topUpcoming = upcoming.slice(0, 8);
+
+      if (topUpcoming.length === 0) {
+        window.alert("No upcoming scheduled matches found.");
+        return;
+      }
+
+      const lines = topUpcoming.map(item => {
+        const dateStr = item.date.toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' });
+        const timeStr = item.date.toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' });
+        return `• ${item.title} — ${dateStr}, ${timeStr}`;
+      });
+      window.alert(`Upcoming Scheduled Matches:\n\n${lines.join('\n')}`);
+    } catch (error) {
+      console.error("Failed to load scheduled match notifications:", error);
+      window.alert("Could not load scheduled matches.");
+    }
   };
   const [currentScreen, setCurrentScreen] = useState(joinData ? 'join-team' : 'welcome');
   const [pendingSharedMatchId, setPendingSharedMatchId] = useState(sharedMatchIdFromUrl);
@@ -796,6 +868,7 @@ function App() {
         onClose={() => setIsSideMenuOpen(false)}
         user={user}
         userProfile={userProfile}
+        onStartMatch={handleStartMatch}
         onNavigate={setCurrentScreen}
         activeMatch={activeMatch}
         isPro={isPro}
