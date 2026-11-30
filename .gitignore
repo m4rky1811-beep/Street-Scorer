@@ -1,0 +1,27 @@
+# Dependencies and builds
+node_modules/
+dist/
+dist-ssr/
+*.local
+*.log
+
+# Environment secrets
+.env
+.env.*
+!.env.example
+
+# Firebase local cache
+.firebase/
+
+# Editor files
+.vscode/
+.idea/
+.DS_Store
+
+# Generated reports
+eslint-*.txt
+eslint-*.json
+lint-*.txt
+lint_*.txt
+ngrok_url.txt
+url.txt

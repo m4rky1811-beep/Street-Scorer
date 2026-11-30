@@ -1,0 +1,126 @@
+import { initDB, getScopeEpoch, getActiveScope } from './db';
+import { syncPlayer, syncTeam, syncMatch, syncTournament } from './syncService';
+import { auth } from '../firebase';
+
+let activeRun = null; // { id: number, epoch: number } | null
+let nextRunId = 0;
+
+/**
+ * Scans all stores for 'isDirty' items and attempts to sync them.
+ */
+export const processSyncQueue = async () => {
+    if (!navigator.onLine) return;
+
+    const runUid = auth.currentUser?.uid;
+    if (!runUid) {
+        console.log("[SyncQueue] Skip: No authenticated user.");
+        return;
+    }
+
+    const runEpoch = getScopeEpoch();
+    if (getActiveScope() !== runUid) {
+        console.log("[SyncQueue] Skip: Active DB scope does not match authenticated user.");
+        return;
+    }
+
+    if (activeRun && activeRun.epoch === runEpoch) {
+        return;
+    }
+
+    const myRunId = ++nextRunId;
+    activeRun = { id: myRunId, epoch: runEpoch };
+    const isCurrentRunValid = () =>
+        getScopeEpoch() === runEpoch && auth.currentUser?.uid === runUid;
+
+    console.log("[SyncQueue] Starting background sync scan...");
+
+    try {
+        const db = await initDB();
+        if (!isCurrentRunValid()) {
+            console.log("[SyncQueue] Scope changed during DB init; stopping queue run.");
+            return;
+        }
+
+        const stores = [
+            { name: 'players', sync: syncPlayer },
+            { name: 'teams', sync: syncTeam },
+            { name: 'matches', sync: syncMatch },
+            { name: 'tournaments', sync: syncTournament }
+        ];
+
+        for (const store of stores) {
+            if (!isCurrentRunValid()) {
+                console.log("[SyncQueue] Auth or scope changed; stopping queue run.");
+                return;
+            }
+
+            try {
+                const tx = db.transaction(store.name, 'readonly');
+                const idbStore = tx.objectStore(store.name);
+
+                // Fetch all and filter in memory for absolute stability
+                const allItems = await idbStore.getAll();
+                const dirtyItems = allItems.filter(item => item && (item.isDirty === 1 || item.isDirty === true));
+
+                if (dirtyItems.length > 0) {
+                    console.log(`[SyncQueue] Found ${dirtyItems.length} dirty items in ${store.name}`);
+                    for (const item of dirtyItems) {
+                        if (!isCurrentRunValid()) {
+                            console.log("[SyncQueue] Auth or scope changed; stopping queue run.");
+                            return;
+                        }
+
+                        try {
+                            const synced = await store.sync(item);
+                            if (!isCurrentRunValid()) {
+                                console.log("[SyncQueue] Auth or scope changed during sync; skipping dirty-flag clear.");
+                                return;
+                            }
+                            if (synced === true) {
+                                const latest = await db.get(store.name, item.id);
+                                if (!isCurrentRunValid()) return;
+                                if (latest && (latest.isDirty === 1 || latest.isDirty === true)) {
+                                    // Preserve dirty state if record changed locally while sync was in flight
+                                    const changedLocally = JSON.stringify({ ...latest, isDirty: 0 }) !== JSON.stringify({ ...item, isDirty: 0 });
+                                    if (!changedLocally) {
+                                        await db.put(store.name, { ...latest, isDirty: 0 });
+                                    }
+                                }
+                            }
+                        } catch (e) {
+                            console.warn(`[SyncQueue] Failed to sync item ${item.id} in ${store.name}:`, e.message);
+                        }
+                    }
+                }
+            } catch (storeError) {
+                // Catch errors specific to this store (e.g. index access failure)
+                // so that other stores can still be processed.
+                console.error(`[SyncQueue] Store "${store.name}" processing failed:`, storeError);
+            }
+        }
+    } catch (err) {
+        console.error("[SyncQueue] Database access failed:", err);
+    } finally {
+        if (activeRun?.id === myRunId) {
+            activeRun = null;
+        }
+        console.log("[SyncQueue] Scan finished.");
+    }
+};
+
+/**
+ * Setup listeners for online/offline events to trigger sync.
+ */
+export const initSyncQueue = () => {
+    // Initial run
+    processSyncQueue();
+
+    // Listen for network changes
+    window.addEventListener('online', () => {
+        console.log("[SyncQueue] Network online. Triggering sync...");
+        processSyncQueue();
+    });
+
+    // Run periodically as fallback (every 5 minutes)
+    setInterval(processSyncQueue, 5 * 60 * 1000);
+};
