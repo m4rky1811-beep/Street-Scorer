@@ -154,6 +154,9 @@ export const MatchSummary = ({ match, onHome, onNewMatch, onViewScorecard, onDow
                 >
                     📥 Download Scorecard (PDF)
                 </Button>
+                <Button onClick={onNewMatch} style={{ padding: '1.2rem', fontSize: '1.1rem' }}>
+                    Start New Match
+                </Button>
                 <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '1rem' }}>
                     <Button variant="secondary" onClick={onViewScorecard}>
                         View Scorecard

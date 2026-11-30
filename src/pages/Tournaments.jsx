@@ -1,42 +1,22 @@
 import React, { useState, useEffect } from 'react';
-import { tournamentsDB, teamsDB, matchesDB, groundsDB, playersDB } from '../utils/db';
+import { tournamentsDB, teamsDB, matchesDB } from '../utils/db';
 import { splitTeamsIntoGroups } from '../utils/tournamentUtils';
 import { Button, Card, Input, EmptyState, TeamAvatar } from '../components/Common';
 import { generateId } from '../utils/utils';
-import { uploadImage } from '../utils/uploadImage';
 import './Tournaments.css';
 
-const normalizeArea = (value) => String(value || '').trim().toLocaleLowerCase();
-
-export const Tournaments = ({ onSelectTournament, user, userProfile }) => {
+export const Tournaments = ({ onSelectTournament }) => {
     const [tournaments, setTournaments] = useState([]);
-    const [matches, setMatches] = useState([]);
-    const [grounds, setGrounds] = useState([]);
-    const [areaCity, setAreaCity] = useState(userProfile?.city || '');
-    const [activeStatusTab, setActiveStatusTab] = useState('LIVE');
     const [showCreateForm, setShowCreateForm] = useState(false);
     const [availableTeams, setAvailableTeams] = useState([]);
     const [quickTeamName, setQuickTeamName] = useState('');
     const [isAddingQuickTeam, setIsAddingQuickTeam] = useState(false);
-    const [isUploadingBanner, setIsUploadingBanner] = useState(false);
     const [newTournament, setNewTournament] = useState({
         name: '',
-        description: '',
-        bannerUrl: '',
         selectedTeamIds: [],
         format: 'LEAGUE',
         numGroups: 2,
-        themeColor: '#4f46e5',
-        matchFormat: 'T20',
-        matchOvers: 20,
-        ballType: 'TENNIS',
-        organizerName: '',
-        organizerContact: '',
-        season: '',
-        groundName: '',
-        groundLocation: '',
-        startDate: '',
-        endDate: ''
+        themeColor: '#4f46e5' // Default indigo
     });
 
     const presetColors = [
@@ -46,20 +26,7 @@ export const Tournaments = ({ onSelectTournament, user, userProfile }) => {
     useEffect(() => {
         loadTournaments();
         loadTeams();
-        loadMatchLocations();
-    }, [userProfile?.city, userProfile?.mobileNumber]);
-
-    const loadMatchLocations = async () => {
-        const [allMatches, allGrounds] = await Promise.all([matchesDB.getAll(), groundsDB.getAll()]);
-        setMatches(allMatches || []);
-        setGrounds(allGrounds || []);
-        let city = userProfile?.city || '';
-        if (!city && userProfile?.mobileNumber) {
-            const player = await playersDB.getByPhoneNumber(userProfile.mobileNumber);
-            city = player?.city || player?.cityName || '';
-        }
-        setAreaCity(city);
-    };
+    }, []);
 
     const loadTournaments = async () => {
         const data = await tournamentsDB.getAll();
@@ -73,53 +40,34 @@ export const Tournaments = ({ onSelectTournament, user, userProfile }) => {
 
     const handleCreate = async (e) => {
         e.preventDefault();
-        const isGroupLeague = newTournament.format === 'LEAGUE_KNOCKOUT';
-        const minTeams = isGroupLeague ? (newTournament.numGroups * 2) : 2;
+        const minTeams = newTournament.format === 'LEAGUE' ? 2 : (newTournament.numGroups * 2);
 
-        if (!newTournament.name || newTournament.selectedTeamIds.length < minTeams || isUploadingBanner) {
+        if (!newTournament.name || newTournament.selectedTeamIds.length < minTeams) {
             alert(`Please provide a name and select at least ${minTeams} teams for this format.`);
-            return;
-        }
-        if (newTournament.startDate && newTournament.endDate && new Date(newTournament.endDate) < new Date(newTournament.startDate)) {
-            alert('Tournament end date must be on or after the start date.');
             return;
         }
 
         const selectedTeams = availableTeams.filter(t => newTournament.selectedTeamIds.includes(t.id));
         let groups = [];
-        if (newTournament.format === 'LEAGUE_KNOCKOUT') {
+        if (newTournament.format === 'GROUPS_KNOCKOUT') {
             groups = splitTeamsIntoGroups(selectedTeams, newTournament.numGroups);
         }
 
         const tournament = {
             id: `tour-${Date.now()}`,
             name: newTournament.name,
-            description: newTournament.description,
-            bannerUrl: newTournament.bannerUrl,
-            type: newTournament.format,
-            format: newTournament.format === 'LEAGUE_KNOCKOUT' ? 'GROUPS_KNOCKOUT' : newTournament.format,
-            matchFormat: newTournament.matchFormat,
-            matchOvers: Math.max(1, Math.min(50, Number(newTournament.matchOvers) || 20)),
-            ballType: newTournament.ballType,
-            organizerName: newTournament.organizerName,
-            organizerContact: newTournament.organizerContact,
-            season: newTournament.season,
-            groundName: newTournament.groundName,
-            groundLocation: newTournament.groundLocation,
-            venue: newTournament.groundLocation || newTournament.groundName,
-            startDate: newTournament.startDate || null,
-            endDate: newTournament.endDate || null,
+            format: newTournament.format,
             teams: selectedTeams,
             groups: groups,
             fixtures: [],
             themeColor: newTournament.themeColor,
-            currentStage: newTournament.format === 'LEAGUE' || newTournament.format === 'KNOCKOUT' ? newTournament.format : 'GROUP_STAGE',
+            currentStage: newTournament.format === 'LEAGUE' ? 'LEAGUE' : 'GROUP_STAGE',
             isPublic: true,
             createdAt: new Date().toISOString()
         };
 
         await tournamentsDB.save(tournament);
-        setNewTournament({ name: '', description: '', bannerUrl: '', selectedTeamIds: [], format: 'LEAGUE', numGroups: 2, themeColor: '#4f46e5', matchFormat: 'T20', matchOvers: 20, ballType: 'TENNIS', organizerName: '', organizerContact: '', season: '', groundName: '', groundLocation: '', startDate: '', endDate: '' });
+        setNewTournament({ name: '', selectedTeamIds: [], format: 'LEAGUE', numGroups: 2 });
         setShowCreateForm(false);
         loadTournaments();
     };
@@ -131,39 +79,6 @@ export const Tournaments = ({ onSelectTournament, user, userProfile }) => {
                 ? prev.selectedTeamIds.filter(id => id !== teamId)
                 : [...prev.selectedTeamIds, teamId]
         }));
-    };
-
-    const tournamentHasFixtureInTab = (tournament) => {
-        const fixtures = tournament.fixtures || [];
-        const tournamentMatches = matches.filter(match => match.tournamentId === tournament.id);
-        const areaMatches = (fixture, match) => {
-            if (!user) return true;
-            const area = normalizeArea(areaCity);
-            if (!area) return false;
-            const venues = [fixture?.venue, match?.venue, tournament.groundLocation, tournament.venue]
-                .map(normalizeArea)
-                .filter(Boolean);
-            return venues.some(venue => {
-                const ground = grounds.find(item => normalizeArea(item.name) === venue);
-                return ground ? normalizeArea(ground.city) === area : venue.includes(area);
-            });
-        };
-        const finalMatch = tournamentMatches.find(match => match.stage === 'FINAL' && match.status === 'COMPLETED');
-        const hasWinner = Boolean(finalMatch && (
-            finalMatch.winnerName ||
-            (finalMatch.winnerId && !['TIE', 'NO_RESULT'].includes(finalMatch.winnerId) && (tournament.teams || []).some(team => team.id === finalMatch.winnerId))
-        ));
-        const hasStartedMatch = tournamentMatches.some(match => match.status === 'LIVE' || match.status === 'COMPLETED');
-        const startDate = tournament.startDate || tournament.date;
-        const startsInFuture = Boolean(startDate && new Date(startDate).setHours(0, 0, 0, 0) > new Date().setHours(0, 0, 0, 0) && !hasStartedMatch);
-        const tournamentTab = hasWinner ? 'PAST' : startsInFuture ? 'UPCOMING' : 'LIVE';
-        if (tournamentTab !== activeStatusTab) return false;
-
-        if (!fixtures.length) return areaMatches(null, tournamentMatches[0]);
-        return fixtures.some(fixture => {
-            const match = tournamentMatches.find(item => item.fixtureId === fixture.id || item.id === fixture.matchId);
-            return areaMatches(fixture, match);
-        });
     };
 
     const handleQuickAddTeam = async () => {
@@ -231,87 +146,19 @@ export const Tournaments = ({ onSelectTournament, user, userProfile }) => {
                             />
 
                             <div className="form-group" style={{ marginTop: '1rem' }}>
-                                <label style={{ display: 'block', marginBottom: '0.5rem', fontSize: '0.9rem' }}>Match Format</label>
-                                <select className="custom-textarea" style={{ padding: '8px' }} value={newTournament.matchFormat} onChange={e => {
-                                    const matchFormat = e.target.value;
-                                    const defaults = { T10: 10, T20: 20, ODI: 50, TEST: 50, CUSTOM: 20 };
-                                    setNewTournament(current => ({ ...current, matchFormat, matchOvers: defaults[matchFormat] }));
-                                }}>
-                                    <option value="T10">T10</option>
-                                    <option value="T20">T20</option>
-                                    <option value="ODI">ODI</option>
-                                    <option value="TEST">Test</option>
-                                    <option value="CUSTOM">Custom</option>
-                                </select>
-                            </div>
-
-                            <Input label="Match Overs" type="number" min="1" max="50" value={newTournament.matchOvers} onChange={e => setNewTournament({ ...newTournament, matchOvers: e.target.value })} required />
-
-                            <div className="form-group" style={{ marginTop: '1rem' }}>
-                                <label style={{ display: 'block', marginBottom: '0.5rem', fontSize: '0.9rem' }}>Ball Type</label>
-                                <select className="custom-textarea" style={{ padding: '8px' }} value={newTournament.ballType} onChange={e => setNewTournament({ ...newTournament, ballType: e.target.value })}>
-                                    <option value="TENNIS">Tennis Ball</option>
-                                    <option value="LEATHER">Leather Ball</option>
-                                </select>
-                            </div>
-
-                            <Input label="Organizer Name" value={newTournament.organizerName} onChange={e => setNewTournament({ ...newTournament, organizerName: e.target.value })} />
-                            <Input label="Organizer Contact" type="tel" value={newTournament.organizerContact} onChange={e => setNewTournament({ ...newTournament, organizerContact: e.target.value })} />
-                            <Input label="Season / Edition" value={newTournament.season} onChange={e => setNewTournament({ ...newTournament, season: e.target.value })} placeholder="e.g. Season 1" />
-
-                            <Input label="Ground Name" value={newTournament.groundName} onChange={e => setNewTournament({ ...newTournament, groundName: e.target.value })} />
-                            <Input label="Ground Location / Area" value={newTournament.groundLocation} onChange={e => setNewTournament({ ...newTournament, groundLocation: e.target.value })} placeholder="City or area" />
-
-                            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12 }}>
-                                <Input label="Tournament Start Date" type="date" value={newTournament.startDate} onChange={e => setNewTournament({ ...newTournament, startDate: e.target.value })} />
-                                <Input label="Tournament End Date" type="date" value={newTournament.endDate} onChange={e => setNewTournament({ ...newTournament, endDate: e.target.value })} />
-                            </div>
-
-                            <div className="form-group" style={{ marginTop: '1rem' }}>
-                                <label style={{ display: 'block', marginBottom: '0.5rem', fontSize: '0.9rem' }}>Tournament Description</label>
-                                <textarea className="custom-textarea" rows={3} value={newTournament.description} onChange={e => setNewTournament({ ...newTournament, description: e.target.value })} placeholder="Tell players about this tournament" />
-                            </div>
-
-                            <div className="form-group" style={{ marginTop: '1rem' }}>
-                                <label style={{ display: 'block', marginBottom: '0.5rem', fontSize: '0.9rem' }}>Tournament Logo / Banner</label>
-                                <input type="file" accept="image/*" onChange={async event => {
-                                    const file = event.target.files?.[0];
-                                    if (!file) return;
-                                    if (file.size > 5 * 1024 * 1024) {
-                                        alert('Image must be under 5MB.');
-                                        event.target.value = '';
-                                        return;
-                                    }
-                                    setIsUploadingBanner(true);
-                                    try {
-                                        const bannerUrl = await uploadImage(file, 'tournamentBanners');
-                                        setNewTournament(current => ({ ...current, bannerUrl }));
-                                    } catch (error) {
-                                        console.error('Tournament banner upload failed:', error);
-                                        alert('Could not upload the tournament image. Please try again.');
-                                    } finally {
-                                        setIsUploadingBanner(false);
-                                    }
-                                }} />
-                                {isUploadingBanner && <small>Uploading image…</small>}
-                                {newTournament.bannerUrl && <img src={newTournament.bannerUrl} alt="Tournament banner preview" style={{ display: 'block', marginTop: 10, maxWidth: '100%', maxHeight: 140, borderRadius: 10, objectFit: 'cover' }} />}
-                            </div>
-
-                            <div className="form-group" style={{ marginTop: '1rem' }}>
-                                <label style={{ display: 'block', marginBottom: '0.5rem', fontSize: '0.9rem' }}>Tournament Type</label>
+                                <label style={{ display: 'block', marginBottom: '0.5rem', fontSize: '0.9rem' }}>Format</label>
                                 <select
                                     className="form-control custom-textarea"
                                     style={{ padding: '8px' }}
                                     value={newTournament.format}
                                     onChange={(e) => setNewTournament({ ...newTournament, format: e.target.value })}
                                 >
-                                    <option value="LEAGUE">League</option>
-                                    <option value="KNOCKOUT">Knockout</option>
-                                    <option value="LEAGUE_KNOCKOUT">League + Knockout</option>
+                                    <option value="LEAGUE">Round Robin (League)</option>
+                                    <option value="GROUPS_KNOCKOUT">Groups + Knockout</option>
                                 </select>
                             </div>
 
-                            {newTournament.format === 'LEAGUE_KNOCKOUT' && (
+                            {newTournament.format === 'GROUPS_KNOCKOUT' && (
                                 <div className="form-group" style={{ marginTop: '1rem' }}>
                                     <label style={{ display: 'block', marginBottom: '0.5rem', fontSize: '0.9rem' }}>Number of Groups</label>
                                     <select
@@ -355,7 +202,7 @@ export const Tournaments = ({ onSelectTournament, user, userProfile }) => {
 
                             <div className="form-group" style={{ marginTop: '1.5rem' }}>
                                 <label style={{ display: 'block', marginBottom: '0.8rem', fontSize: '0.9rem', color: 'var(--text-secondary)' }}>
-                                    Select Teams (Min {newTournament.format === 'LEAGUE_KNOCKOUT' ? (newTournament.numGroups * 2) : 2})
+                                    Select Teams (Min {newTournament.format === 'LEAGUE' ? 2 : (newTournament.numGroups * 2)})
                                 </label>
                                 <div style={{ display: 'grid', gridTemplateColumns: '1fr auto', gap: '8px', marginBottom: '10px' }}>
                                     <input
@@ -413,34 +260,6 @@ export const Tournaments = ({ onSelectTournament, user, userProfile }) => {
                 </div>
             )}
 
-            <div role="tablist" aria-label="Tournament match categories" style={{ display: 'flex', gap: 8, marginBottom: 20 }}>
-                {[
-                    ['LIVE', 'Live'],
-                    ['UPCOMING', 'Upcoming'],
-                    ['PAST', 'Past']
-                ].map(([tab, label]) => (
-                    <button
-                        key={tab}
-                        type="button"
-                        role="tab"
-                        aria-selected={activeStatusTab === tab}
-                        onClick={() => setActiveStatusTab(tab)}
-                        style={{
-                            flex: 1,
-                            padding: '11px 12px',
-                            borderRadius: 12,
-                            border: activeStatusTab === tab ? '2px solid var(--secondary, #00c853)' : '1px solid var(--border, #d1d5db)',
-                            background: activeStatusTab === tab ? 'rgba(0, 200, 83, 0.12)' : 'var(--surface, white)',
-                            color: 'var(--text, #111827)',
-                            fontWeight: 700,
-                            cursor: 'pointer'
-                        }}
-                    >
-                        {label}
-                    </button>
-                ))}
-            </div>
-
             <div className="tournament-list">
                 {tournaments.length === 0 ? (
                     <EmptyState
@@ -450,13 +269,8 @@ export const Tournaments = ({ onSelectTournament, user, userProfile }) => {
                     >
                         <Button onClick={() => setShowCreateForm(true)}>+ New Tournament</Button>
                     </EmptyState>
-                ) : tournaments.filter(tournamentHasFixtureInTab).length === 0 ? (
-                    <EmptyState
-                        title={user && !areaCity ? 'Add your city to see local tournaments.' : `No ${activeStatusTab.toLowerCase()} tournaments in your area.`}
-                        description="Tournaments with matches in your area will appear here."
-                    />
                 ) : (
-                    tournaments.filter(tournamentHasFixtureInTab).map(tournament => (
+                    tournaments.map(tournament => (
                         <TournamentCard
                             key={tournament.id}
                             tournament={tournament}
@@ -522,13 +336,10 @@ const TournamentCard = ({ tournament, onClick, onDelete }) => {
     let statusLabel = 'Upcoming';
     let statusClass = 'status-upcoming';
 
-    if (stats.winnerName) {
+    if (stats.completed === stats.total && stats.total > 0) {
         statusLabel = 'Completed';
         statusClass = 'status-finished';
-    } else if (tournament.startDate && new Date(tournament.startDate).setHours(0, 0, 0, 0) > new Date().setHours(0, 0, 0, 0) && stats.completed === 0 && stats.live === 0) {
-        statusLabel = 'Upcoming';
-        statusClass = 'status-upcoming';
-    } else if (stats.total > 0 || stats.completed > 0 || stats.live > 0) {
+    } else if (stats.completed > 0 || stats.live > 0) {
         statusLabel = 'Ongoing';
         statusClass = 'status-live';
     }
@@ -546,17 +357,12 @@ const TournamentCard = ({ tournament, onClick, onDelete }) => {
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start' }}>
                 <div style={{ flex: 1 }}>
                     <div style={{ display: 'flex', alignItems: 'center', gap: '10px', marginBottom: '8px' }}>
-                        {tournament.bannerUrl && <img src={tournament.bannerUrl} alt="" style={{ width: 42, height: 42, borderRadius: 8, objectFit: 'cover' }} />}
-                        <div>
-                            <h3 style={{ margin: 0 }}>{tournament.name}</h3>
-                            {tournament.season && <small style={{ color: 'var(--text-secondary)' }}>{tournament.season}</small>}
-                        </div>
+                        <h3 style={{ margin: 0 }}>{tournament.name}</h3>
                         <span className={`tournament-status ${statusClass}`}>{statusLabel}</span>
                     </div>
                     <p style={{ margin: 0, fontSize: '0.85rem', color: 'var(--text-secondary)' }}>
                         {tournament.teams.length} Teams • {stats.total} Fixtures • {stats.completed} Completed
                     </p>
-                    {tournament.groundLocation && <p style={{ margin: '6px 0 0', fontSize: '0.78rem', color: 'var(--text-secondary)' }}>{tournament.groundName ? `${tournament.groundName} · ` : ''}{tournament.groundLocation}</p>}
                     {statusLabel === 'Completed' && (stats.winnerName || stats.winnerLabel) && (
                         <p style={{ margin: '6px 0 0', fontSize: '0.82rem', color: 'var(--success)', fontWeight: 700 }}>
                             Winner: {stats.winnerName || stats.winnerLabel}

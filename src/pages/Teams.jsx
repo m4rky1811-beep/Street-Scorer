@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { teamsDB, playersDB } from '../utils/db';
+import { teamsDB } from '../utils/db';
 import { Button, Card, Input, EmptyState, TeamAvatar } from '../components/Common';
 import { generateId } from '../utils/utils';
 import { usePlayerMap } from '../hooks/usePlayers';
@@ -7,7 +7,7 @@ import { usePlayerMap } from '../hooks/usePlayers';
 import { uploadImage } from '../utils/uploadImage';
 
 
-export const TeamList = ({ onAddTeam, onEditTeam, onSelectPlayer, selectedTeamId, playerOnly = false, userProfile }) => {
+export const TeamList = ({ onAddTeam, onEditTeam, onSelectPlayer, selectedTeamId }) => {
     const [teams, setTeams] = useState([]);
     const { resolvePlayer, refreshPlayerMap } = usePlayerMap();
 
@@ -15,20 +15,7 @@ export const TeamList = ({ onAddTeam, onEditTeam, onSelectPlayer, selectedTeamId
         try {
             if (refreshPlayerMap) await refreshPlayerMap();
             const allTeams = await teamsDB.getAll();
-            if (playerOnly) {
-                const mobile = String(userProfile?.mobileNumber || '').replace(/\D/g, '').slice(-10);
-                const player = mobile.length === 10 ? await playersDB.getByPhoneNumber(mobile) : null;
-                if (!player?.id) {
-                    setTeams([]);
-                    return;
-                }
-                setTeams((allTeams || []).filter(team => (team.players || []).some(playerRef => {
-                    const playerId = typeof playerRef === 'string' ? playerRef : playerRef?.id || playerRef?.resolvedPlayer?.id;
-                    return playerId === player.id;
-                })));
-            } else {
-                setTeams(allTeams || []);
-            }
+            setTeams(allTeams || []);
         } catch (error) {
             console.error("Failed to load teams:", error);
         }
@@ -37,7 +24,7 @@ export const TeamList = ({ onAddTeam, onEditTeam, onSelectPlayer, selectedTeamId
     useEffect(() => {
         loadTeams();
         // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, [playerOnly, userProfile?.mobileNumber]);
+    }, []);
 
     useEffect(() => {
         if (!selectedTeamId || !teams.length) return;
@@ -68,10 +55,10 @@ export const TeamList = ({ onAddTeam, onEditTeam, onSelectPlayer, selectedTeamId
             {teams.length === 0 ? (
                 <EmptyState
                     icon="👥"
-                    title={playerOnly ? 'No teams found for this player.' : 'No teams created yet'}
-                    description={playerOnly ? 'Teams with this player on their roster will appear here.' : 'Create teams to start scoring matches.'}
+                    title="No teams created yet"
+                    description="Create teams to start scoring matches."
                 >
-                    {!playerOnly && <Button onClick={onAddTeam}>+ Create My First Team</Button>}
+                    <Button onClick={onAddTeam}>+ Create My First Team</Button>
                 </EmptyState>
             ) : (
                 <div className="team-list-grid" style={{ display: 'grid', gap: '1.5rem' }}>

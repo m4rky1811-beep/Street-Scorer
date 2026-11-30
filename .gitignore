@@ -1,24 +1,20 @@
-# Dependencies and builds
 node_modules/
 dist/
 dist-ssr/
 *.local
 *.log
 
-# Environment secrets
 .env
 .env.*
 !.env.example
 
-# Firebase local cache
 .firebase/
 
-# Editor files
-.vscode/
+.vscode/*
+!.vscode/extensions.json
 .idea/
 .DS_Store
 
-# Generated reports
 eslint-*.txt
 eslint-*.json
 lint-*.txt
