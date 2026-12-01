@@ -4,6 +4,13 @@ import { createEmailAccount, sendPasswordReset, signInWithEmail, signInWithGoogl
 export const SignIn = ({ onComplete, onJoinWithCode, fullScreen = false }) => {
     const [isCreatingAccount, setIsCreatingAccount] = useState(false);
     const [fullName, setFullName] = useState('');
+    const [dob, setDob] = useState('');
+    const [mobileNumber, setMobileNumber] = useState('');
+    const [city, setCity] = useState('');
+    const [playerType, setPlayerType] = useState('');
+    const [battingStyle, setBattingStyle] = useState('');
+    const [bowlingStyle, setBowlingStyle] = useState('');
+    const [jerseyNumber, setJerseyNumber] = useState('');
     const [email, setEmail] = useState('');
     const [password, setPassword] = useState('');
     const [showPassword, setShowPassword] = useState(false);
@@ -19,7 +26,7 @@ export const SignIn = ({ onComplete, onJoinWithCode, fullScreen = false }) => {
         setError('');
         setNotice('');
         try {
-            if (isCreatingAccount) await createEmailAccount(email.trim(), password, fullName.trim());
+            if (isCreatingAccount) await createEmailAccount(email.trim(), password, fullName.trim(), { dob, mobileNumber, city, playerType, battingStyle, bowlingStyle, jerseyNumber });
             else await signInWithEmail(email.trim(), password);
             onComplete?.();
         } catch (authError) {
@@ -35,7 +42,8 @@ export const SignIn = ({ onComplete, onJoinWithCode, fullScreen = false }) => {
         setError('');
         setNotice('');
         try {
-            await signInWithGoogle();
+            const googleUser = await signInWithGoogle();
+            if (isCreatingAccount && googleUser) await saveSignupDetails(googleUser, { fullName: googleUser.displayName || fullName, dob, mobileNumber, city, playerType, battingStyle, bowlingStyle, jerseyNumber });
             onComplete?.();
         } catch (authError) {
             console.error('Sign in with Google failed:', authError);
@@ -94,6 +102,26 @@ export const SignIn = ({ onComplete, onJoinWithCode, fullScreen = false }) => {
                     {isCreatingAccount && <>
                         <label htmlFor="signin-full-name" style={labelStyle}>Full name</label>
                         <input id="signin-full-name" type="text" autoComplete="name" placeholder="Your full name" value={fullName} onChange={event => setFullName(event.target.value)} required style={inputStyle} />
+                        <label htmlFor="signup-dob" style={labelStyle}>Date of birth</label>
+                        <input id="signup-dob" type="date" value={dob} onChange={event => setDob(event.target.value)} style={inputStyle} />
+                        <label htmlFor="signup-mobile" style={labelStyle}>Mobile number</label>
+                        <input id="signup-mobile" type="tel" inputMode="numeric" placeholder="10-digit mobile number" value={mobileNumber} onChange={event => setMobileNumber(event.target.value)} style={inputStyle} />
+                        <label htmlFor="signup-city" style={labelStyle}>City</label>
+                        <input id="signup-city" type="text" placeholder="Your city" value={city} onChange={event => setCity(event.target.value)} style={inputStyle} />
+                        <label htmlFor="signup-player-type" style={labelStyle}>Cricket role</label>
+                        <select id="signup-player-type" value={playerType} onChange={event => setPlayerType(event.target.value)} style={inputStyle}>
+                            <option value="">Select role</option><option value="batsman">Batsman</option><option value="bowler">Bowler</option><option value="all-rounder">All-rounder</option>
+                        </select>
+                        <label htmlFor="signup-batting" style={labelStyle}>Batting style</label>
+                        <select id="signup-batting" value={battingStyle} onChange={event => setBattingStyle(event.target.value)} style={inputStyle}>
+                            <option value="">Select</option><option value="Right-hand">Right-hand</option><option value="Left-hand">Left-hand</option>
+                        </select>
+                        <label htmlFor="signup-bowling" style={labelStyle}>Bowling style</label>
+                        <select id="signup-bowling" value={bowlingStyle} onChange={event => setBowlingStyle(event.target.value)} style={inputStyle}>
+                            <option value="">Select</option><option value="Right-arm Fast">Right-arm Fast</option><option value="Right-arm Medium">Right-arm Medium</option><option value="Right-arm Spin">Right-arm Spin</option><option value="Left-arm Fast">Left-arm Fast</option><option value="Left-arm Medium">Left-arm Medium</option><option value="Left-arm Spin">Left-arm Spin</option>
+                        </select>
+                        <label htmlFor="signup-jersey" style={labelStyle}>Jersey number</label>
+                        <input id="signup-jersey" type="number" min="0" placeholder="e.g. 7" value={jerseyNumber} onChange={event => setJerseyNumber(event.target.value)} style={inputStyle} />
                     </>}
                     <label htmlFor="signin-email" style={labelStyle}>Email</label>
                     <input id="signin-email" type="email" autoComplete="email" placeholder="you@example.com" value={email} onChange={event => setEmail(event.target.value)} required style={inputStyle} />
@@ -107,6 +135,7 @@ export const SignIn = ({ onComplete, onJoinWithCode, fullScreen = false }) => {
                         <button type="button" onClick={() => setShowPassword(value => !value)} aria-label={showPassword ? 'Hide password' : 'Show password'} style={eyeButtonStyle}>{showPassword ? 'Hide' : 'Show'}</button>
                     </div>
                     {isCreatingAccount && <span style={{ color: '#334155', fontSize: '.73rem' }}>Use at least 8 characters.</span>}
+
                     <button type="submit" disabled={busy} style={primaryButtonStyle}>{busy ? 'Please wait…' : isCreatingAccount ? 'Create account' : 'Sign in'}</button>
                 </form>
 
@@ -168,11 +197,11 @@ const getAuthErrorMessage = (error, creatingAccount) => {
     }
 };
 
-const pageStyle = { position: 'fixed', inset: 0, zIndex: 5000, overflowY: 'auto', display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: 18, padding: 'clamp(18px, 5vh, 40px) 16px', boxSizing: 'border-box', background: '#f7f8f4', color: '#080808', fontFamily: 'inherit' };
+const pageStyle = { position: 'fixed', inset: 0, zIndex: 5000, overflowY: 'auto', display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'flex-start', gap: 12, padding: '18px 16px 24px', boxSizing: 'border-box', background: '#f7f8f4', color: '#080808', fontFamily: 'inherit' };
 const inlinePageStyle = { minHeight: '75vh', display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: 18, padding: '28px 16px', boxSizing: 'border-box', background: '#f7f8f4', color: '#080808', fontFamily: 'inherit' };
 const brandStyle = { width: '100%', maxWidth: 410, textAlign: 'center', padding: '0 16px 2px', boxSizing: 'border-box' };
 const brandIconStyle = { width: 48, height: 48, display: 'grid', placeItems: 'center', margin: '0 auto 8px', borderRadius: 14, color: '#fff', background: '#00542d' };
-const cardStyle = { width: '100%', maxWidth: 510, padding: '24px 26px', borderRadius: 19, background: '#fff', border: '1px solid #e0e5df', boxShadow: '0 12px 36px rgba(21,35,25,.07)', boxSizing: 'border-box', color: '#080808' };
+const cardStyle = { width: '100%', maxWidth: 640, padding: '20px 26px', borderRadius: 19, background: '#fff', border: '1px solid #e0e5df', boxShadow: '0 12px 36px rgba(21,35,25,.07)', boxSizing: 'border-box', color: '#080808' };
 const labelStyle = { color: '#101010', fontSize: '.78rem', fontWeight: 700 };
 const inputStyle = { width: '100%', minHeight: 48, boxSizing: 'border-box', padding: '0 14px', border: '1px solid #e4e7e2', borderRadius: 12, outlineColor: '#087444', background: '#f1f3ef', color: '#080808', fontSize: '.86rem' };
 const textActionStyle = { padding: 0, border: 0, background: 'transparent', color: '#006c3b', fontSize: '.75rem', fontWeight: 700, cursor: 'pointer' };

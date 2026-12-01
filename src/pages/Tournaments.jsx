@@ -8,7 +8,7 @@ import './Tournaments.css';
 
 const normalizeArea = (value) => String(value || '').trim().toLocaleLowerCase();
 
-export const Tournaments = ({ onSelectTournament, user, userProfile }) => {
+export const Tournaments = ({ onSelectTournament, user, userProfile, initialCreate = false, onBack }) => {
     const [tournaments, setTournaments] = useState([]);
     const [matches, setMatches] = useState([]);
     const [grounds, setGrounds] = useState([]);
@@ -115,6 +115,7 @@ export const Tournaments = ({ onSelectTournament, user, userProfile }) => {
             themeColor: newTournament.themeColor,
             currentStage: newTournament.format === 'LEAGUE' || newTournament.format === 'KNOCKOUT' ? newTournament.format : 'GROUP_STAGE',
             isPublic: true,
+            ownerUid: user?.uid || null,
             createdAt: new Date().toISOString()
         };
 
@@ -211,15 +212,16 @@ export const Tournaments = ({ onSelectTournament, user, userProfile }) => {
     };
 
     return (
-        <div className="tournaments-page">
-            <div className="section-header" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1.5rem' }}>
+        <div className={`tournaments-page${initialCreate ? ' tournament-create-page' : ''}`}>
+            {!initialCreate && <div className="section-header" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1.5rem' }}>
                 <h2 style={{ margin: 0 }}>Tournaments</h2>
                 <Button onClick={() => setShowCreateForm(true)}>+ New Tournament</Button>
-            </div>
+            </div>}
 
-            {showCreateForm && (
-                <div className="modal-overlay">
-                    <Card className="modal-content tournament-create-modal">
+            {(initialCreate || showCreateForm) && (
+                <div className={initialCreate ? 'tournament-create-screen' : 'modal-overlay'}>
+                    <Card className={`${initialCreate ? 'tournament-create-card' : 'modal-content tournament-create-modal'}`}>
+                        {initialCreate && <Button type="button" variant="secondary" onClick={() => onBack?.()}>Back to Home</Button>}
                         <h3>Create Tournament</h3>
                         <form onSubmit={handleCreate}>
                             <Input
@@ -405,7 +407,7 @@ export const Tournaments = ({ onSelectTournament, user, userProfile }) => {
                             </div>
 
                             <div className="form-actions" style={{ display: 'flex', gap: '12px', marginTop: '2rem' }}>
-                                <Button type="button" variant="secondary" style={{ flex: 1 }} onClick={() => setShowCreateForm(false)}>Cancel</Button>
+                                <Button type="button" variant="secondary" style={{ flex: 1 }} onClick={() => initialCreate ? onBack?.() : setShowCreateForm(false)}>Cancel</Button>
                                 <Button type="submit" style={{ flex: 1 }}>Create Tournament</Button>
                             </div>
                         </form>
@@ -413,7 +415,7 @@ export const Tournaments = ({ onSelectTournament, user, userProfile }) => {
                 </div>
             )}
 
-            <div role="tablist" aria-label="Tournament match categories" style={{ display: 'flex', gap: 8, marginBottom: 20 }}>
+            {!initialCreate && <><div role="tablist" aria-label="Tournament match categories" style={{ display: 'flex', gap: 8, marginBottom: 20 }}>
                 {[
                     ['LIVE', 'Live'],
                     ['UPCOMING', 'Upcoming'],
@@ -460,6 +462,7 @@ export const Tournaments = ({ onSelectTournament, user, userProfile }) => {
                         <TournamentCard
                             key={tournament.id}
                             tournament={tournament}
+                            canManage={Boolean(user?.uid && tournament.ownerUid === user.uid)}
                             onClick={() => onSelectTournament(tournament)}
                             onDelete={async (id) => {
                                 if (window.confirm("Delete this tournament?")) {
@@ -470,12 +473,12 @@ export const Tournaments = ({ onSelectTournament, user, userProfile }) => {
                         />
                     ))
                 )}
-            </div>
+            </div></>}
         </div>
     );
 };
 
-const TournamentCard = ({ tournament, onClick, onDelete }) => {
+const TournamentCard = ({ tournament, onClick, onDelete, canManage }) => {
     const [stats, setStats] = useState({
         completed: 0,
         live: 0,
@@ -564,7 +567,7 @@ const TournamentCard = ({ tournament, onClick, onDelete }) => {
                     )}
                 </div>
                 <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
-                    <Button
+                    {canManage && <Button
                         variant="secondary"
                         onClick={(e) => {
                             e.stopPropagation();
@@ -574,7 +577,7 @@ const TournamentCard = ({ tournament, onClick, onDelete }) => {
                         title="Delete Tournament"
                     >
                         <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M3 6h18"></path><path d="M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6"></path><path d="M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2"></path></svg>
-                    </Button>
+                    </Button>}
                     <div style={{ fontSize: '1.2rem', color: 'var(--primary)', opacity: 0.7 }}>→</div>
                 </div>
             </div>

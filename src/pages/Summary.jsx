@@ -32,11 +32,6 @@ export const MatchSummary = ({ match, onHome, onNewMatch, onViewScorecard, onDow
 
     return (
         <div ref={summaryRef} className="match-summary" style={{ animation: 'fadeIn 0.8s ease-out', paddingBottom: '2rem' }}>
-            {onBack && (
-                <Button variant="secondary" onClick={onBack} style={{ width: 'auto', marginBottom: '1rem', padding: '8px 15px', fontSize: '0.8rem' }} data-html2canvas-ignore>
-                    ← Back to History
-                </Button>
-            )}
             <div style={{ textAlign: 'center', marginBottom: '2rem' }}>
                 <div style={{ display: 'inline-block', padding: '8px 20px', background: 'rgba(255,215,0,0.1)', borderRadius: '30px', border: '1px solid rgba(255,215,0,0.3)', color: 'gold', fontSize: '0.8rem', fontWeight: 'bold', textTransform: 'uppercase', letterSpacing: '2px', marginBottom: '1rem' }}>
                     Match Completed

@@ -38,6 +38,31 @@
     color: #f8fafc;
 }
 
+.tournament-create-screen {
+    min-height: calc(100vh - 150px);
+    display: flex;
+    justify-content: center;
+    padding: 12px 0 24px;
+}
+
+.tournament-create-card {
+    width: 100%;
+    max-width: 620px;
+    background: var(--surface);
+    border: 1px solid var(--glass-border);
+    border-radius: 20px;
+    padding: 24px;
+    align-self: flex-start;
+    color: #f8fafc;
+}
+
+.tournament-create-card h3,
+.tournament-create-card label,
+.tournament-create-card input,
+.tournament-create-card select {
+    color: #f8fafc !important;
+}
+
 .tournament-create-modal h3,
 .tournament-create-modal label {
     color: #f8fafc !important;

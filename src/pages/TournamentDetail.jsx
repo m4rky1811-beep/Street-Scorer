@@ -11,6 +11,7 @@ const normalizeAreaText = (value) => String(value || '').trim().toLocaleLowerCas
 
 export const TournamentDetail = ({ tournamentId, user, userProfile, onBack, onStartMatch, onViewScorecard, onViewPlayer }) => {
     const [tournament, setTournament] = useState(null);
+    const isOrganizer = Boolean(user?.uid && tournament?.ownerUid === user.uid);
     const [matches, setMatches] = useState([]);
     const [grounds, setGrounds] = useState([]);
     const [areaCity, setAreaCity] = useState(userProfile?.city || '');
@@ -69,14 +70,8 @@ export const TournamentDetail = ({ tournamentId, user, userProfile, onBack, onSt
             setMatches(tournamentMatches);
             setLeaderboards(stats);
 
-            // Mirror/Ownership Logic
-            // If user is logged in but tournament has no owner, assign it now (Implicit Migration)
-            if (user && !tour.ownerUid) {
-                console.log(`[Sync] Assigning ownership and setting public for tournament: ${tour.id}`);
-                tour.ownerUid = user.uid;
-                tour.isPublic = true;
-                await tournamentsDB.save(tour).catch(() => { });
-            } else if (tour.ownerUid) {
+            // Keep shared tournaments public without transferring ownership.
+            if (tour.ownerUid) {
                 // Ensure existing tournaments also get the public flag during sync
                 if (tour.isPublic !== true) {
                     tour.isPublic = true;
@@ -154,6 +149,7 @@ export const TournamentDetail = ({ tournamentId, user, userProfile, onBack, onSt
     const getTeamName = (id) => tournament?.teams?.find(t => t.id === id)?.name || 'Unknown Team';
 
     const handleGenerateKnockouts = async (targetStage = 'SEMI_FINAL') => {
+        if (!isOrganizer) return;
         // Check if all group or league matches are done
         const initialStage = isGroupFormat ? 'GROUP_STAGE' : tournament.format === 'KNOCKOUT' ? 'KNOCKOUT' : 'LEAGUE';
         const initialFixtures = tournament.fixtures.filter(f => f.stage === initialStage);
@@ -182,6 +178,7 @@ export const TournamentDetail = ({ tournamentId, user, userProfile, onBack, onSt
     };
 
     const handleGenerateFinal = async () => {
+        if (!isOrganizer) return;
         const knockoutMatches = matches.filter(m => m.stage === 'SEMI_FINAL' && m.status === 'COMPLETED');
         if (knockoutMatches.length < 2) {
             alert("Wait for both Semi-Finals to complete!");
@@ -224,6 +221,7 @@ export const TournamentDetail = ({ tournamentId, user, userProfile, onBack, onSt
     };
 
     const handleResolveTie = async (fixtureId, winnerId) => {
+        if (!isOrganizer) return;
         const match = matches.find(m => m.fixtureId === fixtureId);
         if (!match) return;
 
@@ -410,6 +408,7 @@ export const TournamentDetail = ({ tournamentId, user, userProfile, onBack, onSt
     const isCompleted = tournament.fixtures.length > 0 && matches.length === tournament.fixtures.length && matches.every(m => m.status === 'COMPLETED');
 
     const handleDeleteFixture = async (fixtureId) => {
+        if (!isOrganizer) return;
         if (!window.confirm("Are you sure you want to remove this fixture? Any started (but incomplete) match data for this fixture will also be deleted.")) return;
 
         try {
@@ -558,7 +557,7 @@ export const TournamentDetail = ({ tournamentId, user, userProfile, onBack, onSt
                 {filteredFixtures.length === 0 && isInitialStage && fixtureSubTab === 'UPCOMING' && !champions && (
                     <div style={{ padding: '40px 20px', textAlign: 'center', background: 'rgba(255,255,255,0.02)', borderRadius: '16px', border: '1px dashed var(--glass-border)', marginBottom: '2rem' }}>
                         <p style={{ color: 'var(--text-secondary)', marginBottom: '1.5rem', fontSize: '0.9rem' }}>No matches scheduled yet.</p>
-                        <Button onClick={() => setShowScheduleMenu(true)} style={{ minWidth: '200px', margin: '0 auto' }}>Schedule Matches</Button>
+                        {isOrganizer && <Button onClick={() => setShowScheduleMenu(true)} style={{ minWidth: '200px', margin: '0 auto' }}>Schedule Matches</Button>}
                     </div>
                 )}
 
@@ -642,7 +641,7 @@ export const TournamentDetail = ({ tournamentId, user, userProfile, onBack, onSt
                                                         </div>
                                                     ) : (
                                                         <div style={{ display: 'flex', gap: '8px', alignItems: 'center' }}>
-                                                            {fixtureSubTab === 'UPCOMING' && (
+                                                            {isOrganizer && fixtureSubTab === 'UPCOMING' && (
                                                                 <>
                                                                     <Button
                                                                         variant="secondary"
@@ -701,6 +700,7 @@ export const TournamentDetail = ({ tournamentId, user, userProfile, onBack, onSt
     };
 
     const handleAddManualFixture = async () => {
+        if (!isOrganizer) return;
         if (!manualFixture.team1Id || !manualFixture.team2Id || manualFixture.team1Id === manualFixture.team2Id) {
             alert("Select two different teams.");
             return;
@@ -737,6 +737,7 @@ export const TournamentDetail = ({ tournamentId, user, userProfile, onBack, onSt
     };
 
     const handleAutoSchedule = async () => {
+        if (!isOrganizer) return;
         let newFixtures = [];
         if (tournament.format === 'LEAGUE') {
             newFixtures = generateRoundRobinFixtures(tournament.teams, 'LEAGUE');
@@ -795,6 +796,7 @@ export const TournamentDetail = ({ tournamentId, user, userProfile, onBack, onSt
     };
 
     const handleDeleteTournament = async () => {
+        if (!isOrganizer) return;
         if (window.confirm("Are you sure you want to delete this tournament? All fixtures and stats for this tournament will be lost.")) {
             await tournamentsDB.delete(tournament.id);
             onBack();
@@ -802,6 +804,7 @@ export const TournamentDetail = ({ tournamentId, user, userProfile, onBack, onSt
     };
 
     const handleAddTeamToTournament = async (team) => {
+        if (!isOrganizer) return;
         if ((tournament.teams || []).some(t => t.id === team.id)) return;
 
         const updatedTournament = {
@@ -815,6 +818,7 @@ export const TournamentDetail = ({ tournamentId, user, userProfile, onBack, onSt
     };
 
     const handleSaveTeamRoster = async (updatedTeam) => {
+        if (!isOrganizer) return;
         // 1. Update global registry
         await teamsDB.save(updatedTeam);
         syncTeam(updatedTeam).catch(() => { });
@@ -871,14 +875,14 @@ export const TournamentDetail = ({ tournamentId, user, userProfile, onBack, onSt
                         <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"><path d="M4 12v8a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-8"></path><polyline points="16 6 12 2 8 6"></polyline><line x1="12" y1="2" x2="12" y2="15"></line></svg>
                         <span>Share Live</span>
                     </Button>
-                    <Button
+                    {isOrganizer && <Button
                         variant="secondary"
                         onClick={handleDeleteTournament}
                         style={{ padding: '8px', minWidth: '40px', height: '40px', borderRadius: '50%', color: 'var(--error)', background: 'rgba(239, 68, 68, 0.1)', border: '1px solid rgba(239, 68, 68, 0.2)' }}
                         title="Delete Tournament"
                     >
                         <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M3 6h18"></path><path d="M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6"></path><path d="M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2"></path></svg>
-                    </Button>
+                    </Button>}
                 </div>
             </div>
 
@@ -1011,7 +1015,7 @@ export const TournamentDetail = ({ tournamentId, user, userProfile, onBack, onSt
                                 ))}
                             </div>
 
-                            {fixtureSubTab === 'UPCOMING' && !champions && tournament.fixtures.length > 0 && (
+                            {isOrganizer && fixtureSubTab === 'UPCOMING' && !champions && tournament.fixtures.length > 0 && (
                                 <Button
                                     variant="secondary"
                                     style={{ fontSize: '0.75rem', padding: '8px 16px', borderColor: tournament.themeColor }}
@@ -1134,7 +1138,7 @@ export const TournamentDetail = ({ tournamentId, user, userProfile, onBack, onSt
                                                 ? "All matches are scheduled or completed."
                                                 : "No matches finished yet."}
                                     </h3>
-                                    {fixtureSubTab === 'UPCOMING' && !champions && tournament.fixtures.length === 0 && (
+                                    {isOrganizer && fixtureSubTab === 'UPCOMING' && !champions && tournament.fixtures.length === 0 && (
                                         <Button onClick={() => setShowScheduleMenu(true)} style={{ marginTop: '20px' }}>Schedule Matches</Button>
                                     )}
                                 </div>

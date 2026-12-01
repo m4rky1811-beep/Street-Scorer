@@ -396,7 +396,7 @@ export const SideMenu = ({
         break;
       case 'tournament':
         onClose();
-        onNavigate('tournaments');
+        onNavigate('tournament-create');
         break;
       case 'start-match':
         onClose();

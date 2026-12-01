@@ -685,6 +685,17 @@ function App() {
             setCurrentScreen('tournament-detail');
           }}
         />;
+      case 'tournament-create':
+        return <Tournaments
+          user={user}
+          userProfile={userProfile}
+          initialCreate
+          onBack={() => setCurrentScreen('welcome')}
+          onSelectTournament={(tour) => {
+            setSelectedTournament(tour);
+            setCurrentScreen('tournament-detail');
+          }}
+        />;
       case 'tournament-detail':
         return <TournamentDetail
           tournamentId={selectedTournament?.id}
