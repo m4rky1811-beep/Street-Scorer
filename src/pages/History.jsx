@@ -1,8 +1,8 @@
 import React, { useState, useEffect, useCallback } from 'react';
-import { matchesDB, playersDB, tournamentsDB } from '../utils/db';
+import { matchesDB, playersDB, tournamentsDB, getScopeEpoch } from '../utils/db';
 import { EmptyState } from '../components/Common';
 
-const normalizePhone = (value) => value?.replace(/\D/g, '').slice(-10) || '';
+const normalizeArea = (value) => String(value || '').trim().toLocaleLowerCase();
 
 const getMatchPlayerIds = (match) => {
     const ids = new Set();
@@ -21,6 +21,20 @@ const getMatchPlayerIds = (match) => {
 
     return ids;
 };
+
+const playerParticipatedInMatch = (match, playerId) => (match.innings || []).some(innings => {
+    const batted = (innings.battingStats || []).some(stat =>
+        stat.id === playerId && (Number(stat.balls) > 0 || stat.dismissed)
+    );
+    const bowled = (innings.bowlingStats || []).some(stat =>
+        stat.id === playerId && (Number(stat.overs) > 0 || Number(stat.totalBalls) > 0 || Number(stat.wickets) > 0)
+    );
+    const fielded = (innings.balls || []).some(ball =>
+        ball.strikerId === playerId || ball.bowlerId === playerId ||
+        ball.fielderId === playerId || ball.assistId === playerId
+    );
+    return batted || bowled || fielded;
+});
 
 const formatDateLabel = (value) => {
     if (!value) return '';
@@ -61,8 +75,12 @@ const buildInningsMap = (match) => {
 
 const buildShareSummary = (match) => {
     const teams = `${match.teamA?.name || 'Team A'} vs ${match.teamB?.name || 'Team B'}`;
-    const result = match.result || 'Match completed';
-    return `${teams} — ${result}`;
+    const details = match.status === 'LIVE'
+        ? 'Live scorecard'
+        : ['SCHEDULED', 'UPCOMING'].includes(match.status)
+            ? 'Upcoming match scorecard'
+            : match.result || 'Match scorecard';
+    return `${teams} · ${details}`;
 };
 
 const formatScoreValue = (innings) => {
@@ -92,46 +110,95 @@ const buildShareLink = (match) => {
     }
 };
 
-export const History = ({ onSelectMatch, user, userProfile }) => {
+export const History = ({ onSelectMatch, user, userProfile, viewMode = 'area' }) => {
     const [matches, setMatches] = useState([]);
+    const [activeTab, setActiveTab] = useState('LIVE');
+    const [areaCity, setAreaCity] = useState(userProfile?.city || '');
     const [loading, setLoading] = useState(true);
-    const [filterState, setFilterState] = useState('loading');
     const [shareLinkInfo, setShareLinkInfo] = useState({ matchId: null, link: '' });
     const [tournamentMap, setTournamentMap] = useState({});
+    const [expandedLineupMatchId, setExpandedLineupMatchId] = useState(null);
+    const [playerNameById, setPlayerNameById] = useState({});
 
     const fetchMatches = useCallback(async () => {
+        const fetchEpoch = getScopeEpoch();
         setLoading(true);
         try {
-            const allMatches = await matchesDB.getAll();
-            let completedMatches = allMatches
-                .filter(m => m.status === 'COMPLETED')
-                .sort((a, b) => new Date(b.date) - new Date(a.date));
+            const [allMatches, tournaments, allPlayers] = await Promise.all([
+                matchesDB.getAll(), tournamentsDB.getAll(), playersDB.getAll()
+            ]);
+            if (getScopeEpoch() !== fetchEpoch) return;
 
-            if (user) {
-                const player = await playersDB.resolveForUser(user, userProfile);
-                completedMatches = completedMatches.filter(match =>
-                    match.ownerUid === user.uid ||
-                    (player?.id && getMatchPlayerIds(match).has(player.id) && (!match.ownerUid || match.ownerUid === user.uid))
+            setPlayerNameById(Object.fromEntries((allPlayers || []).map(player => [player.id, player.name])));
+            const scheduledFixtures = (tournaments || []).flatMap(tournament =>
+                (tournament.fixtures || [])
+                    .filter(fixture => ['SCHEDULED', 'UPCOMING'].includes(fixture.status))
+                    .filter(fixture => !(allMatches || []).some(match => match.fixtureId === fixture.id || match.id === fixture.matchId))
+                    .map(fixture => ({
+                        id: fixture.id,
+                        fixtureId: fixture.id,
+                        tournamentId: tournament.id,
+                        ownerUid: tournament.ownerUid || null,
+                        status: fixture.status,
+                        stage: fixture.stage,
+                        venue: fixture.venue || tournament.groundName || tournament.groundLocation || tournament.venue,
+                        date: fixture.date || tournament.startDate || tournament.date,
+                        teamA: (tournament.teams || []).find(team => team.id === fixture.team1Id) || { id: fixture.team1Id, name: 'Team TBD' },
+                        teamB: (tournament.teams || []).find(team => team.id === fixture.team2Id) || { id: fixture.team2Id, name: 'Team TBD' }
+                    }))
+            );
+
+            let visibleMatches = [...(allMatches || []), ...scheduledFixtures]
+                .filter(m => ['LIVE', 'SCHEDULED', 'UPCOMING', 'COMPLETED'].includes(m?.status))
+                .sort((a, b) => new Date(b.date || 0) - new Date(a.date || 0));
+
+            const player = user ? await playersDB.resolveForUser(user, userProfile) : null;
+            if (getScopeEpoch() !== fetchEpoch) return;
+
+            const isOwnedOrUnowned = (match) => !user?.uid || !match.ownerUid || match.ownerUid === user.uid;
+
+            if (viewMode === 'played') {
+                visibleMatches = visibleMatches.filter(match =>
+                    match.status === 'COMPLETED' && (
+                        (user?.uid && match.ownerUid === user.uid) ||
+                        (player?.id && playerParticipatedInMatch(match, player.id) && isOwnedOrUnowned(match))
+                    )
                 );
-
-                if (completedMatches.length === 0 && !player?.id) {
-                    const normalizedMobile = normalizePhone(userProfile?.mobileNumber);
-                    setMatches([]);
-                    setFilterState(!userProfile?.linkedPlayerId && !normalizedMobile ? 'missing-mobile' : 'player-not-found');
-                    return;
+            } else if (viewMode === 'player') {
+                visibleMatches = visibleMatches.filter(match =>
+                    (user?.uid && match.ownerUid === user.uid) ||
+                    (player?.id && getMatchPlayerIds(match).has(player.id) && isOwnedOrUnowned(match))
+                );
+            } else if (user) {
+                const playerCity = userProfile?.city || player?.city || player?.cityName || '';
+                const area = normalizeArea(playerCity);
+                setAreaCity(playerCity);
+                if (area) {
+                    visibleMatches = visibleMatches.filter(match => {
+                        if (!isOwnedOrUnowned(match)) return false;
+                        const tourVenue = tournaments.find(tournament => tournament.id === match.tournamentId)?.venue;
+                        const venue = normalizeArea(match.venue || tourVenue);
+                        return Boolean(venue && venue.includes(area));
+                    });
+                } else {
+                    visibleMatches = visibleMatches.filter(match =>
+                        match.ownerUid === user.uid ||
+                        (player?.id && getMatchPlayerIds(match).has(player.id) && isOwnedOrUnowned(match))
+                    );
                 }
             }
 
-            setMatches(completedMatches);
-            setFilterState('ready');
+            setMatches(visibleMatches);
         } catch (error) {
+            if (getScopeEpoch() !== fetchEpoch) return;
             console.error("Failed to fetch matches:", error);
             setMatches([]);
-            setFilterState('ready');
         } finally {
-            setLoading(false);
+            if (getScopeEpoch() === fetchEpoch) {
+                setLoading(false);
+            }
         }
-    }, [user, userProfile]);
+    }, [user, userProfile, viewMode]);
 
     useEffect(() => {
         fetchMatches();
@@ -225,35 +292,15 @@ export const History = ({ onSelectMatch, user, userProfile }) => {
         return <div style={{ textAlign: 'center', padding: '2rem' }}>Loading Match History...</div>;
     }
 
-    if (filterState === 'missing-mobile') {
-        return (
-            <EmptyState
-                icon="History"
-                title="Add your mobile number first."
-                description="Update your profile details with the same mobile number used for your player entry to see only your played matches."
-            />
-        );
-    }
-
-    if (filterState === 'player-not-found') {
-        return (
-            <EmptyState
-                icon="History"
-                title="No player profile matched this mobile number."
-                description="Use the same mobile number in your profile that was used while adding you to a team."
-            />
-        );
-    }
-
-    if (matches.length === 0) {
-        return (
-            <EmptyState
-                icon="History"
-                title={user ? "No played matches found yet." : "No completed matches yet."}
-                description={user ? "Completed matches you scored or played in will appear here." : "Once you finish a match, it will appear here."}
-            />
-        );
-    }
+    const tabMatches = {
+        LIVE: matches.filter(match => match.status === 'LIVE'),
+        UPCOMING: matches.filter(match => match.status === 'SCHEDULED' || match.status === 'UPCOMING')
+            .sort((a, b) => new Date(a.date || 0) - new Date(b.date || 0)),
+        PAST: matches.filter(match => match.status === 'COMPLETED')
+    };
+    const visibleMatches = tabMatches[activeTab];
+    const showPlayedOnly = viewMode === 'played';
+    const showingPastMatches = showPlayedOnly || activeTab === 'PAST';
 
     return (
         <div className="history-screen" style={{ animation: 'fadeIn 0.6s ease-out' }}>
@@ -267,10 +314,56 @@ export const History = ({ onSelectMatch, user, userProfile }) => {
                 WebkitTextFillColor: 'transparent',
                 letterSpacing: '-1px'
             }}>
-                {user ? 'My Match History' : 'Match History'}
+                {showPlayedOnly ? 'Recent Matches' : viewMode === 'player' ? 'My Matches' : 'Matches'}
             </h2>
+            {!showPlayedOnly && (
+                <div role="tablist" aria-label="Match categories" style={{ display: 'flex', gap: 8, marginBottom: 20 }}>
+                    {[
+                        ['LIVE', 'Live'],
+                        ['UPCOMING', 'Upcoming'],
+                        ['PAST', 'Past']
+                    ].map(([tab, label]) => (
+                        <button
+                            key={tab}
+                            type="button"
+                            role="tab"
+                            aria-selected={activeTab === tab}
+                            onClick={() => setActiveTab(tab)}
+                            style={{
+                                flex: 1,
+                                padding: '11px 12px',
+                                borderRadius: 12,
+                                border: activeTab === tab ? '2px solid var(--secondary, #00c853)' : '1px solid var(--border, #d1d5db)',
+                                background: activeTab === tab ? 'rgba(0, 200, 83, 0.12)' : 'var(--surface, white)',
+                                color: 'var(--text, #111827)',
+                                fontWeight: 700,
+                                cursor: 'pointer'
+                            }}
+                        >
+                            {label} ({tabMatches[tab].length})
+                        </button>
+                    ))}
+                </div>
+            )}
+            {(showPlayedOnly ? matches : visibleMatches).length === 0 ? (
+                <EmptyState
+                    icon="🏏"
+                    title={showPlayedOnly ? 'No played matches found.' : `No ${activeTab.toLowerCase()} matches.`}
+                    description={showPlayedOnly
+                        ? 'Completed matches you scored or played in will appear here.'
+                        : viewMode === 'player'
+                            ? 'Matches you scored or played in will appear here.'
+                            : !areaCity && user
+                                ? 'Add your city to filter by area, or view your scored/played matches.'
+                                : activeTab === 'LIVE'
+                                    ? 'Live matches will appear here.'
+                                    : activeTab === 'UPCOMING'
+                                        ? 'Scheduled matches will appear here.'
+                                        : 'Completed matches will appear here.'}
+                />
+            ) : (
             <div className="history-card-grid">
-                {matches.map(match => {
+                {(showPlayedOnly ? matches : visibleMatches).map(match => {
                     const inningsLookup = buildInningsMap(match);
                     const teamAInnings = inningsLookup[match.teamA?.id];
                     const teamBInnings = inningsLookup[match.teamB?.id];
@@ -281,17 +374,24 @@ export const History = ({ onSelectMatch, user, userProfile }) => {
                     const locationLabel = match.venue || tournament?.venue;
                     const title = tournament?.name
                         || `${match.teamA?.name || 'Team A'} vs ${match.teamB?.name || 'Team B'}`;
+                    const canShareScorecard = activeTab !== 'UPCOMING'
+                        || (!match.fixtureId || match.id !== match.fixtureId);
+                    const teamRoster = team => (team?.players || []).map(playerRef => {
+                        if (typeof playerRef === 'string') return playerNameById[playerRef] || playerRef;
+                        return playerRef?.name || playerNameById[playerRef?.id] || '';
+                    }).filter(Boolean);
+                    const lineupExpanded = expandedLineupMatchId === match.id;
                     return (
                         <div
                             key={match.id}
                             className="history-card"
-                            onClick={() => onSelectMatch(match)}
-                            role="button"
-                            tabIndex={0}
+                            onClick={() => match.status !== 'SCHEDULED' && match.status !== 'UPCOMING' && onSelectMatch(match)}
+                            role={activeTab === 'UPCOMING' ? undefined : 'button'}
+                            tabIndex={match.status === 'SCHEDULED' || match.status === 'UPCOMING' ? -1 : 0}
                             onKeyDown={(e) => {
                                 if (e.key === 'Enter' || e.key === ' ') {
                                     e.preventDefault();
-                                    onSelectMatch(match);
+                                    if (match.status !== 'SCHEDULED' && match.status !== 'UPCOMING') onSelectMatch(match);
                                 }
                             }}
                         >
@@ -322,7 +422,7 @@ export const History = ({ onSelectMatch, user, userProfile }) => {
                                 </div>
                                 <div className="history-card-header-actions">
                                     <span className="history-card-status-pill">{match.status}</span>
-                                    <button
+                                    {activeTab !== 'UPCOMING' && <button
                                         type="button"
                                         className="history-card-delete"
                                         onClick={(e) => handleDeleteMatch(e, match.id)}
@@ -334,53 +434,91 @@ export const History = ({ onSelectMatch, user, userProfile }) => {
                                             <path d="M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2" />
                                             <path d="M10 11l4 4m0-4l-4 4" />
                                         </svg>
-                                    </button>
+                                    </button>}
                                 </div>
-                            </div>
-                            <div className="history-card-result">
-                                {match.result || 'Match completed'}
                             </div>
                             <div className="history-card-scoreboard">
                                 <div className="team-block">
                                     <div className="team-icon team-a">{abbreviateTeamName(match.teamA)}</div>
-                                    <div className="score-value">{formatScoreValue(teamAInnings)}</div>
+                                    <div className="score-value">{activeTab === 'UPCOMING' && !showPlayedOnly ? '—' : formatScoreValue(teamAInnings)}</div>
                                     <div className="score-overs">{formatOversLabel(teamAInnings?.totalBalls)}</div>
                                 </div>
                                 <div className="history-card-vs">VS</div>
                                 <div className="team-block">
                                     <div className="team-icon team-b">{abbreviateTeamName(match.teamB)}</div>
-                                    <div className="score-value">{formatScoreValue(teamBInnings)}</div>
+                                    <div className="score-value">{activeTab === 'UPCOMING' && !showPlayedOnly ? '—' : formatScoreValue(teamBInnings)}</div>
                                     <div className="score-overs">{formatOversLabel(teamBInnings?.totalBalls)}</div>
                                 </div>
                             </div>
-                            <div className="history-card-result">
-                                {match.result || 'Match completed'}
-                            </div>
+                            {showingPastMatches && (
+                                <div className="history-card-result">
+                                    {match.result || 'Match completed'}
+                                </div>
+                            )}
                             <div className="history-card-actions">
-                                <button
-                                    type="button"
-                                    className="btn-primary history-card-button"
-                                    onClick={(e) => {
-                                        e.stopPropagation();
-                                        onSelectMatch(match);
-                                    }}
-                                >
-                                    View Scorecard
-                                </button>
-                                <button
-                                    type="button"
-                                    className="history-card-share"
-                                    onClick={(e) => handleShareMatch(e, match)}
-                                    title="Share match result"
-                                >
-                                    <svg viewBox="0 0 24 24">
-                                        <circle cx="18" cy="5" r="3" />
-                                        <circle cx="6" cy="12" r="3" />
-                                        <circle cx="18" cy="19" r="3" />
-                                        <path d="m8.7 10.5 6.6-3.9M8.7 13.5l6.6 3.9" />
-                                    </svg>
-                                </button>
+                                {viewMode === 'player' && activeTab === 'UPCOMING' ? (
+                                    <button
+                                        type="button"
+                                        className="btn-primary history-card-button"
+                                        onClick={(e) => {
+                                            e.stopPropagation();
+                                            setExpandedLineupMatchId(lineupExpanded ? null : match.id);
+                                        }}
+                                    >
+                                        {lineupExpanded ? 'Hide Playing 11' : 'Playing 11'}
+                                    </button>
+                                ) : activeTab === 'UPCOMING' ? (
+                                    <button
+                                        type="button"
+                                        className="btn-primary history-card-button"
+                                        onClick={(e) => {
+                                            e.stopPropagation();
+                                            onSelectMatch(match);
+                                        }}
+                                    >
+                                        View Scorecard
+                                    </button>
+                                ) : (
+                                    <button
+                                        type="button"
+                                        className="btn-primary history-card-button"
+                                        onClick={(e) => {
+                                            e.stopPropagation();
+                                            onSelectMatch(match);
+                                        }}
+                                    >
+                                        {viewMode === 'player' || showPlayedOnly || activeTab === 'PAST' ? 'View Scorecard' : 'Open Live Match'}
+                                    </button>
+                                )}
+                                {canShareScorecard && (
+                                    <button
+                                        type="button"
+                                        className="history-card-share"
+                                        onClick={(e) => handleShareMatch(e, match)}
+                                        title="Share scorecard link"
+                                        aria-label={`Share scorecard link for ${match.teamA?.name || 'Team A'} vs ${match.teamB?.name || 'Team B'}`}
+                                    >
+                                        <svg viewBox="0 0 24 24">
+                                            <circle cx="18" cy="5" r="3" />
+                                            <circle cx="6" cy="12" r="3" />
+                                            <circle cx="18" cy="19" r="3" />
+                                            <path d="m8.7 10.5 6.6-3.9M8.7 13.5l6.6 3.9" />
+                                        </svg>
+                                    </button>
+                                )}
                             </div>
+                            {viewMode === 'player' && activeTab === 'UPCOMING' && lineupExpanded && (
+                                <div className="history-card-lineups">
+                                    {[match.teamA, match.teamB].map(team => (
+                                        <div key={team?.id || team?.name}>
+                                            <strong>{team?.name || 'Team'}</strong>
+                                            {teamRoster(team).length > 0 ? (
+                                                <ol>{teamRoster(team).map((name, index) => <li key={`${team?.id || team?.name}-${index}`}>{name}</li>)}</ol>
+                                            ) : <p>Playing 11 has not been added yet.</p>}
+                                        </div>
+                                    ))}
+                                </div>
+                            )}
                             {shareLinkInfo.matchId === match.id && shareLinkInfo.link && (
                                 <div
                                     className="history-card-share-link"
@@ -410,6 +548,7 @@ export const History = ({ onSelectMatch, user, userProfile }) => {
                     );
                 })}
             </div>
+            )}
         </div>
     );
 };

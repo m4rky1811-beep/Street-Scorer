@@ -1,5 +1,7 @@
 import React, { useState, useEffect, useRef } from 'react';
-import { teamsDB, matchesDB, playersDB } from '../utils/db';
+import { teamsDB, matchesDB, playersDB, initDB, getScopeEpoch } from '../utils/db';
+import { auth, db } from '../firebase';
+import { doc, getDoc } from 'firebase/firestore';
 import { Button, Input } from '../components/Common';
 import { generateId } from '../utils/utils';
 import { usePlayerMap } from '../hooks/usePlayers';
@@ -154,13 +156,19 @@ export const MatchSetup = ({ onStartMatch, onNavigate, initialData }) => {
         return true;
     };
 
-    const buildQuickTeamRecords = async () => {
+    const buildQuickTeamRecords = async (expectedEpoch) => {
+        if (getScopeEpoch() !== expectedEpoch) return null;
+        await initDB();
+        if (getScopeEpoch() !== expectedEpoch) return null;
+
         const createPlayersForTeam = async (sidePrefix, teamName, playerNames) => {
             const savedPlayers = [];
             const tempIdMap = {};
             for (const [index, name] of playerNames.entries()) {
+                if (getScopeEpoch() !== expectedEpoch) return null;
                 const newPlayer = buildNewPlayerRecord(name);
                 await playersDB.save(newPlayer);
+                if (getScopeEpoch() !== expectedEpoch) return null;
                 savedPlayers.push({ id: newPlayer.id, name: newPlayer.name, role: 'player' });
                 tempIdMap[`${sidePrefix}-${index}`] = newPlayer.id;
             }
@@ -180,7 +188,11 @@ export const MatchSetup = ({ onStartMatch, onNavigate, initialData }) => {
         };
 
         const resA = await createPlayersForTeam('quick-a', quickTeamA.name, quickPlayersA);
+        if (!resA || getScopeEpoch() !== expectedEpoch) return null;
+
         const resB = await createPlayersForTeam('quick-b', quickTeamB.name, quickPlayersB);
+        if (!resB || getScopeEpoch() !== expectedEpoch) return null;
+
         return {
             persistedTeamA: resA.team,
             persistedTeamB: resB.team,
@@ -188,7 +200,7 @@ export const MatchSetup = ({ onStartMatch, onNavigate, initialData }) => {
         };
     };
 
-    const handleStart = async () => {
+    const handleStart = async (scheduleOnly = false) => {
         if (setupMode === 'saved') {
             if (!selectedTeamA || !selectedTeamB || selectedTeamA === selectedTeamB) {
                 alert("Please select two different teams.");
@@ -204,7 +216,7 @@ export const MatchSetup = ({ onStartMatch, onNavigate, initialData }) => {
             return;
         }
 
-        if (!selectedStriker || !selectedNonStriker || selectedStriker === selectedNonStriker) {
+        if (!scheduleOnly && (!selectedStriker || !selectedNonStriker || selectedStriker === selectedNonStriker)) {
             alert("Please select two different opening batsmen.");
             return;
         }
@@ -218,6 +230,13 @@ export const MatchSetup = ({ onStartMatch, onNavigate, initialData }) => {
             return;
         }
 
+        const currentUser = auth.currentUser;
+        if (currentUser && initialData?.ownerUid && initialData.ownerUid !== currentUser.uid) {
+            alert("You do not have permission to start or schedule a match for another account's tournament.");
+            return;
+        }
+
+        const startEpoch = getScopeEpoch();
         setStartingMatch(true);
         try {
             let finalTeamA = teamA;
@@ -225,10 +244,28 @@ export const MatchSetup = ({ onStartMatch, onNavigate, initialData }) => {
             let quickPlayerIdMap = {};
 
             if (setupMode === 'quick') {
-                const quickTeams = await buildQuickTeamRecords();
+                const quickTeams = await buildQuickTeamRecords(startEpoch);
+                if (!quickTeams || getScopeEpoch() !== startEpoch) return;
                 finalTeamA = quickTeams.persistedTeamA;
                 finalTeamB = quickTeams.persistedTeamB;
                 quickPlayerIdMap = quickTeams.quickPlayerIdMap;
+            }
+
+            let scheduledByPlayerId = null;
+            if (currentUser) {
+                let resolvedUserProfile = null;
+                try {
+                    const userSnap = await getDoc(doc(db, 'users', currentUser.uid));
+                    if (userSnap.exists()) {
+                        resolvedUserProfile = userSnap.data();
+                    }
+                } catch {
+                    // Offline or Firestore unavailable; resolveForUser still checks local userUid
+                }
+                if (getScopeEpoch() !== startEpoch) return;
+                const resolvedPlayer = await playersDB.resolveForUser(currentUser, resolvedUserProfile);
+                if (getScopeEpoch() !== startEpoch) return;
+                scheduledByPlayerId = resolvedPlayer?.id || null;
             }
 
             const finalBattingTeam = (() => {
@@ -276,12 +313,13 @@ export const MatchSetup = ({ onStartMatch, onNavigate, initialData }) => {
                 tournamentId: initialData?.tournamentId || null,
                 fixtureId: initialData?.fixtureId || null,
                 stage: initialData?.stage || 'LEAGUE',
-                ownerUid: initialData?.ownerUid || null,
+                ownerUid: initialData?.ownerUid || currentUser?.uid || null,
+                scheduledByPlayerId,
                 isPublic: initialData?.isPublic ?? true,
                 date: matchTimestamp,
-                status: 'LIVE',
+                status: scheduleOnly ? 'SCHEDULED' : 'LIVE',
                 currentInningsIndex: 0,
-                innings: [
+                innings: scheduleOnly ? [] : [
                     {
                         battingTeamId: finalBattingTeam.id,
                         bowlingTeamId: finalBowlingTeam.id,
@@ -300,15 +338,23 @@ export const MatchSetup = ({ onStartMatch, onNavigate, initialData }) => {
                 ]
             };
 
+            if (getScopeEpoch() !== startEpoch) return;
             await matchesDB.save(match);
-            const { trackEvent, ANALYTICS_EVENTS } = await import('../utils/analytics');
-            trackEvent(ANALYTICS_EVENTS.MATCH_STARTED, {
-                teamA: finalTeamA.name,
-                teamB: finalTeamB.name,
-                overs: match.oversPerInnings,
-                mode: setupMode
-            });
-            onStartMatch(match);
+            if (getScopeEpoch() !== startEpoch) return;
+
+            if (scheduleOnly) {
+                window.alert('Match scheduled! Find it in Side Menu → Match Schedule.');
+                if (onNavigate) onNavigate('welcome');
+            } else {
+                const { trackEvent, ANALYTICS_EVENTS } = await import('../utils/analytics');
+                trackEvent(ANALYTICS_EVENTS.MATCH_STARTED, {
+                    teamA: finalTeamA.name,
+                    teamB: finalTeamB.name,
+                    overs: match.oversPerInnings,
+                    mode: setupMode
+                });
+                onStartMatch(match);
+            }
         } finally {
             setStartingMatch(false);
         }
@@ -402,8 +448,7 @@ export const MatchSetup = ({ onStartMatch, onNavigate, initialData }) => {
         if (currentStep === 3) {
             if ((tossWinner && !tossDecision) || (!tossWinner && tossDecision)) return reject('Choose both the toss winner and decision, or leave the toss unselected.');
             if (battingPlayers.length < 2) return reject('The batting team needs at least 2 players.');
-            if (!selectedStriker || !selectedNonStriker) return reject('Select both opening batters.');
-            if (selectedStriker === selectedNonStriker) return reject('Striker and non-striker must be different players.');
+            if (selectedStriker && selectedNonStriker && selectedStriker === selectedNonStriker) return reject('Striker and non-striker must be different players.');
         }
         return true;
     };
@@ -572,7 +617,16 @@ export const MatchSetup = ({ onStartMatch, onNavigate, initialData }) => {
                     {currentStep > 0 && <Button variant="secondary" onClick={() => { setStepError(''); setCurrentStep(step => step - 1); }}>Back</Button>}
                     {currentStep < stepTitles.length - 1
                         ? <Button onClick={continueStep}>Continue</Button>
-                        : <Button onClick={handleStart} disabled={startingMatch} className="match-setup-start-btn">{startingMatch ? 'Starting Match...' : 'Start Match'}</Button>}
+                        : (
+                            <>
+                                <Button type="button" variant="secondary" onClick={() => handleStart(true)} disabled={startingMatch}>
+                                    {startingMatch ? 'Saving Match...' : 'Schedule Match'}
+                                </Button>
+                                <Button onClick={() => handleStart(false)} disabled={startingMatch} className="match-setup-start-btn">
+                                    {startingMatch ? 'Starting Match...' : 'Start Match'}
+                                </Button>
+                            </>
+                        )}
                 </div>
             </div>
         </section>

@@ -235,6 +235,8 @@ function App() {
   const [user, setUser] = useState(null);
   const [pendingMigration, setPendingMigration] = useState(false);
   const [recentMatches, setRecentMatches] = useState([]);
+  const [historyViewMode, setHistoryViewMode] = useState('area');
+  const [matchesReturnScreen, setMatchesReturnScreen] = useState('history');
   const [shouldDownloadScorecard, setShouldDownloadScorecard] = useState(false);
   const [animationsEnabled, setAnimationsEnabled] = useState(() => {
     try {
@@ -411,8 +413,11 @@ function App() {
         setActiveMatch(null);
         setViewedMatch(null);
         setSelectedTournament(null);
+        setTournamentMatchData(null);
         setPendingMigration(false);
         setRecentMatches([]);
+        setHistoryViewMode('area');
+        setMatchesReturnScreen('history');
         setIsSearchOpen(false);
         setIsSideMenuOpen(false);
         setHasPromptedProfile(false);
@@ -520,9 +525,30 @@ function App() {
     setCurrentScreen('match-setup');
   };
 
+  const renderMatchesPage = (mode) => (
+    <History
+      user={user}
+      userProfile={userProfile}
+      viewMode={mode}
+      onSelectMatch={(match, teamId) => {
+        setMatchesReturnScreen(mode === 'player' ? 'my-matches' : 'history');
+        if (match?.status === 'LIVE') {
+          setActiveMatch(match);
+          setViewedMatch(match);
+          setSelectedTeamId(teamId || null);
+          setCurrentScreen('scoring');
+          return;
+        }
+        setViewedMatch(match);
+        setSelectedTeamId(teamId || null);
+        setCurrentScreen(match?.status === 'COMPLETED' ? 'match-summary' : 'scorecard');
+      }}
+    />
+  );
+
   const renderScreen = () => {
     switch (currentScreen) {
-    case 'welcome': {
+      case 'welcome': {
         const isEntryMode = !activeMatch || activeMatch.status !== 'LIVE';
         const actionItems = [
           { title: 'Create Tournament', subtitle: 'Local Leagues', icon: '🏆', color: '#00C853', onClick: () => { setTournamentMatchData(null); setCurrentScreen('tournaments'); } },
@@ -533,7 +559,7 @@ function App() {
         ];
 
         return (
-            <div className={`home-screen ${isEntryMode ? 'entry-animation' : ''}`} style={{ position: 'relative', zIndex: 1 }}>
+          <div className={`home-screen ${isEntryMode ? 'entry-animation' : ''}`} style={{ position: 'relative', zIndex: 1 }}>
 
             <section className="home-start-card">
               <div>
@@ -620,6 +646,8 @@ function App() {
         />;
       case 'teams':
         return <TeamList
+          user={user}
+          userProfile={userProfile}
           selectedTeamId={searchTeamId}
           onSelectTeam={() => { /* setViewedTeam(team); */ setCurrentScreen('team-detail'); }}
           onAddTeam={() => { setEditingTeam(null); /* setIsTeamLocked(false); */ setCurrentScreen('team-form'); }}
@@ -678,7 +706,7 @@ function App() {
               setCurrentScreen('scorecard');
             }}
             onDownloadScorecard={() => { setShouldDownloadScorecard(true); setCurrentScreen('scorecard'); }}
-            onBack={() => { setViewedMatch(null); setSelectedTeamId(null); setCurrentScreen('history'); }}
+            onBack={() => { setViewedMatch(null); setSelectedTeamId(null); setCurrentScreen(matchesReturnScreen); }}
             onBackToTournament={viewedMatch.tournamentId ? () => {
               setCurrentScreen('tournament-detail');
               setViewedMatch(null);
@@ -695,20 +723,22 @@ function App() {
           onSelectPlayer={(id) => { setViewedPlayerId(id); setCurrentScreen('player-profile'); }}
           onBack={() => {
             setShouldDownloadScorecard(false);
-            if (activeMatch && viewedMatch && activeMatch.id === viewedMatch.id && activeMatch.status === 'COMPLETED') {
+            if (matchesReturnScreen === 'my-matches') {
+              setCurrentScreen('my-matches');
+            } else if (activeMatch && viewedMatch && activeMatch.id === viewedMatch.id && activeMatch.status === 'COMPLETED') {
               setCurrentScreen('scoring');
             } else if (viewedMatch && viewedMatch.status === 'COMPLETED') {
               setCurrentScreen('match-summary');
+            } else if (viewedMatch && ['SCHEDULED', 'UPCOMING'].includes(viewedMatch.status)) {
+              setCurrentScreen(matchesReturnScreen);
             } else {
               setCurrentScreen('scoring');
             }
           }} />;
       case 'history':
-        return <History user={user} userProfile={userProfile} onSelectMatch={(match, teamId) => {
-          setViewedMatch(match);
-          setSelectedTeamId(teamId || null);
-          setCurrentScreen('match-summary');
-        }} />;
+        return renderMatchesPage(historyViewMode);
+      case 'my-matches':
+        return renderMatchesPage('player');
       case 'auction':
         return <Auction onHome={() => setCurrentScreen('welcome')} />;
       case 'tournaments':
@@ -845,7 +875,7 @@ function App() {
       )}
 
       {onboardingCompleted && !localStorage.getItem('appTourCompleted') && currentScreen === 'welcome' && (
-        <AppTour 
+        <AppTour
           currentScreen={currentScreen}
           onNavigate={setCurrentScreen}
           onComplete={() => {
@@ -859,7 +889,7 @@ function App() {
             // We also force a hard state change just in case
             setAnimationsEnabled(prev => !prev);
             setTimeout(() => setAnimationsEnabled(prev => !prev), 0);
-          }} 
+          }}
         />
       )}
 
@@ -869,7 +899,14 @@ function App() {
         user={user}
         userProfile={userProfile}
         onStartMatch={handleStartMatch}
-        onNavigate={setCurrentScreen}
+        onNavigate={(screen) => {
+          if (screen === 'history') {
+            setHistoryViewMode('player');
+            setCurrentScreen('my-matches');
+            return;
+          }
+          setCurrentScreen(screen);
+        }}
         activeMatch={activeMatch}
         isPro={isPro}
         onTogglePro={handleTogglePro}
@@ -1015,7 +1052,7 @@ function App() {
             </svg>
             <span>Home</span>
           </button>
-          <button className={`nav-item ${currentScreen === 'history' ? 'active' : ''}`} onClick={() => { setTournamentMatchData(null); setCurrentScreen('history'); }}>
+          <button className={`nav-item ${currentScreen === 'history' ? 'active' : ''}`} onClick={() => { setTournamentMatchData(null); setHistoryViewMode('area'); setCurrentScreen('history'); }}>
             <svg className="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><circle cx="12" cy="12" r="10"></circle><polyline points="12 6 12 12 16 14"></polyline></svg>
             <span>Matches</span>
           </button>

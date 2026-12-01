@@ -16,7 +16,7 @@ export const TournamentDetail = ({ tournamentId, user, onBack, onStartMatch, onV
     const [showTieResolver, setShowTieResolver] = useState(false);
     const [selectedFixtureForTie, setSelectedFixtureForTie] = useState(null);
     const [showAddFixture, setShowAddFixture] = useState(false);
-    const [manualFixture, setManualFixture] = useState({ team1Id: '', team2Id: '', stage: 'GROUP_STAGE', groupName: '' });
+    const [manualFixture, setManualFixture] = useState({ team1Id: '', team2Id: '', stage: 'GROUP_STAGE', groupName: '', date: '', time: '', venue: '' });
     const [leaderboards, setLeaderboards] = useState({ topScorers: [], topWicketTakers: [], mvp: [], fielders: [] });
     const [leaderboardScope, setLeaderboardScope] = useState('bat');
     const [loading, setLoading] = useState(true);
@@ -104,7 +104,7 @@ export const TournamentDetail = ({ tournamentId, user, onBack, onStartMatch, onV
 
     // Calculate standings (either global or per group)
     const getStandingsForTeams = (teamList) => {
-        const stageFilter = isGroupFormat ? 'GROUP_STAGE' : 'LEAGUE';
+        const stageFilter = isGroupFormat ? 'GROUP_STAGE' : tournament.format === 'KNOCKOUT' ? 'KNOCKOUT' : 'LEAGUE';
         const relevantMatches = matches.filter(m =>
             m && m.stage === stageFilter &&
             teamList.some(t => t && t.id === m.teamA?.id)
@@ -125,7 +125,7 @@ export const TournamentDetail = ({ tournamentId, user, onBack, onStartMatch, onV
 
     const handleGenerateKnockouts = async (targetStage = 'SEMI_FINAL') => {
         // Check if all group or league matches are done
-        const initialStage = isGroupFormat ? 'GROUP_STAGE' : 'LEAGUE';
+        const initialStage = isGroupFormat ? 'GROUP_STAGE' : tournament.format === 'KNOCKOUT' ? 'KNOCKOUT' : 'LEAGUE';
         const initialFixtures = tournament.fixtures.filter(f => f.stage === initialStage);
         const completedInitialMatches = matches.filter(m => m.stage === initialStage && m.status === 'COMPLETED');
 
@@ -653,6 +653,9 @@ export const TournamentDetail = ({ tournamentId, user, onBack, onStartMatch, onV
             matchId: null,
             stage: manualFixture.stage || (isGroupFormat ? 'GROUP_STAGE' : 'LEAGUE'),
             groupName: manualFixture.groupName || (isGroupFormat ? (tournament.groups?.[0]?.name || '') : ''),
+            date: manualFixture.date || null,
+            time: manualFixture.time || '',
+            venue: manualFixture.venue.trim() || '',
             label: 'Manual Match'
         };
 
@@ -660,7 +663,7 @@ export const TournamentDetail = ({ tournamentId, user, onBack, onStartMatch, onV
         await tournamentsDB.save(updatedTour);
         setTournament(updatedTour);
         setShowAddFixture(false);
-        setManualFixture({ team1Id: '', team2Id: '', stage: 'GROUP_STAGE', groupName: '' });
+        setManualFixture({ team1Id: '', team2Id: '', stage: 'GROUP_STAGE', groupName: '', date: '', time: '', venue: '' });
     };
 
     const handleAutoSchedule = async () => {
@@ -1186,7 +1189,7 @@ export const TournamentDetail = ({ tournamentId, user, onBack, onStartMatch, onV
                             </select>
                         </div>
                         {isGroupFormat && manualFixture.stage === 'GROUP_STAGE' && (
-                            <div style={{ marginBottom: '1.5rem' }}>
+                            <div style={{ marginBottom: '1.2rem' }}>
                                 <label style={{ display: 'block', fontSize: '0.85rem', marginBottom: '0.6rem', color: 'var(--text-secondary)' }}>Group</label>
                                 <select
                                     className="form-control custom-textarea"
@@ -1199,6 +1202,39 @@ export const TournamentDetail = ({ tournamentId, user, onBack, onStartMatch, onV
                                 </select>
                             </div>
                         )}
+                        <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '10px', marginBottom: '1.2rem' }}>
+                            <div>
+                                <label style={{ display: 'block', fontSize: '0.85rem', marginBottom: '0.6rem', color: 'var(--text-secondary)' }}>Date</label>
+                                <input
+                                    type="date"
+                                    className="form-control custom-textarea"
+                                    style={{ padding: '10px' }}
+                                    value={manualFixture.date}
+                                    onChange={(e) => setManualFixture({ ...manualFixture, date: e.target.value })}
+                                />
+                            </div>
+                            <div>
+                                <label style={{ display: 'block', fontSize: '0.85rem', marginBottom: '0.6rem', color: 'var(--text-secondary)' }}>Time</label>
+                                <input
+                                    type="time"
+                                    className="form-control custom-textarea"
+                                    style={{ padding: '10px' }}
+                                    value={manualFixture.time}
+                                    onChange={(e) => setManualFixture({ ...manualFixture, time: e.target.value })}
+                                />
+                            </div>
+                        </div>
+                        <div style={{ marginBottom: '1.5rem' }}>
+                            <label style={{ display: 'block', fontSize: '0.85rem', marginBottom: '0.6rem', color: 'var(--text-secondary)' }}>Venue</label>
+                            <input
+                                type="text"
+                                className="form-control custom-textarea"
+                                style={{ padding: '12px' }}
+                                placeholder="Ground / Venue (optional)"
+                                value={manualFixture.venue}
+                                onChange={(e) => setManualFixture({ ...manualFixture, venue: e.target.value })}
+                            />
+                        </div>
                         <div style={{ display: 'flex', gap: '12px', marginTop: '1rem' }}>
                             <Button variant="secondary" style={{ flex: 1 }} onClick={() => setShowAddFixture(false)}>Cancel</Button>
                             <Button style={{ flex: 1 }} onClick={handleAddManualFixture}>Add Match</Button>
