@@ -5,14 +5,17 @@ import { Button } from '../components/Common';
 import { uploadImage } from '../utils/uploadImage';
 import { playersDB } from '../utils/db';
 import { generateId } from '../utils/utils';
-import { fetchPlayerById, fetchPlayerByUserUid } from '../utils/syncService';
+import { fetchPlayerById, fetchPlayerByUserUid, syncPlayer } from '../utils/syncService';
+import { validateUsername, isUsernameAvailable, claimUsernameAndPublishPublicPlayer } from '../utils/playerDirectory';
 
 export const PlayerProfileSetup = ({ user, initialData, onComplete, onSkip }) => {
     const [step, setStep] = useState(1);
     const [loading, setLoading] = useState(false);
     const [uploadingImage, setUploadingImage] = useState(false);
+    const [usernameStatus, setUsernameStatus] = useState({ checking: false, message: '', error: '' });
     const [formData, setFormData] = useState({
         fullName: initialData?.fullName || user?.displayName || '',
+        username: initialData?.username || '',
         mobileNumber: initialData?.mobileNumber || '',
         dob: initialData?.dob || '',
         city: initialData?.city || '',
@@ -37,9 +40,38 @@ export const PlayerProfileSetup = ({ user, initialData, onComplete, onSkip }) =>
         }));
     };
 
+    const handleCheckUsername = async (rawValue) => {
+        const validation = validateUsername(rawValue);
+        if (!validation.valid) {
+            setUsernameStatus({ checking: false, message: '', error: validation.error });
+            return false;
+        }
+        setUsernameStatus({ checking: true, message: '', error: '' });
+        try {
+            const res = await isUsernameAvailable(validation.username, initialData?.linkedPlayerId || null);
+            if (res.available) {
+                setUsernameStatus({ checking: false, message: `@${validation.usernameLower} is available`, error: '' });
+                return true;
+            }
+            setUsernameStatus({ checking: false, message: '', error: res.error || 'This username is already taken.' });
+            return false;
+        } catch (err) {
+            console.warn('Username availability check failed:', err);
+            setUsernameStatus({ checking: false, message: '', error: '' });
+            return true;
+        }
+    };
+
     const handleSave = async () => {
         if (!formData.fullName || !formData.playerType) {
             alert("Name and Player Type are required!");
+            return;
+        }
+
+        const usernameCheck = validateUsername(formData.username);
+        if (!usernameCheck.valid) {
+            alert(usernameCheck.error);
+            setStep(1);
             return;
         }
 
@@ -82,7 +114,10 @@ export const PlayerProfileSetup = ({ user, initialData, onComplete, onSkip }) =>
                 }
             }
 
-            const playerToSave = existingPlayer
+            const targetPlayerId = existingPlayer?.id || generateId();
+            const previousUsername = initialData?.username || existingPlayer?.username || null;
+
+            const basePlayer = existingPlayer
                 ? {
                     ...existingPlayer,
                     name: trimmedName,
@@ -92,7 +127,7 @@ export const PlayerProfileSetup = ({ user, initialData, onComplete, onSkip }) =>
                     ...(normalizedMobile ? { phoneNumber: normalizedMobile } : {})
                 }
                 : {
-                    id: generateId(),
+                    id: targetPlayerId,
                     name: trimmedName,
                     city: formData.city.trim() || null,
                     ...(normalizedMobile ? { phoneNumber: normalizedMobile } : {}),
@@ -107,13 +142,41 @@ export const PlayerProfileSetup = ({ user, initialData, onComplete, onSkip }) =>
                     badges: []
                 };
 
-            await playersDB.save(playerToSave);
+            // Ensure players/{playerId} exists in Firestore with userUid before publishing publicPlayers/{playerId}
+            await playersDB.save({ ...basePlayer, isDirty: 0 }, true);
+            const synced = await syncPlayer(basePlayer);
+            if (!synced) {
+                alert("Could not sync your player profile to the cloud. Please verify your account and try again.");
+                setLoading(false);
+                return;
+            }
+
+            const { username, usernameLower } = await claimUsernameAndPublishPublicPlayer({
+                user,
+                playerId: targetPlayerId,
+                displayName: trimmedName,
+                username: usernameCheck.username,
+                profilePhotoUrl: formData.profilePhotoUrl || null,
+                previousUsername
+            });
+
+            const playerToSave = {
+                ...basePlayer,
+                username,
+                usernameLower,
+                isDirty: 0
+            };
+
+            await playersDB.save(playerToSave, true);
+            await syncPlayer(playerToSave);
 
             const userRef = doc(db, 'users', user.uid);
             const profileData = {
                 uid: user.uid,
                 linkedPlayerId: playerToSave.id,
                 fullName: trimmedName,
+                username,
+                usernameLower,
                 mobileNumber: normalizedMobile || null,
                 dob: formData.dob || null,
                 city: formData.city || null,
@@ -133,7 +196,13 @@ export const PlayerProfileSetup = ({ user, initialData, onComplete, onSkip }) =>
             onComplete(profileData);
         } catch (error) {
             console.error("Error saving profile:", error);
-            alert("Failed to save profile. Please try again.");
+            if (error?.message === 'USERNAME_TAKEN') {
+                setUsernameStatus({ checking: false, message: '', error: 'This username is already taken.' });
+                setStep(1);
+                alert("That username is already taken. Please choose another.");
+            } else {
+                alert("Failed to save profile. Please try again.");
+            }
         } finally {
             setLoading(false);
         }
@@ -211,6 +280,25 @@ export const PlayerProfileSetup = ({ user, initialData, onComplete, onSkip }) =>
                                 />
                             </div>
                             <div className="input-group">
+                                <label>Username *</label>
+                                <input
+                                    type="text"
+                                    placeholder="e.g. virat_18 (3-20 chars)"
+                                    value={formData.username}
+                                    onChange={(e) => {
+                                        const val = e.target.value;
+                                        setFormData({ ...formData, username: val });
+                                        setUsernameStatus({ checking: false, message: '', error: '' });
+                                    }}
+                                    onBlur={() => formData.username && handleCheckUsername(formData.username)}
+                                />
+                                <p style={{ fontSize: '0.72rem', marginTop: '4px', color: usernameStatus.error ? '#f87171' : usernameStatus.message ? '#4ade80' : 'var(--text-secondary)' }}>
+                                    {usernameStatus.checking
+                                        ? 'Checking availability...'
+                                        : usernameStatus.error || usernameStatus.message || 'Letters, numbers, and underscores only (3–20 characters).'}
+                                </p>
+                            </div>
+                            <div className="input-group">
                                 <label>Date of Birth</label>
                                 <input
                                     type="date"
@@ -275,9 +363,20 @@ export const PlayerProfileSetup = ({ user, initialData, onComplete, onSkip }) =>
                                 />
                             </div>
                             <div className="setup-actions">
-                                <Button className="btn-block" onClick={() => {
-                                    if (!formData.fullName) alert("Name is required");
-                                    else setStep(2);
+                                <Button className="btn-block" onClick={async () => {
+                                    if (!formData.fullName.trim()) {
+                                        alert("Name is required");
+                                        return;
+                                    }
+                                    const usernameCheck = validateUsername(formData.username);
+                                    if (!usernameCheck.valid) {
+                                        setUsernameStatus({ checking: false, message: '', error: usernameCheck.error });
+                                        alert(usernameCheck.error);
+                                        return;
+                                    }
+                                    const available = await handleCheckUsername(usernameCheck.username);
+                                    if (!available) return;
+                                    setStep(2);
                                 }}>Next Step</Button>
                                 <button className="skip-btn" onClick={handleSkip} disabled={loading}>Skip for now</button>
                             </div>

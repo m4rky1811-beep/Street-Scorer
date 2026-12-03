@@ -141,7 +141,7 @@ export const MyProfile = ({ user, userProfile, onBack, onEdit }) => {
                         )}
                     </div>
                     <h1>{profileName}</h1>
-                    <p>{locationLabel}</p>
+                    <p>{userProfile?.username ? `@${userProfile.username} · ${locationLabel}` : locationLabel}</p>
                     <div className="my-profile-hero-actions">
                         <button className="my-profile-chip-btn" onClick={onEdit}>Edit Profile</button>
                     </div>
@@ -166,6 +166,7 @@ export const MyProfile = ({ user, userProfile, onBack, onEdit }) => {
                         <section className="my-profile-panel">
                             <h3>Personal Information</h3>
                             <div className="my-profile-info-list">
+                                <div className="my-profile-info-row"><span>Username</span><strong>{userProfile?.username ? `@${userProfile.username}` : 'Not set (tap Edit Profile)'}</strong></div>
                                 <div className="my-profile-info-row"><span>Born</span><strong>{userProfile?.dob ? new Date(userProfile.dob).toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' }) : 'Not added'}</strong></div>
                                 <div className="my-profile-info-row"><span>Mobile</span><strong>{infoValue(userProfile?.mobileNumber)}</strong></div>
                                 <div className="my-profile-info-row"><span>Batting Style</span><strong>{infoValue(userProfile?.battingStyle)}</strong></div>

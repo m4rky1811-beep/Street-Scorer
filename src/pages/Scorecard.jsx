@@ -1,11 +1,24 @@
 import React, { useRef, useEffect } from 'react';
 import { Button, EmptyState } from '../components/Common';
 import html2pdf from 'html2pdf.js';
+import { usePlayerMap } from '../hooks/usePlayers';
 
 export const Scorecard = ({ match, selectedTeamId, onBack, downloadOnMount, onDownloadComplete, onSelectPlayer, isReadOnly = false }) => {
     const scorecardRef = useRef();
     const [activeInnings, setActiveInnings] = React.useState(0);
     const [isGeneratingPDF, setIsGeneratingPDF] = React.useState(false);
+    const { resolvePlayer, ensurePlayersLoaded } = usePlayerMap();
+
+    useEffect(() => {
+        if (!match) return;
+        const rosterRefs = [
+            ...(match.teamA?.players || []),
+            ...(match.teamB?.players || [])
+        ];
+        if (ensurePlayersLoaded && rosterRefs.length > 0) {
+            ensurePlayersLoaded(rosterRefs).catch(() => { });
+        }
+    }, [match?.id, match, ensurePlayersLoaded]);
 
     useEffect(() => {
         if (match) {
@@ -63,11 +76,19 @@ export const Scorecard = ({ match, selectedTeamId, onBack, downloadOnMount, onDo
         if (!innings || !innings.battingTeamId) return { batting: [], bowling: [], extras, fow, totalRuns: 0, totalWickets: 0, totalBalls: 0 };
 
         // Initialize from template but RESET ALL STATS
+        const battingTeam = innings.battingTeamId === match.teamA?.id ? match.teamA : match.teamB;
+        const bowlingTeam = innings.bowlingTeamId === match.teamA?.id ? match.teamA : match.teamB;
+        const resolveStatName = (p, team) => (
+            p.name && p.name !== 'Unknown'
+                ? p.name
+                : (resolvePlayer(p.id, team?.playerNames)?.name || p.name || 'Unknown')
+        );
+
         if (innings.battingStats) {
             innings.battingStats.forEach(p => {
                 battingStats[p.id] = {
                     id: p.id,
-                    name: p.name,
+                    name: resolveStatName(p, battingTeam),
                     runs: 0,
                     balls: 0,
                     fours: 0,
@@ -83,7 +104,7 @@ export const Scorecard = ({ match, selectedTeamId, onBack, downloadOnMount, onDo
             innings.bowlingStats.forEach(p => {
                 bowlingStats[p.id] = {
                     id: p.id,
-                    name: p.name,
+                    name: resolveStatName(p, bowlingTeam),
                     totalBalls: 0,
                     runs: 0,
                     wickets: 0,

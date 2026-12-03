@@ -5,32 +5,98 @@ import { generateId } from '../utils/utils';
 import { usePlayerMap } from '../hooks/usePlayers';
 
 import { uploadImage } from '../utils/uploadImage';
-
+import { auth } from '../firebase';
+import { fetchTeamById, dedupeTeamPlayers, getPlayerRefId } from '../utils/syncService';
 
 export const TeamList = ({ onAddTeam, onEditTeam, onSelectPlayer, selectedTeamId, playerOnly = false, userProfile }) => {
     const [teams, setTeams] = useState([]);
-    const { resolvePlayer, refreshPlayerMap } = usePlayerMap();
+    const [expandedTeamId, setExpandedTeamId] = useState(selectedTeamId || null);
+    const { resolvePlayer, refreshPlayerMap, ensurePlayersLoaded } = usePlayerMap();
 
     const loadTeams = async () => {
         try {
             if (refreshPlayerMap) await refreshPlayerMap();
             const allTeams = await teamsDB.getAll();
+            let visibleTeams = allTeams || [];
+            const uid = auth.currentUser?.uid;
+
             if (playerOnly) {
-                const mobile = String(userProfile?.mobileNumber || '').replace(/\D/g, '').slice(-10);
-                const player = mobile.length === 10 ? await playersDB.getByPhoneNumber(mobile) : null;
+                let player = uid ? await playersDB.resolveForUser(auth.currentUser, userProfile) : null;
                 if (!player?.id) {
-                    setTeams([]);
-                    return;
+                    const mobile = String(userProfile?.mobileNumber || '').replace(/\D/g, '').slice(-10);
+                    player = mobile.length === 10 ? await playersDB.getByPhoneNumber(mobile) : null;
                 }
-                setTeams((allTeams || []).filter(team => (team.players || []).some(playerRef => {
-                    const playerId = typeof playerRef === 'string' ? playerRef : playerRef?.id || playerRef?.resolvedPlayer?.id;
-                    return playerId === player.id;
-                })));
-            } else {
-                setTeams(allTeams || []);
+                visibleTeams = visibleTeams.filter(team => {
+                    const isOwner = uid && (team.ownerUid === uid || !team.ownerUid);
+                    const isRosterMember = player?.id && (team.players || []).some(playerRef => {
+                        return getPlayerRefId(playerRef) === player.id;
+                    });
+                    return isOwner || isRosterMember;
+                });
+            }
+            setTeams(visibleTeams);
+            if (ensurePlayersLoaded && visibleTeams.length > 0) {
+                ensurePlayersLoaded(visibleTeams.flatMap(t => t.players || [])).catch(() => { });
+            }
+
+            // Backfill safe display-name map on owned teams so joined members can resolve manual players
+            if (uid && visibleTeams.length > 0) {
+                const localPlayers = await playersDB.getAll().catch(() => []);
+                const localNameMap = Object.fromEntries((localPlayers || []).filter(p => p?.id && p?.name).map(p => [p.id, p.name]));
+                for (const team of visibleTeams) {
+                    if (team?.ownerUid !== uid) continue;
+                    const existingNames = team.playerNames || {};
+                    const nextNames = { ...existingNames };
+                    let changed = false;
+                    for (const ref of (team.players || [])) {
+                        const pId = getPlayerRefId(ref);
+                        const localName = pId ? localNameMap[pId] : null;
+                        if (pId && localName && !nextNames[pId]) {
+                            nextNames[pId] = localName;
+                            changed = true;
+                        }
+                    }
+                    if (changed) {
+                        teamsDB.update({ ...team, playerNames: nextNames, updatedAt: Date.now() }).catch(() => { });
+                    }
+                }
             }
         } catch (error) {
             console.error("Failed to load teams:", error);
+        }
+    };
+
+    const isTeamOwner = (team) => {
+        const uid = auth.currentUser?.uid;
+        if (uid) {
+            return Boolean(team?.ownerUid && team.ownerUid === uid);
+        }
+        return !team?.ownerUid;
+    };
+
+    const handleEditTeam = (team) => {
+        if (!isTeamOwner(team)) {
+            alert("Only the team owner can edit this team.");
+            return;
+        }
+        if (onEditTeam) onEditTeam(team);
+    };
+
+    const handleDeleteTeam = async (team) => {
+        if (!isTeamOwner(team)) {
+            alert("Only the team owner can delete this team.");
+            return;
+        }
+        if (!window.confirm(`Delete "${team.name}"? This cannot be undone.`)) return;
+        try {
+            await teamsDB.delete(team.id);
+            if (expandedTeamId === team.id) {
+                setExpandedTeamId(null);
+            }
+            await loadTeams();
+        } catch (err) {
+            console.error("Failed to delete team:", err);
+            alert("Could not delete team: " + err.message);
         }
     };
 
@@ -41,6 +107,7 @@ export const TeamList = ({ onAddTeam, onEditTeam, onSelectPlayer, selectedTeamId
 
     useEffect(() => {
         if (!selectedTeamId || !teams.length) return;
+        setExpandedTeamId(selectedTeamId);
         const frame = requestAnimationFrame(() => {
             document.getElementById(`team-${selectedTeamId}`)?.scrollIntoView({ behavior: 'smooth', block: 'center' });
         });
@@ -68,14 +135,18 @@ export const TeamList = ({ onAddTeam, onEditTeam, onSelectPlayer, selectedTeamId
             {teams.length === 0 ? (
                 <EmptyState
                     icon="👥"
-                    title={playerOnly ? 'No teams found for this player.' : 'No teams created yet'}
-                    description={playerOnly ? 'Teams with this player on their roster will appear here.' : 'Create teams to start scoring matches.'}
+                    title="No teams created yet"
+                    description="Create teams to start scoring matches or view your saved rosters here."
                 >
-                    {!playerOnly && <Button onClick={onAddTeam}>+ Create My First Team</Button>}
+                    <Button onClick={onAddTeam}>+ Create My First Team</Button>
                 </EmptyState>
             ) : (
                 <div className="team-list-grid" style={{ display: 'grid', gap: '1.5rem' }}>
-                    {teams.map(team => (
+                    {teams.map(team => {
+                        const isExpanded = expandedTeamId === team.id;
+                        const roster = team.players || [];
+                        const canManageTeam = isTeamOwner(team);
+                        return (
                         <div id={`team-${team.id}`} key={team.id} className="glass-card team-list-card"
                             style={{
                                 transition: 'all 0.3s ease',
@@ -84,40 +155,107 @@ export const TeamList = ({ onAddTeam, onEditTeam, onSelectPlayer, selectedTeamId
                             onMouseOver={(e) => { e.currentTarget.style.transform = 'translateY(-4px)'; e.currentTarget.style.boxShadow = '0 12px 30px rgba(0,0,0,0.3)'; }}
                             onMouseOut={(e) => { e.currentTarget.style.transform = 'translateY(0)'; e.currentTarget.style.boxShadow = 'none'; }}
                         >
-                            <div className="team-list-card-header" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1.2rem', borderBottom: '1px solid #2d3034', paddingBottom: '0.8rem' }}>
+                            <div
+                                className="team-list-card-header"
+                                onClick={() => {
+                                    const nextExpanded = isExpanded ? null : team.id;
+                                    setExpandedTeamId(nextExpanded);
+                                    if (nextExpanded && ensurePlayersLoaded) {
+                                        ensurePlayersLoaded(roster).catch(() => { });
+                                    }
+                                }}
+                                style={{
+                                    display: 'flex',
+                                    justifyContent: 'space-between',
+                                    alignItems: 'center',
+                                    flexWrap: 'wrap',
+                                    gap: '10px',
+                                    cursor: 'pointer',
+                                    marginBottom: isExpanded ? '1rem' : 0,
+                                    borderBottom: isExpanded ? '1px solid var(--glass-border)' : 'none',
+                                    paddingBottom: isExpanded ? '0.8rem' : 0
+                                }}
+                            >
                                 <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
                                     <TeamAvatar name={team.name} logoUrl={team.logoUrl} color={team.color} />
-                                    <h3 style={{ margin: 0 }}>{team.name}</h3>
+                                    <div>
+                                        <h3 style={{ margin: 0 }}>{team.name}</h3>
+                                        <div style={{ fontSize: '0.8rem', color: 'var(--text-secondary)', marginTop: '2px' }}>
+                                            {roster.length} {roster.length === 1 ? 'Player' : 'Players'}
+                                        </div>
+                                    </div>
                                 </div>
-                                <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
-                                    <div style={{ fontSize: '0.8rem', color: '#cbd5e1' }}>{team.players.length} Players</div>
+                                <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }} onClick={(e) => e.stopPropagation()}>
                                     <Button
+                                        type="button"
                                         variant="secondary"
                                         size="small"
-                                        onClick={() => onEditTeam && onEditTeam(team)}
-                                        style={{ padding: '4px 10px', fontSize: '0.75rem', background: '#0d9488', color: '#ffffff', borderColor: '#0d9488' }}
+                                        onClick={() => {
+                                            const nextExpanded = isExpanded ? null : team.id;
+                                            setExpandedTeamId(nextExpanded);
+                                            if (nextExpanded && ensurePlayersLoaded) {
+                                                ensurePlayersLoaded(roster).catch(() => { });
+                                            }
+                                        }}
+                                        style={{ padding: '4px 10px', fontSize: '0.75rem' }}
                                     >
-                                        Edit
+                                        {isExpanded ? 'Hide Roster' : 'View Roster'}
                                     </Button>
+                                    {canManageTeam && (
+                                        <>
+                                            <Button
+                                                type="button"
+                                                variant="secondary"
+                                                size="small"
+                                                onClick={() => handleEditTeam(team)}
+                                                style={{ padding: '4px 10px', fontSize: '0.75rem', background: '#0d9488', color: '#ffffff', borderColor: '#0d9488' }}
+                                            >
+                                                Edit
+                                            </Button>
+                                            <Button
+                                                type="button"
+                                                variant="secondary"
+                                                size="small"
+                                                onClick={() => handleDeleteTeam(team)}
+                                                style={{ padding: '4px 10px', fontSize: '0.75rem', color: 'var(--error)', borderColor: 'rgba(239, 68, 68, 0.35)' }}
+                                            >
+                                                Delete
+                                            </Button>
+                                        </>
+                                    )}
                                 </div>
                             </div>
-                            <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px' }}>
-                                {team.players.map(pRef => {
-                                    const pId = typeof pRef === 'string' ? pRef : pRef.id;
-                                    const p = resolvePlayer(pId);
-                                    return (
-                                        <div
-                                            key={pId}
-                                            onClick={() => onSelectPlayer && onSelectPlayer(pId)}
-                                            className="team-chip"
-                                        >
-                                            👤 {p.name}
+                            {isExpanded && (
+                                <div style={{ marginTop: '0.25rem' }}>
+                                    <div style={{ fontSize: '0.75rem', fontWeight: 700, color: 'var(--text-secondary)', textTransform: 'uppercase', letterSpacing: '0.04em', marginBottom: '0.6rem' }}>
+                                        Team Roster
+                                    </div>
+                                    {roster.length === 0 ? (
+                                        <div style={{ fontSize: '0.82rem', color: 'var(--text-secondary)' }}>
+                                            No players on this roster yet.
                                         </div>
-                                    );
-                                })}
-                            </div>
+                                    ) : (
+                                        <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px' }}>
+                                            {roster.map(pRef => {
+                                                const pId = getPlayerRefId(pRef);
+                                                const p = resolvePlayer(pRef, team.playerNames);
+                                                return (
+                                                    <div
+                                                        key={pId}
+                                                        onClick={() => onSelectPlayer && onSelectPlayer(pId)}
+                                                        className="team-chip"
+                                                    >
+                                                        👤 {p.name}
+                                                    </div>
+                                                );
+                                            })}
+                                        </div>
+                                    )}
+                                </div>
+                            )}
                         </div>
-                    ))}
+                        );
+                    })}
                 </div>
             )
             }
@@ -136,6 +274,93 @@ export const TeamForm = ({ onSave, onCancel, teamToEdit = null }) => {
     const [dbReady, setDbReady] = useState(false);
     const [error, setError] = useState(null);
     const [success, setSuccess] = useState(false);
+    const [inviteLink, setInviteLink] = useState('');
+    const [isGeneratingInvite, setIsGeneratingInvite] = useState(false);
+    const [inviteCopied, setInviteCopied] = useState(false);
+
+    useEffect(() => {
+        let cancelled = false;
+        const verifyExistingInvite = async () => {
+            if (!teamToEdit?.id || !teamToEdit?.inviteToken) {
+                setInviteLink('');
+                return;
+            }
+            try {
+                const { fetchTeamInvite } = await import('../utils/syncService');
+                const existingInvite = await fetchTeamInvite(teamToEdit.inviteToken).catch(() => null);
+                if (!cancelled) {
+                    if (existingInvite && existingInvite.active === true && existingInvite.teamId === teamToEdit.id) {
+                        setInviteLink(`${window.location.origin}${window.location.pathname}?join=${teamToEdit.id}&token=${teamToEdit.inviteToken}`);
+                    } else {
+                        setInviteLink('');
+                    }
+                }
+            } catch {
+                if (!cancelled) setInviteLink('');
+            }
+        };
+        verifyExistingInvite();
+        return () => { cancelled = true; };
+    }, [teamToEdit?.id, teamToEdit?.inviteToken]);
+
+    const handleGenerateInviteLink = async () => {
+        if (!teamToEdit) return;
+        setIsGeneratingInvite(true);
+        setInviteCopied(false);
+        try {
+            const { generateInviteToken, fetchTeamInvite } = await import('../utils/syncService');
+            let token = teamToEdit.inviteToken;
+            const existingInvite = token ? await fetchTeamInvite(token).catch(() => null) : null;
+            if (!token || !existingInvite) {
+                token = await generateInviteToken(teamToEdit);
+                if (token) {
+                    await teamsDB.update({ ...teamToEdit, inviteToken: token, isDirty: 0 }, true);
+                }
+            }
+            if (!token) {
+                throw new Error("Could not generate invite link.");
+            }
+            const joinUrl = `${window.location.origin}${window.location.pathname}?join=${teamToEdit.id}&token=${token}`;
+            setInviteLink(joinUrl);
+        } catch (err) {
+            console.error("Invite link generation failed:", err);
+            alert(err.message || "Could not generate invite link.");
+        } finally {
+            setIsGeneratingInvite(false);
+        }
+    };
+
+    const handleCopyInviteLink = async () => {
+        if (!inviteLink) return;
+        try {
+            await navigator.clipboard.writeText(inviteLink);
+            setInviteCopied(true);
+            setTimeout(() => setInviteCopied(false), 2000);
+        } catch (err) {
+            console.error("Copy failed:", err);
+            alert("Could not copy invite link.");
+        }
+    };
+
+    const handleShareInviteLink = async () => {
+        if (!inviteLink || !teamToEdit) return;
+        try {
+            if (navigator.share) {
+                await navigator.share({
+                    title: `Join ${teamToEdit.name}`,
+                    text: `Join our team "${teamToEdit.name}" on Street Scorer!`,
+                    url: inviteLink
+                });
+            } else {
+                await handleCopyInviteLink();
+            }
+        } catch (err) {
+            if (err?.name !== 'AbortError') {
+                console.error("Share failed:", err);
+                alert(err.message || "Could not share invite link.");
+            }
+        }
+    };
 
     useEffect(() => {
         const checkDB = async () => {
@@ -146,14 +371,19 @@ export const TeamForm = ({ onSave, onCancel, teamToEdit = null }) => {
                 if (teamToEdit) {
                     const mappedPlayers = [];
                     for (const pRef of teamToEdit.players) {
-                        const pId = typeof pRef === 'string' ? pRef : pRef.id;
+                        const pId = getPlayerRefId(pRef);
+                        if (!pId) continue;
                         const pData = await playersDB.getById(pId);
+                        const fallbackName = pData?.name
+                            || teamToEdit?.playerNames?.[pId]
+                            || (typeof pRef === 'object' ? pRef?.name : '')
+                            || '';
                         mappedPlayers.push({
                             id: pId,
                             method: pData?.phoneNumber ? 'phone' : 'manual',
                             tempPhone: pData?.phoneNumber || '',
-                            tempName: pData?.name || '',
-                            resolvedPlayer: pData,
+                            tempName: fallbackName,
+                            resolvedPlayer: pData || (fallbackName ? { id: pId, name: fallbackName } : null),
                             isExisting: true
                         });
                     }
@@ -239,6 +469,15 @@ export const TeamForm = ({ onSave, onCancel, teamToEdit = null }) => {
         e.preventDefault();
         setError(null);
 
+        if (teamToEdit) {
+            const uid = auth.currentUser?.uid;
+            const isOwner = uid ? Boolean(teamToEdit.ownerUid && teamToEdit.ownerUid === uid) : !teamToEdit.ownerUid;
+            if (!isOwner) {
+                setError("Only the team owner can edit this team.");
+                return;
+            }
+        }
+
         if (!dbReady) {
             setError("Database is still initializing...");
             return;
@@ -252,14 +491,15 @@ export const TeamForm = ({ onSave, onCancel, teamToEdit = null }) => {
 
         // Validate players
         const validPlayersInput = players.filter(p => {
+            const playerName = (p.tempName || p.resolvedPlayer?.name || '').trim();
             if (p.method === 'phone') {
-                const normalized = p.tempPhone.replace(/\D/g, '').slice(-10);
-                return normalized.length === 10 && p.tempName.trim();
+                const normalized = String(p.tempPhone || '').replace(/\D/g, '').slice(-10);
+                return normalized.length === 10 && Boolean(playerName);
             }
             if (p.method === 'link') {
-                return p.tempPhone.trim() && p.resolvedPlayer;
+                return Boolean(p.resolvedPlayer?.id);
             }
-            return p.tempName.trim();
+            return Boolean(playerName);
         });
 
         if (validPlayersInput.length < 2) {
@@ -271,6 +511,7 @@ export const TeamForm = ({ onSave, onCancel, teamToEdit = null }) => {
         try {
             const { playersDB, teamsDB } = await import('../utils/db');
             const playerIds = [];
+            const formPlayerNames = {};
 
             for (const pInput of validPlayersInput) {
                 if (pInput.method === 'phone') {
@@ -279,11 +520,13 @@ export const TeamForm = ({ onSave, onCancel, teamToEdit = null }) => {
 
                     if (existing) {
                         playerIds.push(existing.id);
+                        if (existing.name) formPlayerNames[existing.id] = existing.name;
                     } else {
                         const newId = generateId();
+                        const newName = pInput.tempName.trim();
                         const newPlayer = {
                             id: newId,
-                            name: pInput.tempName.trim(),
+                            name: newName,
                             phoneNumber: normalized,
                             isVerified: false,
                             ownerUid: null,
@@ -296,17 +539,24 @@ export const TeamForm = ({ onSave, onCancel, teamToEdit = null }) => {
                         };
                         await playersDB.save(newPlayer);
                         playerIds.push(newId);
+                        if (newName) formPlayerNames[newId] = newName;
                     }
                 } else if (pInput.method === 'link') {
                     if (pInput.resolvedPlayer) {
                         playerIds.push(pInput.resolvedPlayer.id);
+                        if (pInput.resolvedPlayer.name) formPlayerNames[pInput.resolvedPlayer.id] = pInput.resolvedPlayer.name;
                     }
+                } else if (pInput.isExisting && pInput.id) {
+                    const existingName = (pInput.tempName || pInput.resolvedPlayer?.name || '').trim();
+                    playerIds.push(pInput.id);
+                    if (existingName) formPlayerNames[pInput.id] = existingName;
                 } else {
                     // Manual entry - always new ID for now as per "Never silently reuse IDs"
                     const newId = generateId();
+                    const newName = (pInput.tempName || '').trim();
                     const newPlayer = {
                         id: newId,
-                        name: pInput.tempName.trim(),
+                        name: newName,
                         // Omit phoneNumber to allow multiple nulls in unique index
                         isVerified: false,
                         ownerUid: null,
@@ -319,6 +569,37 @@ export const TeamForm = ({ onSave, onCancel, teamToEdit = null }) => {
                     };
                     await playersDB.save(newPlayer);
                     playerIds.push(newId);
+                    if (newName) formPlayerNames[newId] = newName;
+                }
+            }
+
+            let mergedPlayers = dedupeTeamPlayers(playerIds.map(id => ({ id, role: 'player' })));
+            let mergedMemberUids = Array.from(new Set([
+                teamToEdit?.ownerUid || auth.currentUser?.uid,
+                ...(Array.isArray(teamToEdit?.memberUids) ? teamToEdit.memberUids : [])
+            ].filter(Boolean)));
+            let mergedPlayerNames = {
+                ...(teamToEdit?.playerNames || {}),
+                ...formPlayerNames
+            };
+
+            if (teamToEdit && auth.currentUser) {
+                const cloudTeam = await fetchTeamById(teamToEdit.id).catch(() => null);
+                if (cloudTeam) {
+                    const initialIds = new Set((teamToEdit.players || []).map(getPlayerRefId).filter(Boolean));
+                    const remoteAdditions = (cloudTeam.players || []).filter(ref => {
+                        const id = getPlayerRefId(ref);
+                        return id && !initialIds.has(id);
+                    });
+                    mergedPlayers = dedupeTeamPlayers([...mergedPlayers, ...remoteAdditions]);
+                    mergedMemberUids = Array.from(new Set([
+                        ...mergedMemberUids,
+                        ...(Array.isArray(cloudTeam.memberUids) ? cloudTeam.memberUids : [])
+                    ].filter(Boolean)));
+                    mergedPlayerNames = {
+                        ...(cloudTeam.playerNames || {}),
+                        ...mergedPlayerNames
+                    };
                 }
             }
 
@@ -329,7 +610,10 @@ export const TeamForm = ({ onSave, onCancel, teamToEdit = null }) => {
                 logoUrl: logoUrl.trim(),
                 color: teamToEdit?.color || 'var(--primary)',
                 ownerUid: teamToEdit?.ownerUid || null,
-                players: playerIds.map(id => ({ id, role: 'player' })), // Standard structure: {id, role}
+                players: mergedPlayers, // Standard structure: {id, role}
+                playerNames: mergedPlayerNames,
+                memberPlayerIds: mergedPlayers.map(p => p.id),
+                memberUids: mergedMemberUids,
                 updatedAt: Date.now()
             };
 
@@ -442,41 +726,52 @@ export const TeamForm = ({ onSave, onCancel, teamToEdit = null }) => {
                                     </p>
 
                                     {!teamToEdit ? (
-                                        <p style={{ fontSize: '0.75rem', color: 'var(--accent)', fontWeight: 'bold' }}>
-                                            💡 Save the team first to enable invite links.
+                                        <p style={{ fontSize: '0.8rem', color: 'var(--accent)', fontWeight: 600, margin: 0 }}>
+                                            Save your team before creating an invitation link.
                                         </p>
-                                    ) : (
+                                    ) : !inviteLink ? (
                                         <Button
                                             type="button"
                                             variant="primary"
                                             style={{ width: '100%' }}
-                                            onClick={async () => {
-                                                try {
-                                                    const { generateInviteToken } = await import('../utils/syncService');
-                                                    let token = teamToEdit.inviteToken;
-                                                    if (!token) {
-                                                        token = await generateInviteToken(teamToEdit.id);
-                                                    }
-
-                                                    const joinUrl = `${window.location.origin}${window.location.pathname}?join=${teamToEdit.id}&token=${token}`;
-
-                                                    if (navigator.share) {
-                                                        await navigator.share({
-                                                            title: `Join ${teamToEdit.name}`,
-                                                            text: `Join our team "${teamToEdit.name}" on Street Scorer!`,
-                                                            url: joinUrl
-                                                        });
-                                                    } else {
-                                                        await navigator.clipboard.writeText(joinUrl);
-                                                        alert("Invite link copied to clipboard!");
-                                                    }
-                                                } catch (err) {
-                                                    console.error("Share failed:", err);
-                                                }
-                                            }}
+                                            disabled={isGeneratingInvite}
+                                            onClick={handleGenerateInviteLink}
                                         >
-                                            Share Invite Link
+                                            {isGeneratingInvite ? 'Generating...' : 'Generate Invite Link'}
                                         </Button>
+                                    ) : (
+                                        <div style={{ display: 'grid', gap: '0.75rem' }}>
+                                            <div style={{
+                                                fontSize: '0.75rem',
+                                                color: 'var(--text-secondary)',
+                                                background: 'var(--light)',
+                                                border: '1px solid var(--glass-border)',
+                                                borderRadius: '8px',
+                                                padding: '8px 10px',
+                                                wordBreak: 'break-all',
+                                                textAlign: 'left'
+                                            }}>
+                                                {inviteLink}
+                                            </div>
+                                            <div style={{ display: 'flex', gap: '0.5rem' }}>
+                                                <Button
+                                                    type="button"
+                                                    variant="secondary"
+                                                    style={{ flex: 1 }}
+                                                    onClick={handleCopyInviteLink}
+                                                >
+                                                    {inviteCopied ? '✓ Copied' : 'Copy'}
+                                                </Button>
+                                                <Button
+                                                    type="button"
+                                                    variant="primary"
+                                                    style={{ flex: 1 }}
+                                                    onClick={handleShareInviteLink}
+                                                >
+                                                    Share
+                                                </Button>
+                                            </div>
+                                        </div>
                                     )}
                                 </div>
                             ) : (
@@ -506,7 +801,20 @@ export const TeamForm = ({ onSave, onCancel, teamToEdit = null }) => {
                     ))}
 
                     {!isSaving && !success && (
-                        <Button type="button" variant="secondary" onClick={() => setPlayers(prev => [...prev, { method: 'phone', tempPhone: '', tempName: '', isNew: true }])} style={{ width: '100%', marginBottom: '2rem' }}>
+                        <Button
+                            type="button"
+                            variant="secondary"
+                            onClick={() => setPlayers(prev => [
+                                ...prev,
+                                {
+                                    method: prev[prev.length - 1]?.method === 'manual' ? 'manual' : 'phone',
+                                    tempPhone: '',
+                                    tempName: '',
+                                    isNew: true
+                                }
+                            ])}
+                            style={{ width: '100%', marginBottom: '2rem' }}
+                        >
                             + Add Another Player
                         </Button>
                     )}

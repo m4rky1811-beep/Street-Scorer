@@ -1,5 +1,5 @@
 import { openDB } from 'idb';
-import { syncTournament, syncMatch, syncPlayer, syncTeam, fetchPlayerById, fetchPlayerByUserUid } from './syncService';
+import { syncTournament, syncMatch, syncPlayer, syncTeam, deleteTeamFromCloud, fetchPlayerById, fetchPlayerByUserUid } from './syncService';
 import { auth } from '../firebase';
 
 const ensureOwnerUid = (data) => {
@@ -452,6 +452,14 @@ export const teamsDB = {
     async delete(id) {
         try {
             const db = await initDB();
+            const existing = await db.get('teams', id);
+            const uid = auth.currentUser?.uid;
+            if (uid && existing && (!existing.ownerUid || existing.ownerUid !== uid)) {
+                throw new Error("Only the team owner can delete this team.");
+            }
+            if (uid && existing && existing.ownerUid === uid) {
+                await deleteTeamFromCloud(id, existing.inviteToken);
+            }
             return await db.delete('teams', id);
         } catch (err) {
             console.error("DB Delete Team Error:", err);
@@ -782,30 +790,62 @@ export const resetAllData = async () => {
     }
 };
 
+const toTimestampMs = (value) => {
+    if (!value) return 0;
+    if (typeof value === 'number') return Number.isFinite(value) ? value : 0;
+    if (typeof value?.toMillis === 'function') return value.toMillis();
+    if (typeof value === 'string') {
+        const parsed = Date.parse(value);
+        return Number.isNaN(parsed) ? 0 : parsed;
+    }
+    return 0;
+};
+
+const shouldKeepLocalRecord = (localItem, cloudItem) => {
+    if (!localItem) return false;
+    const isLocalDirty = localItem.isDirty === 1 || localItem.isDirty === true;
+    const localTs = toTimestampMs(localItem.updatedAt ?? localItem.createdAt);
+    const cloudTs = toTimestampMs(cloudItem?.updatedAt ?? cloudItem?.createdAt);
+    if (isLocalDirty) {
+        return localTs === 0 || cloudTs === 0 || localTs >= cloudTs;
+    }
+    return localTs > 0 && cloudTs > 0 && localTs > cloudTs;
+};
+
 export const mergeUserData = async (results) => {
     if (!results) return false;
     const mergeEpoch = scopeEpoch;
     try {
+        const db = await initDB();
+        if (mergeEpoch !== scopeEpoch) return false;
         const { players = [], teams = [], matches = [], tournaments = [] } = results;
 
-        // Save everything to local IndexedDB, skipping sync-out to avoid loops
+        // Save cloud records to local IndexedDB while protecting newer unsynchronized local edits
         for (const p of players) {
             if (mergeEpoch !== scopeEpoch) return false;
+            const local = await db.get('players', p.id);
+            if (shouldKeepLocalRecord(local, p)) continue;
             p.isDirty = p.isDirty !== undefined ? p.isDirty : 0;
             await playersDB.save(p, true);
         }
         for (const t of teams) {
             if (mergeEpoch !== scopeEpoch) return false;
+            const local = await db.get('teams', t.id);
+            if (shouldKeepLocalRecord(local, t)) continue;
             t.isDirty = t.isDirty !== undefined ? t.isDirty : 0;
             await teamsDB.update(t, true);
         }
         for (const m of matches) {
             if (mergeEpoch !== scopeEpoch) return false;
+            const local = await db.get('matches', m.id);
+            if (shouldKeepLocalRecord(local, m)) continue;
             m.isDirty = m.isDirty !== undefined ? m.isDirty : 0;
             await matchesDB.save(m, true);
         }
         for (const tour of tournaments) {
             if (mergeEpoch !== scopeEpoch) return false;
+            const local = await db.get('tournaments', tour.id);
+            if (shouldKeepLocalRecord(local, tour)) continue;
             tour.isDirty = tour.isDirty !== undefined ? tour.isDirty : 0;
             await tournamentsDB.save(tour, true);
         }

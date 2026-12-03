@@ -21,7 +21,7 @@ import { MigrationPrompt } from './components/MigrationPrompt';
 import { SideMenu } from './components/SideMenu';
 import { matchesDB, playersDB, teamsDB, tournamentsDB, mergeUserData, initDB, setDatabaseScope, recoverLegacyAccountData, getGuestUnlinkedData } from './utils/db';
 import { subscribeToAuthChanges } from './utils/authService';
-import { pullUserData } from './utils/syncService';
+import { pullUserData, fetchMatchById } from './utils/syncService';
 import { initSyncQueue, processSyncQueue } from './utils/syncQueue';
 import { doc, getDoc } from 'firebase/firestore';
 import { db } from './firebase';
@@ -307,7 +307,10 @@ function App() {
     const loadSharedMatch = async () => {
       try {
         await initDB();
-        const sharedMatch = await matchesDB.getById(pendingSharedMatchId);
+        let sharedMatch = await matchesDB.getById(pendingSharedMatchId);
+        if (!sharedMatch) {
+          sharedMatch = await fetchMatchById(pendingSharedMatchId);
+        }
         if (!cancelled) {
           if (sharedMatch) {
             setViewedMatch(sharedMatch);
@@ -809,6 +812,11 @@ function App() {
           <JoinTeam
             teamId={joinData?.teamId}
             token={joinData?.token}
+            user={user}
+            userProfile={userProfile}
+            onProfileUpdated={(updatedProfile) => {
+              if (updatedProfile) setUserProfile(updatedProfile);
+            }}
             onFinish={() => {
               // Clear URL params
               window.history.replaceState({}, document.title, window.location.pathname);

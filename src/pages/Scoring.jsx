@@ -31,10 +31,26 @@ export const ScoringDashboard = ({ initialMatch, onUpdateMatch }) => {
     const [wicketTrigger, setWicketTrigger] = React.useState(null);
     const [wicketExtraPrompt, setWicketExtraPrompt] = React.useState(null);
 
-    const { resolvePlayers } = usePlayerMap();
+    const { resolvePlayer, resolvePlayers, ensurePlayersLoaded } = usePlayerMap();
     const lastActionTime = React.useRef(0);
 
-    const getResolvedPlayers = (team) => resolvePlayers(team?.players);
+    React.useEffect(() => {
+        if (!match) return;
+        const rosterRefs = [
+            ...(match.teamA?.players || []),
+            ...(match.teamB?.players || [])
+        ];
+        if (ensurePlayersLoaded && rosterRefs.length > 0) {
+            ensurePlayersLoaded(rosterRefs).catch(() => { });
+        }
+    }, [match?.id, match, ensurePlayersLoaded]);
+
+    const getResolvedPlayers = (team) => resolvePlayers(team?.players, team?.playerNames);
+    const getStatDisplayName = (stat, team) => {
+        if (!stat) return '';
+        if (stat.name && stat.name !== 'Unknown') return stat.name;
+        return resolvePlayer(stat.id, team?.playerNames)?.name || stat.name || 'Unknown';
+    };
     const innings = match?.innings?.[match?.currentInningsIndex ?? 0];
     const currentBattingTeam = innings
         ? (innings.battingTeamId === match.teamA?.id ? match.teamA : match.teamB)
@@ -317,14 +333,14 @@ export const ScoringDashboard = ({ initialMatch, onUpdateMatch }) => {
                 <div className="neo-player-rows">
                     <div className={`neo-player-row ${innings.strikerId ? 'active' : ''}`} onClick={() => !innings.strikerId && setBatsmanSelector('striker')}>
                         <div>
-                            <span className="neo-row-name">{striker ? striker.name : 'Select Striker'}</span>
+                            <span className="neo-row-name">{striker ? getStatDisplayName(striker, currentBattingTeam) : 'Select Striker'}</span>
                             {innings.strikerId && <span style={{ marginLeft: '4px', color: 'var(--primary)', fontSize: '0.75rem', fontWeight: 700 }}>*</span>}
                         </div>
                         <span className="neo-row-stats">{striker ? `${striker.runs} (${striker.balls})` : '-'}</span>
                     </div>
 
                     <div className="neo-player-row" onClick={() => !innings.nonStrikerId && setBatsmanSelector('nonStriker')}>
-                        <span className="neo-row-name">{nonStriker ? nonStriker.name : 'Select Non-Striker'}</span>
+                        <span className="neo-row-name">{nonStriker ? getStatDisplayName(nonStriker, currentBattingTeam) : 'Select Non-Striker'}</span>
                         <span className="neo-row-stats">{nonStriker ? `${nonStriker.runs} (${nonStriker.balls})` : '-'}</span>
                     </div>
 
@@ -334,7 +350,7 @@ export const ScoringDashboard = ({ initialMatch, onUpdateMatch }) => {
 
                     <div className="neo-player-row neo-bowler-row">
                         <div className="neo-bowler-name-group">
-                            <span className="neo-row-name">{bowler ? bowler.name : 'No Bowler'}</span>
+                            <span className="neo-row-name">{bowler ? getStatDisplayName(bowler, bowlingTeam) : 'No Bowler'}</span>
                             <Button variant="secondary" onClick={() => setBowlerSelector(true)} className="neo-change-btn">CHANGE</Button>
                         </div>
                         <span className="neo-row-stats">{bowler ? `${bowler.wickets}-${bowler.runs} (${bowler.overs})` : '-'}</span>

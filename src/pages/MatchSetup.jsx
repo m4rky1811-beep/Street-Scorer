@@ -61,13 +61,17 @@ export const MatchSetup = ({ onStartMatch, onNavigate, initialData, user, userPr
     const [startingMatch, setStartingMatch] = useState(false);
     const [currentStep, setCurrentStep] = useState(0);
     const [stepError, setStepError] = useState('');
-    const { resolvePlayers } = usePlayerMap();
+    const { resolvePlayers, ensurePlayersLoaded } = usePlayerMap();
 
     useEffect(() => {
         teamsDB.getAll().then(allTeams => {
-            setTeams(allTeams || []);
+            const loadedTeams = allTeams || [];
+            setTeams(loadedTeams);
+            if (ensurePlayersLoaded && loadedTeams.length > 0) {
+                ensurePlayersLoaded(loadedTeams.flatMap(t => t.players || [])).catch(() => { });
+            }
         });
-    }, []);
+    }, [ensurePlayersLoaded]);
 
     useEffect(() => {
         setSelectedStriker('');
@@ -76,7 +80,7 @@ export const MatchSetup = ({ onStartMatch, onNavigate, initialData, user, userPr
         setTossDecision('');
     }, [setupMode, selectedTeamA, selectedTeamB, quickTeamA.name, quickTeamA.playersText, quickTeamB.name, quickTeamB.playersText]);
 
-    const getResolvedPlayers = (team) => resolvePlayers(team?.players);
+    const getResolvedPlayers = (team) => resolvePlayers(team?.players, team?.playerNames);
     const savedTeamA = teams.find(t => t.id === selectedTeamA);
     const savedTeamB = teams.find(t => t.id === selectedTeamB);
 

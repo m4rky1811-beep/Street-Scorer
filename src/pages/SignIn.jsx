@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { createEmailAccount, sendPasswordReset, signInWithEmail, signInWithGoogle } from '../utils/authService';
+import { createEmailAccount, saveSignupDetails, sendPasswordReset, signInWithEmail, signInWithGoogle } from '../utils/authService';
 
 export const SignIn = ({ onComplete, onJoinWithCode, fullScreen = false }) => {
     const [isCreatingAccount, setIsCreatingAccount] = useState(false);

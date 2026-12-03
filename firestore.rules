@@ -1,0 +1,279 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isOwner(uid) {
+      return isSignedIn() && request.auth.uid == uid;
+    }
+
+    function ownsPlayer(playerId) {
+      let playerPath = /databases/$(database)/documents/players/$(playerId);
+      return isSignedIn()
+        && exists(playerPath)
+        && (
+          get(playerPath).data.get('userUid', null) == request.auth.uid ||
+          get(playerPath).data.get('ownerUid', null) == request.auth.uid
+        );
+    }
+
+    function ownsTeam(teamId) {
+      let teamPath = /databases/$(database)/documents/teams/$(teamId);
+      return isSignedIn()
+        && exists(teamPath)
+        && get(teamPath).data.get('ownerUid', null) == request.auth.uid;
+    }
+
+    function isTeamMemberByPlayer(teamData) {
+      let userPath = /databases/$(database)/documents/users/$(request.auth.uid);
+      let linkedId = exists(userPath) ? get(userPath).data.get('linkedPlayerId', null) : null;
+      return isSignedIn()
+        && linkedId is string
+        && (
+          linkedId in teamData.get('memberPlayerIds', [])
+          || linkedId in teamData.get('players', [])
+          || { 'id': linkedId, 'role': 'player' } in teamData.get('players', [])
+        );
+    }
+
+    function isValidInviteJoin(teamId) {
+      let token = request.resource.data.get('inviteToken', null);
+      let invitePath = /databases/$(database)/documents/teamInvites/$(token);
+      let oldPlayers = resource.data.get('players', []);
+      let newPlayers = request.resource.data.get('players', []);
+      let oldMemberUids = resource.data.get('memberUids', []);
+      let newMemberUids = request.resource.data.get('memberUids', []);
+      let oldMemberPlayerIds = resource.data.get('memberPlayerIds', []);
+      let newMemberPlayerIds = request.resource.data.get('memberPlayerIds', []);
+      return isSignedIn()
+        && token is string
+        && token == resource.data.get('inviteToken', null)
+        && exists(invitePath)
+        && get(invitePath).data.get('active', false) == true
+        && get(invitePath).data.get('teamId', null) == teamId
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['players', 'memberUids', 'memberPlayerIds', 'updatedAt'])
+        && request.resource.data.get('ownerUid', null) == resource.data.get('ownerUid', null)
+        && oldPlayers is list
+        && newPlayers is list
+        && newPlayers.hasAll(oldPlayers)
+        && (
+          newPlayers.size() == oldPlayers.size()
+          || (
+            newPlayers.size() == oldPlayers.size() + 1
+            && newPlayers[newPlayers.size() - 1] is map
+            && newPlayers[newPlayers.size() - 1].keys().hasOnly(['id', 'role'])
+            && newPlayers[newPlayers.size() - 1].role == 'player'
+            && ownsPlayer(newPlayers[newPlayers.size() - 1].id)
+          )
+        )
+        && oldMemberUids is list
+        && newMemberUids is list
+        && newMemberUids.hasAll(oldMemberUids)
+        && (
+          newMemberUids.size() == oldMemberUids.size()
+          || (
+            newMemberUids.size() == oldMemberUids.size() + 1
+            && newMemberUids[newMemberUids.size() - 1] == request.auth.uid
+          )
+        )
+        && oldMemberPlayerIds is list
+        && newMemberPlayerIds is list
+        && newMemberPlayerIds.hasAll(oldMemberPlayerIds)
+        && (
+          newMemberPlayerIds.size() == oldMemberPlayerIds.size()
+          || (
+            newMemberPlayerIds.size() == oldMemberPlayerIds.size() + 1
+            && ownsPlayer(newMemberPlayerIds[newMemberPlayerIds.size() - 1])
+          )
+        );
+    }
+
+    // Private user profiles: only readable and writable by the account owner.
+    match /users/{userId} {
+      allow read, write: if isOwner(userId);
+    }
+
+    // Username uniqueness lock documents: exact get only, no listing, no userUid exposed,
+    // ownership verified via ownsPlayer(playerId).
+    match /usernames/{usernameLower} {
+      allow get: if isSignedIn();
+      allow list: if false;
+      allow create: if isSignedIn()
+        && request.resource.data.usernameLower == usernameLower
+        && request.resource.data.username is string
+        && request.resource.data.username.lower() == usernameLower
+        && usernameLower.matches('^[a-z0-9_]{3,20}$')
+        && ownsPlayer(request.resource.data.playerId)
+        && !('userUid' in request.resource.data)
+        && request.resource.data.keys().hasOnly(['username', 'usernameLower', 'playerId', 'updatedAt'])
+        && !exists(/databases/$(database)/documents/usernames/$(usernameLower));
+      allow update: if isSignedIn()
+        && ownsPlayer(resource.data.playerId)
+        && request.resource.data.playerId == resource.data.playerId
+        && request.resource.data.usernameLower == usernameLower
+        && request.resource.data.username is string
+        && request.resource.data.username.lower() == usernameLower
+        && !('userUid' in request.resource.data)
+        && request.resource.data.keys().hasOnly(['username', 'usernameLower', 'playerId', 'updatedAt']);
+      allow delete: if isSignedIn()
+        && ownsPlayer(resource.data.playerId);
+    }
+
+    // Public-safe searchable player directory: exact document lookup only (no collection listing),
+    // restricted to public-safe fields only, no userUid or private PII, and bound to players/{playerId} ownership.
+    match /publicPlayers/{playerId} {
+      allow get: if isSignedIn() && resource.data.get('searchable', false) == true;
+      allow list: if false;
+      allow create: if ownsPlayer(playerId)
+        && request.resource.data.playerId == playerId
+        && request.resource.data.searchable == true
+        && request.resource.data.profileCompleted == true
+        && !('userUid' in request.resource.data)
+        && request.resource.data.keys().hasOnly([
+          'playerId', 'displayName', 'username', 'usernameLower',
+          'profilePhotoUrl', 'profileCompleted', 'searchable', 'updatedAt'
+        ]);
+      allow update: if ownsPlayer(playerId)
+        && request.resource.data.playerId == playerId
+        && !('userUid' in request.resource.data)
+        && request.resource.data.keys().hasOnly([
+          'playerId', 'displayName', 'username', 'usernameLower',
+          'profilePhotoUrl', 'profileCompleted', 'searchable', 'updatedAt'
+        ]);
+      allow delete: if false;
+    }
+
+    // Private player records: owner-only read/create/update/delete.
+    // ownerUid is immutable; userUid cannot be reassigned to another account's UID.
+    match /players/{playerId} {
+      allow read: if isSignedIn() && (
+        resource.data.get('ownerUid', null) == request.auth.uid ||
+        resource.data.get('userUid', null) == request.auth.uid
+      );
+      allow create: if isSignedIn()
+        && (
+          request.resource.data.get('ownerUid', null) == request.auth.uid ||
+          request.resource.data.get('userUid', null) == request.auth.uid
+        )
+        && (
+          !('ownerUid' in request.resource.data) ||
+          request.resource.data.ownerUid == null ||
+          request.resource.data.ownerUid == request.auth.uid
+        )
+        && (
+          !('userUid' in request.resource.data) ||
+          request.resource.data.userUid == null ||
+          request.resource.data.userUid == request.auth.uid
+        );
+      allow update: if isSignedIn()
+        && (
+          resource.data.get('ownerUid', null) == request.auth.uid ||
+          resource.data.get('userUid', null) == request.auth.uid
+        )
+        && request.resource.data.get('ownerUid', null) == resource.data.get('ownerUid', null)
+        && (
+          resource.data.get('userUid', null) == null
+            ? (
+                request.resource.data.get('userUid', null) == null ||
+                request.resource.data.get('userUid', null) == request.auth.uid
+              )
+            : request.resource.data.get('userUid', null) == resource.data.get('userUid', null)
+        );
+      allow delete: if isSignedIn() && (
+        resource.data.get('ownerUid', null) == request.auth.uid ||
+        resource.data.get('userUid', null) == request.auth.uid
+      );
+    }
+
+    // Team invitations: token-keyed preview docs (no roster exposed), exact get only, owner-managed.
+    match /teamInvites/{token} {
+      allow get: if isSignedIn();
+      allow list: if false;
+      allow create: if isSignedIn()
+        && request.resource.data.ownerUid == request.auth.uid
+        && request.resource.data.active == true
+        && ownsTeam(request.resource.data.teamId)
+        && request.resource.data.keys().hasOnly([
+          'teamId', 'teamName', 'teamLogoUrl', 'ownerUid', 'active', 'createdAt'
+        ]);
+      allow update: if isSignedIn()
+        && resource.data.ownerUid == request.auth.uid
+        && request.resource.data.ownerUid == resource.data.ownerUid
+        && request.resource.data.teamId == resource.data.teamId
+        && request.resource.data.keys().hasOnly([
+          'teamId', 'teamName', 'teamLogoUrl', 'ownerUid', 'active', 'createdAt'
+        ]);
+      allow delete: if isSignedIn()
+        && resource.data.ownerUid == request.auth.uid;
+    }
+
+    // Teams: owner-only write/delete, except valid invite-token direct player join;
+    // readable when public, owned, or user is a roster member.
+    match /teams/{teamId} {
+      allow read: if resource.data.get('isPublic', false) == true
+        || isOwner(resource.data.get('ownerUid', null))
+        || (isSignedIn() && request.auth.uid in resource.data.get('memberUids', []))
+        || isTeamMemberByPlayer(resource.data);
+      allow create: if isSignedIn()
+        && request.resource.data.get('ownerUid', null) == request.auth.uid;
+      allow update: if isSignedIn() && (
+        (
+          resource.data.get('ownerUid', null) == request.auth.uid
+          && request.resource.data.get('ownerUid', null) == resource.data.get('ownerUid', null)
+        )
+        || isValidInviteJoin(teamId)
+      );
+      allow delete: if isSignedIn()
+        && resource.data.get('ownerUid', null) == request.auth.uid;
+
+      // Join requests: requester creates own pending request with a valid active invite token;
+      // only requester and team owner can read; only team owner can approve/reject.
+      match /joinRequests/{requesterUid} {
+        allow read: if isOwner(requesterUid) || ownsTeam(teamId);
+        allow create: if isSignedIn()
+          && requesterUid == request.auth.uid
+          && request.resource.data.uid == request.auth.uid
+          && request.resource.data.teamId == teamId
+          && request.resource.data.status == 'pending'
+          && request.resource.data.inviteToken is string
+          && ownsPlayer(request.resource.data.playerId)
+          && request.resource.data.keys().hasOnly([
+            'uid', 'teamId', 'playerId', 'playerName', 'inviteToken', 'status', 'createdAt'
+          ])
+          && exists(/databases/$(database)/documents/teamInvites/$(request.resource.data.inviteToken))
+          && get(/databases/$(database)/documents/teamInvites/$(request.resource.data.inviteToken)).data.get('active', false) == true
+          && get(/databases/$(database)/documents/teamInvites/$(request.resource.data.inviteToken)).data.get('teamId', null) == teamId
+          && !exists(/databases/$(database)/documents/teams/$(teamId)/joinRequests/$(requesterUid));
+        allow update, delete: if ownsTeam(teamId);
+      }
+    }
+
+    // Matches: owner access, public read only when isPublic == true (LiveViewer).
+    match /matches/{matchId} {
+      allow read: if resource.data.get('isPublic', false) == true
+        || isOwner(resource.data.get('ownerUid', null));
+      allow create: if isSignedIn()
+        && request.resource.data.get('ownerUid', null) == request.auth.uid;
+      allow update: if isSignedIn()
+        && resource.data.get('ownerUid', null) == request.auth.uid
+        && request.resource.data.get('ownerUid', null) == resource.data.get('ownerUid', null);
+      allow delete: if isSignedIn()
+        && resource.data.get('ownerUid', null) == request.auth.uid;
+    }
+
+    // Tournaments: owner access, public read only when isPublic == true (LiveViewer).
+    match /tournaments/{tournamentId} {
+      allow read: if resource.data.get('isPublic', false) == true
+        || isOwner(resource.data.get('ownerUid', null));
+      allow create: if isSignedIn()
+        && request.resource.data.get('ownerUid', null) == request.auth.uid;
+      allow update: if isSignedIn()
+        && resource.data.get('ownerUid', null) == request.auth.uid
+        && request.resource.data.get('ownerUid', null) == resource.data.get('ownerUid', null);
+      allow delete: if isSignedIn()
+        && resource.data.get('ownerUid', null) == request.auth.uid;
+    }
+  }
+}

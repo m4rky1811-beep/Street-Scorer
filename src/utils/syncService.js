@@ -1,4 +1,4 @@
-import { doc, setDoc, getDoc, collection, query, where, getDocs } from "firebase/firestore";
+import { doc, setDoc, getDoc, updateDoc, deleteDoc, arrayUnion, collection, query, where, getDocs, serverTimestamp } from "firebase/firestore";
 import { db, auth } from "../firebase";
 
 /**
@@ -24,6 +24,22 @@ const canSync = (data, type = "data") => {
     return true;
 };
 
+export const getPlayerRefId = (ref) => (
+    typeof ref === 'string' ? ref : ref?.id || ref?.resolvedPlayer?.id || null
+);
+
+export const dedupeTeamPlayers = (players = []) => {
+    const seen = new Set();
+    const result = [];
+    for (const ref of players || []) {
+        const id = getPlayerRefId(ref);
+        if (!id || seen.has(id)) continue;
+        seen.add(id);
+        result.push(typeof ref === 'string' ? { id, role: 'player' } : { ...ref, id, role: ref.role || 'player' });
+    }
+    return result;
+};
+
 /**
  * Pull all data belonging to the user from Firestore.
  * This is used for new devices or manual sync.
@@ -43,9 +59,27 @@ export const pullUserData = async (user) => {
         for (const colName of collections) {
             const q = query(collection(db, colName), where("ownerUid", "==", user.uid));
             const querySnapshot = await getDocs(q);
-            querySnapshot.forEach((doc) => {
-                results[colName].push({ id: doc.id, ...doc.data() });
+            const seenIds = new Set();
+            querySnapshot.forEach((d) => {
+                seenIds.add(d.id);
+                results[colName].push({ id: d.id, ...d.data() });
             });
+
+            // Also pull teams where this user is a joined member
+            if (colName === "teams") {
+                try {
+                    const memberQ = query(collection(db, "teams"), where("memberUids", "array-contains", user.uid));
+                    const memberSnap = await getDocs(memberQ);
+                    memberSnap.forEach((d) => {
+                        if (!seenIds.has(d.id)) {
+                            seenIds.add(d.id);
+                            results.teams.push({ id: d.id, ...d.data() });
+                        }
+                    });
+                } catch (memberErr) {
+                    console.warn("[Sync] Member teams pull skipped:", memberErr.message);
+                }
+            }
         }
         return results;
     } catch (error) {
@@ -108,7 +142,16 @@ export const syncPlayer = async (player) => {
 export const syncTeam = async (team) => {
     if (!canSync(team, "team")) return false;
     try {
-        await setDoc(doc(db, "teams", team.id), team, { merge: true });
+        const dedupedPlayers = dedupeTeamPlayers(team.players || []);
+        const memberPlayerIds = dedupedPlayers.map(p => p.id);
+        const existingUids = Array.isArray(team.memberUids) ? team.memberUids : [];
+        const memberUids = Array.from(new Set([team.ownerUid, ...existingUids].filter(Boolean)));
+        await setDoc(doc(db, "teams", team.id), {
+            ...team,
+            players: dedupedPlayers,
+            memberPlayerIds,
+            memberUids
+        }, { merge: true });
         return true;
     } catch (error) {
         console.warn(`[Sync] Team failed:`, error.message);
@@ -153,6 +196,35 @@ export const fetchPlayerByUserUid = async (userUid) => {
 };
 
 /**
+ * Fetch a single match by ID from Firestore (used for shared public match links).
+ */
+export const fetchMatchById = async (matchId) => {
+    if (!matchId) return null;
+    try {
+        const matchDoc = await getDoc(doc(db, "matches", matchId));
+        if (matchDoc.exists()) {
+            return { id: matchDoc.id, ...matchDoc.data() };
+        }
+        return null;
+    } catch (error) {
+        console.error("[Sync] Fetch match failed:", error.message);
+        return null;
+    }
+};
+
+/**
+ * Delete a team owned by the current user from Firestore (and deactivate/delete its invite if present).
+ */
+export const deleteTeamFromCloud = async (teamId, inviteToken = null) => {
+    if (!teamId || !auth.currentUser) return false;
+    await deleteDoc(doc(db, "teams", teamId));
+    if (inviteToken) {
+        await deleteDoc(doc(db, "teamInvites", inviteToken)).catch(() => { });
+    }
+    return true;
+};
+
+/**
  * Fetch a single team by ID from Firestore.
  */
 export const fetchTeamById = async (teamId) => {
@@ -170,16 +242,39 @@ export const fetchTeamById = async (teamId) => {
 };
 
 /**
- * Generate and save a secure invite token for a team.
+ * Generate and save a secure invite token for a team, and publish a minimal
+ * `teamInvites/{token}` preview document (never exposing the team roster).
  */
-export const generateInviteToken = async (teamId) => {
+export const generateInviteToken = async (teamOrId) => {
+    const teamId = typeof teamOrId === 'string' ? teamOrId : teamOrId?.id;
     if (!teamId || !auth.currentUser) return null;
+
     const token = crypto.randomUUID();
     try {
+        const team = typeof teamOrId === 'object' && teamOrId?.name
+            ? teamOrId
+            : await fetchTeamById(teamId);
+        if (!team) throw new Error("Team must be synced to cloud before creating an invite link.");
+
+        // Ensure team exists in Firestore with ownerUid and record active inviteToken
+        const ownerUid = team.ownerUid || auth.currentUser.uid;
         await setDoc(doc(db, "teams", teamId), {
+            ...team,
+            id: teamId,
+            ownerUid,
             inviteToken: token,
             updatedAt: Date.now()
         }, { merge: true });
+
+        await setDoc(doc(db, "teamInvites", token), {
+            teamId,
+            teamName: team.name || 'Team',
+            teamLogoUrl: team.logoUrl || '',
+            ownerUid,
+            active: true,
+            createdAt: serverTimestamp()
+        });
+
         return token;
     } catch (error) {
         console.error("[Sync] Token generation failed:", error.message);
@@ -188,36 +283,76 @@ export const generateInviteToken = async (teamId) => {
 };
 
 /**
- * Join a team using an invite token.
- * This appends the playerId to the players array in Firestore.
+ * Fetch minimal invitation preview data by token (never reads `teams/{teamId}` roster).
  */
-export const joinTeamWithToken = async (teamId, token, playerId) => {
-    if (!teamId || !token || !playerId || !auth.currentUser) throw new Error("Missing join data");
-
+export const fetchTeamInvite = async (token) => {
+    if (!token) return null;
     try {
-        // Fetch current team to verify token and check for duplicates
-        const team = await fetchTeamById(teamId);
-        if (!team) throw new Error("Team not found");
-        if (team.inviteToken !== token) throw new Error("Invalid or expired invite link");
-
-        // Client-side duplicate check
-        const isAlreadyMember = team.players.some(p => (typeof p === 'string' ? p : p.id) === playerId);
-        if (isAlreadyMember) return { status: 'already_member', team };
-
-        // Append player - using the standard {id, role} structure if possible, 
-        // or just ID if the team uses simple string array (handling inconsistency)
-        const newPlayerEntry = typeof team.players[0] === 'object' ? { id: playerId, role: 'player' } : playerId;
-        const updatedPlayers = [...team.players, newPlayerEntry];
-
-        await setDoc(doc(db, "teams", teamId), {
-            players: updatedPlayers,
-            inviteToken: token, // Sent back to satisfy security rule requirement
-            updatedAt: Date.now()
-        }, { merge: true });
-
-        return { status: 'success', team: { ...team, players: updatedPlayers } };
+        const inviteSnap = await getDoc(doc(db, "teamInvites", token));
+        if (!inviteSnap.exists()) return null;
+        const data = inviteSnap.data();
+        if (data?.active !== true) return null;
+        return { token: inviteSnap.id, ...data };
     } catch (error) {
-        console.error("[Sync] Join team failed:", error.message);
+        console.error("[Sync] Fetch team invite failed:", error.message);
+        if (error?.code === 'permission-denied') {
+            throw new Error("Unable to verify this invitation link. Please ask the team owner to generate a new invite link.");
+        }
         throw error;
     }
+};
+
+/**
+ * Directly add the authenticated user's verified player to `teams/{teamId}`
+ * using a valid active invitation token (never overwrites existing members or ownerUid).
+ */
+export const joinTeamWithInvite = async ({ teamId, token, playerId }) => {
+    const uid = auth.currentUser?.uid;
+    if (!teamId || !token || !playerId || !uid) {
+        throw new Error("Sign in with a valid player profile to join this team.");
+    }
+
+    const invite = await fetchTeamInvite(token);
+    if (!invite || invite.active !== true || invite.teamId !== teamId) {
+        throw new Error("This invite link is invalid, expired, or has been deactivated.");
+    }
+
+    await updateDoc(doc(db, "teams", teamId), {
+        players: arrayUnion({ id: playerId, role: 'player' }),
+        memberUids: arrayUnion(uid),
+        memberPlayerIds: arrayUnion(playerId),
+        inviteToken: token,
+        updatedAt: Date.now()
+    });
+
+    return { status: 'joined', invite };
+};
+
+/**
+ * Fetch safe public-only player profiles from `publicPlayers/{playerId}`.
+ * Never exposes private PII (email, phone, DOB, userUid).
+ */
+export const fetchPublicPlayersByIds = async (playerIds = []) => {
+    if (!auth.currentUser || !Array.isArray(playerIds) || playerIds.length === 0) return {};
+    const uniqueIds = Array.from(new Set(playerIds.filter(Boolean)));
+    const entries = await Promise.all(uniqueIds.map(async (playerId) => {
+        try {
+            const snap = await getDoc(doc(db, "publicPlayers", playerId));
+            if (!snap.exists()) return null;
+            const data = snap.data();
+            if (!data?.searchable) return null;
+            const resolvedId = data.playerId || playerId;
+            return [resolvedId, {
+                id: resolvedId,
+                name: data.displayName || data.username || 'Player',
+                displayName: data.displayName || null,
+                username: data.username || null,
+                profilePhotoUrl: data.profilePhotoUrl || null,
+                isPublicProfile: true
+            }];
+        } catch {
+            return null;
+        }
+    }));
+    return Object.fromEntries(entries.filter(Boolean));
 };

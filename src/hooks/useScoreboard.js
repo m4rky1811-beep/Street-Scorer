@@ -19,13 +19,24 @@ export const useScoreboard = (initialMatch, onUpdate) => {
     }, [onUpdate]);
 
     const startSecondInnings = useCallback(async () => {
-        // Fetch all players to resolve IDs for batting/bowling stats
+        // Fetch local + public players to resolve IDs for 2nd innings batting/bowling stats
         const { playersDB } = await import('../utils/db');
+        const { fetchPublicPlayersByIds, getPlayerRefId } = await import('../utils/syncService');
         const allPlayersRecords = await playersDB.getAll();
         const pMap = allPlayersRecords.reduce((acc, p) => {
             acc[p.id] = p;
             return acc;
         }, {});
+
+        const allRosterIds = [
+            ...(match?.teamA?.players || []),
+            ...(match?.teamB?.players || [])
+        ].map(getPlayerRefId).filter(Boolean);
+        const missingIds = allRosterIds.filter(id => !pMap[id]);
+        if (missingIds.length > 0) {
+            const publicMap = await fetchPublicPlayersByIds(missingIds).catch(() => ({}));
+            Object.assign(pMap, publicMap);
+        }
 
         setMatch(prev => {
             if (prev.currentInningsIndex !== 0 || !prev.isFirstInningsComplete) return prev;
@@ -40,6 +51,15 @@ export const useScoreboard = (initialMatch, onUpdate) => {
             const nextBattingTeam = nextBattingTeamId === newMatch.teamA.id ? newMatch.teamA : newMatch.teamB;
             const nextBowlingTeam = nextBowlingTeamId === newMatch.teamA.id ? newMatch.teamA : newMatch.teamB;
 
+            const resolveStatPlayer = (pRef, team, prevStatsList = []) => {
+                const pId = getPlayerRefId(pRef);
+                const prevStat = (prevStatsList || []).find(s => s.id === pId);
+                const prevName = prevStat?.name && prevStat.name !== 'Unknown' ? prevStat.name : null;
+                const refName = typeof pRef === 'object' ? pRef?.name : null;
+                const name = pMap[pId]?.name || team?.playerNames?.[pId] || refName || prevName || 'Unknown';
+                return { id: pId, name };
+            };
+
             newMatch.innings.push({
                 battingTeamId: nextBattingTeamId,
                 bowlingTeamId: nextBowlingTeamId,
@@ -48,13 +68,11 @@ export const useScoreboard = (initialMatch, onUpdate) => {
                 totalBalls: 0,
                 balls: [],
                 battingStats: nextBattingTeam.players.map(pRef => {
-                    const pId = typeof pRef === 'string' ? pRef : pRef.id;
-                    const p = pMap[pId] || { id: pId, name: 'Unknown' };
+                    const p = resolveStatPlayer(pRef, nextBattingTeam, firstInnings.bowlingStats);
                     return { id: p.id, name: p.name, runs: 0, balls: 0, fours: 0, sixes: 0, dismissed: false };
                 }),
                 bowlingStats: nextBowlingTeam.players.map(pRef => {
-                    const pId = typeof pRef === 'string' ? pRef : pRef.id;
-                    const p = pMap[pId] || { id: pId, name: 'Unknown' };
+                    const p = resolveStatPlayer(pRef, nextBowlingTeam, firstInnings.battingStats);
                     return { id: p.id, name: p.name, overs: 0, maidens: 0, runs: 0, wickets: 0 };
                 }),
                 strikerId: null,
