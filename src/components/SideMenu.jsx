@@ -1,12 +1,20 @@
 import React, { useState, useEffect } from 'react';
 import './SideMenu.css';
 import { groundsDB, matchesDB, playersDB, teamsDB, tournamentsDB, getScopeEpoch } from '../utils/db';
+import { fetchPublicGrounds } from '../utils/syncService';
 import { calculateMVPScore } from '../utils/mvpCalculator';
 import { calculatePlayerAchievements } from '../utils/achievementUtils';
 
 const getPlayerIdsFromTeam = (team) => (team?.players || [])
   .map(player => typeof player === 'string' ? player : player?.id)
   .filter(Boolean);
+const ChevronRight = () => (
+  <span className="side-menu-chevron">
+    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#9ca3af" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
+      <polyline points="9 18 15 12 9 6"></polyline>
+    </svg>
+  </span>
+);
 const groundInputStyle = { width: '100%', boxSizing: 'border-box', padding: 10, borderRadius: 8, border: '1px solid #475569', background: '#101827', color: 'white' };
 const compressGroundImage = file => new Promise((resolve, reject) => {
   if (!file?.type?.startsWith('image/')) return reject(new Error('Choose an image file.'));
@@ -55,42 +63,119 @@ export const SideMenu = ({
   const [rating, setRating] = useState(5);
   const [ratingSubmitted, setRatingSubmitted] = useState(false);
   const [playerSchedule, setPlayerSchedule] = useState({ loading: false, linked: false, playerName: '', matches: [] });
+  const [expandedScheduleMatchId, setExpandedScheduleMatchId] = useState(null);
+  const [scheduledMatchSetup, setScheduledMatchSetup] = useState(null);
+  const [scheduledMatchError, setScheduledMatchError] = useState('');
   const [leaderboardCity, setLeaderboardCity] = useState('all');
   const [activeLeaderboardTab, setActiveLeaderboardTab] = useState('bat');
   const [leaderboardData, setLeaderboardData] = useState({ loading: false, cities: [], runScorers: [], wicketTakers: [], mvps: [] });
   const [achievementData, setAchievementData] = useState({ loading: false, groups: [] });
   const [openedAchievementId, setOpenedAchievementId] = useState(null);
   const [groundsData, setGroundsData] = useState({ loading: false, items: [] });
+  const [openedGroundId, setOpenedGroundId] = useState(null);
+  const [editingGroundId, setEditingGroundId] = useState(null);
   const [groundCity, setGroundCity] = useState(userProfile?.city || 'all');
   const [showAddGround, setShowAddGround] = useState(false);
   const [groundForm, setGroundForm] = useState({ name: '', village: '', city: userProfile?.city || '', groundType: '', pitchType: '' });
   const [groundImage, setGroundImage] = useState('');
   const [groundError, setGroundError] = useState('');
 
-  const startScheduledMatch = async (matchId) => {
+  const openGrounds = () => {
+    setGroundCity('all');
+    setOpenedGroundId(null);
+    setEditingGroundId(null);
+    setShowAddGround(false);
+    setGroundError('');
+    setGroundsData(current => ({ ...current, loading: true }));
+    setActiveModal('grounds');
+  };
+
+  const prepareScheduledMatch = async (matchId) => {
     try {
       const match = await matchesDB.getById(matchId);
       if (!match || !['SCHEDULED', 'UPCOMING'].includes(match.status)) return;
-      const teamAPlayers = (match.teamA?.players || []).map(player => typeof player === 'string' ? { id: player, name: player } : player);
-      const teamBPlayers = (match.teamB?.players || []).map(player => typeof player === 'string' ? { id: player, name: player } : player);
+      const savedPlayers = await playersDB.getAll();
+      const playerById = new Map((savedPlayers || []).map(player => [player.id, player]));
+      const normalizeRoster = team => (team?.players || []).map(playerRef => {
+        const id = typeof playerRef === 'string' ? playerRef : playerRef?.id || playerRef?.resolvedPlayer?.id;
+        const savedPlayer = playerById.get(id) || playerRef?.resolvedPlayer || {};
+        const isIdOnly = typeof playerRef === 'string' && /^[a-z0-9_-]{16,}$/i.test(playerRef);
+        return {
+          ...(typeof playerRef === 'object' ? playerRef : {}),
+          id,
+          name: (typeof playerRef === 'object' ? playerRef?.name || playerRef?.fullName : null) || savedPlayer.fullName || savedPlayer.name || (isIdOnly ? '' : playerRef) || 'Unknown player',
+          role: (typeof playerRef === 'object' ? playerRef?.role : '') || savedPlayer.role || savedPlayer.playerRole || 'Player'
+        };
+      }).filter(player => player.id || player.name);
+      const teamAPlayers = normalizeRoster(match.teamA);
+      const teamBPlayers = normalizeRoster(match.teamB);
       if (teamAPlayers.length < 2 || teamBPlayers.length < 2) {
         window.alert('Both teams need at least two players before this match can start.');
         return;
       }
+      setScheduledMatchError('');
+      setScheduledMatchSetup({
+        match,
+        teamAPlayers,
+        teamBPlayers,
+        selectedXI: {
+          A: teamAPlayers.slice(0, 11).map(player => player.id || player.name),
+          B: teamBPlayers.slice(0, 11).map(player => player.id || player.name)
+        },
+        step: 'xi',
+        tossWinnerTeamId: match.tossWinnerTeamId || '',
+        tossDecision: match.tossDecision || '',
+        saving: false
+      });
+    } catch (error) {
+      console.error('Failed to prepare scheduled match:', error);
+      window.alert('Could not load this match roster. Please try again.');
+    }
+  };
 
-      const teamAId = match.teamA.id;
-      const teamBId = match.teamB.id;
-      const tossWinnerId = match.tossWinnerTeamId;
-      const battingTeam = tossWinnerId && match.tossDecision
-        ? (match.tossDecision === 'Bat'
-          ? (tossWinnerId === teamAId ? match.teamA : match.teamB)
-          : (tossWinnerId === teamAId ? match.teamB : match.teamA))
-        : match.teamA;
-      const bowlingTeam = battingTeam.id === teamAId ? match.teamB : match.teamA;
-      const battingPlayers = (battingTeam.players || []).map(player => typeof player === 'string' ? { id: player, name: player } : player);
-      const bowlingPlayers = (bowlingTeam.players || []).map(player => typeof player === 'string' ? { id: player, name: player } : player);
+  const toggleScheduledXIPlayer = (side, player) => {
+    const key = player.id || player.name;
+    setScheduledMatchSetup(current => {
+      if (!current) return current;
+      const selected = current.selectedXI[side];
+      if (selected.includes(key)) {
+        return { ...current, selectedXI: { ...current.selectedXI, [side]: selected.filter(id => id !== key) } };
+      }
+      if (selected.length >= 11) return current;
+      return { ...current, selectedXI: { ...current.selectedXI, [side]: [...selected, key] } };
+    });
+  };
+
+  const startScheduledMatch = async () => {
+    if (!scheduledMatchSetup || scheduledMatchSetup.saving) return;
+    const { match, teamAPlayers, teamBPlayers, selectedXI, tossWinnerTeamId, tossDecision } = scheduledMatchSetup;
+    const selectedTeamAPlayers = teamAPlayers.filter(player => selectedXI.A.includes(player.id || player.name));
+    const selectedTeamBPlayers = teamBPlayers.filter(player => selectedXI.B.includes(player.id || player.name));
+    if (selectedTeamAPlayers.length < 2 || selectedTeamBPlayers.length < 2) {
+      setScheduledMatchError('Select at least two players for each team.');
+      return;
+    }
+    if (!tossWinnerTeamId || !tossDecision) {
+      setScheduledMatchError('Select the toss winner and their decision.');
+      return;
+    }
+    setScheduledMatchSetup(current => ({ ...current, saving: true }));
+    setScheduledMatchError('');
+    try {
+      const teamA = { ...match.teamA, players: selectedTeamAPlayers };
+      const teamB = { ...match.teamB, players: selectedTeamBPlayers };
+      const battingTeam = tossDecision === 'Bat'
+        ? (tossWinnerTeamId === teamA.id ? teamA : teamB)
+        : (tossWinnerTeamId === teamA.id ? teamB : teamA);
+      const bowlingTeam = battingTeam.id === teamA.id ? teamB : teamA;
+      const battingPlayers = battingTeam.players;
+      const bowlingPlayers = bowlingTeam.players;
       const liveMatch = {
         ...match,
+        teamA,
+        teamB,
+        tossWinnerTeamId,
+        tossDecision,
         status: 'LIVE',
         currentInningsIndex: 0,
         innings: [{
@@ -110,25 +195,50 @@ export const SideMenu = ({
         }]
       };
       await matchesDB.save(liveMatch);
+      setScheduledMatchSetup(null);
       setActiveModal(null);
       onClose();
       onStartMatch(liveMatch);
     } catch (error) {
       console.error('Failed to start scheduled match:', error);
-      window.alert('Could not start this scheduled match. Please try again.');
+      setScheduledMatchError('Could not start this match. Please try again.');
+      setScheduledMatchSetup(current => current ? { ...current, saving: false } : null);
     }
   };
+
 
   useEffect(() => {
     if (activeModal !== 'grounds') return undefined;
     let cancelled = false;
-    setGroundsData(current => ({ ...current, loading: true }));
-    groundsDB.getAll().then(items => {
-      if (!cancelled) setGroundsData({ loading: false, items: [...items].sort((a, b) => a.name.localeCompare(b.name)) });
-    }).catch(error => {
-      console.error('Failed to load grounds:', error);
-      if (!cancelled) setGroundsData({ loading: false, items: [] });
-    });
+    const normalizeGrounds = (list) => (list || [])
+      .map(ground => ({
+        ...ground,
+        name: String(ground?.name || ground?.venue || '').trim(),
+        city: String(ground?.city || ground?.location || '').trim()
+      }))
+      .filter(ground => ground.name)
+      .sort((a, b) => a.name.localeCompare(b.name));
+
+    const loadGrounds = async () => {
+      try {
+        const savedGrounds = await groundsDB.getAll();
+        if (!cancelled) {
+          setGroundsData({ loading: false, items: normalizeGrounds(savedGrounds) });
+        }
+        const cloudGrounds = await fetchPublicGrounds();
+        if (cancelled || !Array.isArray(cloudGrounds)) return;
+        await groundsDB.cachePublic(cloudGrounds);
+        const mergedGrounds = await groundsDB.getAll();
+        if (!cancelled) {
+          setGroundsData({ loading: false, items: normalizeGrounds(mergedGrounds) });
+        }
+      } catch (error) {
+        console.error('Failed to load grounds:', error);
+        if (!cancelled) setGroundsData({ loading: false, items: [] });
+      }
+    };
+
+    loadGrounds();
     return () => { cancelled = true; };
   }, [activeModal]);
 
@@ -240,8 +350,10 @@ export const SideMenu = ({
         (tournaments || []).forEach(tournament => {
           const tournamentTeams = tournament.teams || [];
           const tournamentTeamById = new Map(tournamentTeams.map(team => [team.id, team]));
+          const scheduledByCurrentPlayer = Boolean(user?.uid && tournament.ownerUid === user.uid);
           (tournament.fixtures || []).forEach(fixture => {
-            if (!linkedPlayer || (!playerTeamIds.has(fixture.team1Id) && !playerTeamIds.has(fixture.team2Id))) return;
+            const playerIsInFixture = linkedPlayer && (playerTeamIds.has(fixture.team1Id) || playerTeamIds.has(fixture.team2Id));
+            if (!scheduledByCurrentPlayer && !playerIsInFixture) return;
             const associatedMatch = (matches || []).find(match => match.fixtureId === fixture.id || match.id === fixture.matchId);
             if (associatedMatch && ['LIVE', 'COMPLETED'].includes(associatedMatch.status)) return;
             const team1 = tournamentTeamById.get(fixture.team1Id) || teamById.get(fixture.team1Id);
@@ -249,6 +361,7 @@ export const SideMenu = ({
             upcoming.push({
               id: fixture.id,
               title: `${team1?.name || 'Team'} vs ${team2?.name || 'Team'}`,
+              scheduledByYou: scheduledByCurrentPlayer,
               competition: tournament.name,
               stage: fixture.label || fixture.groupName || String(fixture.stage || '').replaceAll('_', ' '),
               date: fixture.date || associatedMatch?.date || tournament.startDate || tournament.date,
@@ -269,6 +382,7 @@ export const SideMenu = ({
           upcoming.push({
             id: match.id,
             canStart: true,
+            scheduledByYou: Boolean(scheduledByCurrentPlayer),
             title: `${match.teamA?.name || 'Team A'} vs ${match.teamB?.name || 'Team B'}`,
             competition: match.tournamentName || 'Scheduled Match',
             stage: match.stage ? String(match.stage).replaceAll('_', ' ') : 'Upcoming',
@@ -325,6 +439,57 @@ export const SideMenu = ({
     setTimeout(() => setToastMessage(null), 3000);
   };
 
+  const canManageGround = (ground) => {
+    if (!ground) return false;
+    if (user?.uid) {
+      return Boolean(ground.ownerUid && ground.ownerUid === user.uid);
+    }
+    return !ground.ownerUid;
+  };
+
+  const resetGroundEditor = (cityValue = '') => {
+    setEditingGroundId(null);
+    setGroundForm({ name: '', village: '', city: cityValue, groundType: '', pitchType: '' });
+    setGroundImage('');
+    setGroundError('');
+    setShowAddGround(false);
+  };
+
+  const handleEditGround = (ground) => {
+    if (!canManageGround(ground)) return;
+    setEditingGroundId(ground.id);
+    setGroundForm({
+      name: ground.name || '',
+      village: ground.village || '',
+      city: ground.city || '',
+      groundType: ground.groundType || '',
+      pitchType: ground.pitchType || ''
+    });
+    setGroundImage(ground.image || '');
+    setGroundError('');
+    setShowAddGround(true);
+  };
+
+  const handleDeleteGround = async (ground) => {
+    if (!canManageGround(ground) || !ground.id) return;
+    if (!window.confirm(`Delete "${ground.name}"?`)) return;
+    try {
+      await groundsDB.delete(ground.id);
+      setGroundsData(current => ({
+        ...current,
+        items: current.items.filter(item => item.id !== ground.id)
+      }));
+      setOpenedGroundId(current => (current === ground.id ? null : current));
+      if (editingGroundId === ground.id) {
+        resetGroundEditor(userProfile?.city || '');
+      }
+      showToast('Ground deleted.');
+    } catch (error) {
+      console.error('Failed to delete ground:', error);
+      setGroundError('Could not delete this ground. Please try again.');
+    }
+  };
+
   const handleAddGround = async (event) => {
     event.preventDefault();
     const name = groundForm.name.trim();
@@ -334,24 +499,42 @@ export const SideMenu = ({
       setGroundError('Ground name, village, and city are required.');
       return;
     }
+    const existingGround = editingGroundId
+      ? groundsData.items.find(item => item.id === editingGroundId)
+      : null;
+    if (editingGroundId && existingGround && !canManageGround(existingGround)) {
+      setGroundError('Only the user who registered this ground can edit it.');
+      return;
+    }
     const ground = {
-      id: globalThis.crypto?.randomUUID?.() || `ground-${Date.now()}`,
+      ...(existingGround || {}),
+      id: existingGround?.id || globalThis.crypto?.randomUUID?.() || `ground-${Date.now()}`,
+      ownerUid: existingGround?.ownerUid || user?.uid || null,
       name,
       village,
       city,
       groundType: groundForm.groundType,
       pitchType: groundForm.pitchType,
       image: groundImage || null,
-      createdAt: Date.now()
+      createdAt: existingGround?.createdAt || Date.now(),
+      ...(existingGround ? { updatedAt: Date.now() } : {})
     };
     try {
       await groundsDB.save(ground);
-      setGroundsData(current => ({ ...current, items: [...current.items, ground].sort((a, b) => a.name.localeCompare(b.name)) }));
-      setGroundCity(city);
-      setGroundForm({ name: '', village: '', city, groundType: '', pitchType: '' });
-      setGroundImage('');
-      setGroundError('');
-      setShowAddGround(false);
+      setGroundsData(current => {
+        const nextItems = existingGround
+          ? current.items.map(item => (item.id === ground.id ? ground : item))
+          : [...current.items, ground];
+        return { ...current, items: nextItems.sort((a, b) => a.name.localeCompare(b.name)) };
+      });
+      if (!existingGround || groundCity !== 'all') {
+        setGroundCity(city);
+      }
+      if (existingGround) {
+        setOpenedGroundId(ground.id);
+      }
+      resetGroundEditor(city);
+      showToast(existingGround ? 'Ground updated.' : 'Ground saved.');
     } catch (error) {
       console.error('Failed to save ground:', error);
       setGroundError('Could not save this ground. Please try again.');
@@ -437,7 +620,7 @@ export const SideMenu = ({
         setActiveModal('achievements');
         break;
       case 'grounds':
-        setActiveModal('grounds');
+        openGrounds();
         break;
       case 'records':
         setActiveModal('records');
@@ -484,24 +667,20 @@ export const SideMenu = ({
   };
 
   useEffect(() => {
-    if (!searchAction || !isOpen) return;
-    handleItemClick(searchAction);
-    onSearchActionHandled?.();
-  }, [searchAction, isOpen]);
+    if (!searchAction) return;
+    const timer = window.setTimeout(() => {
+      handleItemClick(searchAction);
+      onSearchActionHandled?.();
+    }, 0);
+    return () => window.clearTimeout(timer);
+    // The action is consumed by the callback after it is handled.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [searchAction]);
 
   // Determine user display data
   const userName = userProfile?.fullName || user?.displayName || 'Dhruv Patel';
   const userEmail = user?.email || userProfile?.email || 'dhruvpatel@gmail.com';
   const avatarSrc = userProfile?.profilePhotoUrl || user?.photoURL || '/player-avatar.jpg';
-
-  // Standard Chevron Icon
-  const ChevronRight = () => (
-    <span className="side-menu-chevron">
-      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#9ca3af" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
-        <polyline points="9 18 15 12 9 6"></polyline>
-      </svg>
-    </span>
-  );
 
   return (
     <>
@@ -751,7 +930,7 @@ export const SideMenu = ({
           <button
             type="button"
             className="side-menu-item"
-            onClick={() => handleItemClick('grounds')}
+            onClick={openGrounds}
           >
             <div className="side-menu-icon" style={{ color: '#059669' }}>
               <svg width="22" height="22" viewBox="0 0 24 24" fill="currentColor">
@@ -1045,31 +1224,128 @@ export const SideMenu = ({
                 </div>
               ) : (
                 <div style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
-                  <div style={{ fontSize: '0.85rem', color: '#cbd5e1', marginBottom: '2px' }}>
-                    {playerSchedule.linked
-                      ? <>Upcoming matches for <strong style={{ color: '#f8fafc' }}>{playerSchedule.playerName}</strong></>
-                      : 'Matches scheduled by you'}
-                  </div>
                   {playerSchedule.matches.map(match => (
-                    <div key={match.id} className="glass-card" style={{ padding: '14px', borderLeft: '4px solid #0d9488' }}>
-                      <div style={{ display: 'flex', justifyContent: 'space-between', gap: '12px', fontSize: '0.75rem', color: '#5eead4', fontWeight: 600 }}>
-                        <span>{[match.competition, match.stage].filter(Boolean).join(' · ')}</span>
+                    <div
+                      key={match.id}
+                      className="glass-card"
+                      role="button"
+                      tabIndex={0}
+                      aria-expanded={expandedScheduleMatchId === match.id}
+                      onClick={() => setExpandedScheduleMatchId(current => current === match.id ? null : match.id)}
+                      onKeyDown={event => {
+                        if (event.key === 'Enter' || event.key === ' ') {
+                          event.preventDefault();
+                          setExpandedScheduleMatchId(current => current === match.id ? null : match.id);
+                        }
+                      }}
+                      style={{ padding: '14px', borderLeft: '4px solid #0d9488', cursor: 'pointer' }}
+                    >
+                      <div style={{ display: 'flex', justifyContent: 'space-between', gap: '12px', fontSize: '0.75rem', color: '#0f766e', fontWeight: 600 }}>
+                        <span>{[match.competition, match.stage, match.scheduledByYou && 'Scheduled by you'].filter(Boolean).join(' · ')}</span>
                         <span>{[formatScheduleDate(match.date), match.time].filter(Boolean).join(' · ')}</span>
                       </div>
-                      <div style={{ fontSize: '1rem', fontWeight: 700, margin: '8px 0', color: '#f8fafc' }}>
+                      <div style={{ fontSize: '1rem', fontWeight: 700, margin: '8px 0', color: '#0f172a' }}>
                         {match.title}
                       </div>
-                      {match.venue && <div style={{ fontSize: '0.8rem', color: '#cbd5e1' }}>Venue: {match.venue}</div>}
+                      {match.venue && <div style={{ fontSize: '0.8rem', color: '#475569' }}>Venue: {match.venue}</div>}
+                      {expandedScheduleMatchId === match.id && (
+                        <div style={{ marginTop: 12, paddingTop: 12, borderTop: '1px solid #e2e8f0', color: '#334155', fontSize: '0.85rem' }}>
+                          <div><strong>Competition:</strong> {match.competition || 'Not set'}</div>
+                          <div><strong>Stage:</strong> {match.stage || 'Not set'}</div>
+                          <div><strong>Date and time:</strong> {[formatScheduleDate(match.date), match.time].filter(Boolean).join(' · ')}</div>
+                          <div><strong>Venue:</strong> {match.venue || 'Not set'}</div>
+                        </div>
+                      )}
                       {match.canStart && <button
                         type="button"
                         className="btn-primary"
                         style={{ width: '100%', marginTop: 12, padding: '10px 14px', borderRadius: 10, fontWeight: 700 }}
-                        onClick={() => startScheduledMatch(match.id)}
+                        onClick={event => { event.stopPropagation(); prepareScheduledMatch(match.id); }}
                       >Start Match</button>}
                     </div>
                   ))}
                 </div>
               )}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {scheduledMatchSetup && (
+        <div className="side-modal-overlay" onClick={() => setScheduledMatchSetup(null)}>
+          <div className="side-modal-card scheduled-start-card" onClick={event => event.stopPropagation()}>
+            <div className="side-modal-header">
+              <div>
+                <h3>{scheduledMatchSetup.step === 'xi' ? 'Select Playing XI' : 'Toss Selection'}</h3>
+                <div style={{ color: '#94a3b8', fontSize: '0.78rem', marginTop: 4 }}>{scheduledMatchSetup.match.teamA?.name} vs {scheduledMatchSetup.match.teamB?.name}</div>
+              </div>
+              <button className="side-modal-close" aria-label="Close" onClick={() => setScheduledMatchSetup(null)}>×</button>
+            </div>
+            <div className="side-modal-body">
+              {scheduledMatchSetup.step === 'xi' ? (
+                <>
+                  <p style={{ color: '#cbd5e1', fontSize: '0.85rem' }}>Choose up to 11 players for each team.</p>
+                  {[
+                    ['A', scheduledMatchSetup.match.teamA, scheduledMatchSetup.teamAPlayers],
+                    ['B', scheduledMatchSetup.match.teamB, scheduledMatchSetup.teamBPlayers]
+                  ].map(([side, team, players]) => (
+                    <section key={side} style={{ padding: 12, border: '1px solid rgba(255,255,255,0.12)', borderRadius: 12 }}>
+                      <h4 style={{ margin: '0 0 10px', color: '#5eead4' }}>{team?.name || `Team ${side}`} · {scheduledMatchSetup.selectedXI[side].length}/11</h4>
+                      <div style={{ display: 'grid', gap: 8 }}>
+                        {players.map((player, index) => {
+                          const key = player.id || player.name;
+                          const selected = scheduledMatchSetup.selectedXI[side].includes(key);
+                          const limitReached = scheduledMatchSetup.selectedXI[side].length >= 11 && !selected;
+                          return <button
+                            key={key || index}
+                            type="button"
+                            aria-pressed={selected}
+                            disabled={limitReached}
+                            onClick={() => toggleScheduledXIPlayer(side, player)}
+                            style={{ display: 'flex', justifyContent: 'space-between', padding: '10px 12px', borderRadius: 8, border: `1px solid ${selected ? '#0d9488' : '#475569'}`, background: selected ? 'rgba(13,148,136,0.18)' : '#101827', color: '#f8fafc', textAlign: 'left', opacity: limitReached ? 0.45 : 1 }}
+                          >
+                            <span>{player.name || 'Unknown player'}</span>
+                            <span style={{ color: selected ? '#5eead4' : '#94a3b8' }}>{selected ? 'Selected' : 'Select'}</span>
+                          </button>;
+                        })}
+                      </div>
+                    </section>
+                  ))}
+                </>
+              ) : (
+                <>
+                  <section>
+                    <h4 style={{ margin: '0 0 10px', color: '#cbd5e1' }}>Toss winner</h4>
+                    <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8 }}>
+                      {[[scheduledMatchSetup.match.teamA, 'A'], [scheduledMatchSetup.match.teamB, 'B']].map(([team, side]) => (
+                        <button key={side} type="button" aria-pressed={scheduledMatchSetup.tossWinnerTeamId === team?.id} onClick={() => setScheduledMatchSetup(current => ({ ...current, tossWinnerTeamId: team?.id || '' }))} style={{ padding: '12px 8px', borderRadius: 9, border: `1px solid ${scheduledMatchSetup.tossWinnerTeamId === team?.id ? '#0d9488' : '#475569'}`, background: scheduledMatchSetup.tossWinnerTeamId === team?.id ? 'rgba(13,148,136,0.18)' : '#101827', color: '#f8fafc' }}>
+                          {team?.name || `Team ${side}`}
+                        </button>
+                      ))}
+                    </div>
+                  </section>
+                  <section>
+                    <h4 style={{ margin: '0 0 10px', color: '#cbd5e1' }}>Toss decision</h4>
+                    <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8 }}>
+                      {['Bat', 'Bowl'].map(decision => <button key={decision} type="button" aria-pressed={scheduledMatchSetup.tossDecision === decision} onClick={() => setScheduledMatchSetup(current => ({ ...current, tossDecision: decision }))} style={{ padding: '12px 8px', borderRadius: 9, border: `1px solid ${scheduledMatchSetup.tossDecision === decision ? '#0d9488' : '#475569'}`, background: scheduledMatchSetup.tossDecision === decision ? 'rgba(13,148,136,0.18)' : '#101827', color: '#f8fafc' }}>Choose to {decision}</button>)}
+                    </div>
+                  </section>
+                </>
+              )}
+              {scheduledMatchError && <p role="alert" style={{ margin: 0, color: '#fca5a5', fontSize: '0.85rem' }}>{scheduledMatchError}</p>}
+              <div style={{ display: 'flex', gap: 10, marginTop: 4 }}>
+                {scheduledMatchSetup.step === 'xi' ? (
+                  <>
+                    <button type="button" onClick={() => setScheduledMatchSetup(null)} style={{ flex: 1, padding: 12, borderRadius: 9, border: '1px solid #475569', background: 'transparent', color: '#e2e8f0' }}>Cancel</button>
+                    <button type="button" disabled={scheduledMatchSetup.selectedXI.A.length < 2 || scheduledMatchSetup.selectedXI.B.length < 2} onClick={() => { setScheduledMatchError(''); setScheduledMatchSetup(current => ({ ...current, step: 'toss' })); }} style={{ flex: 1, padding: 12, borderRadius: 9, border: 0, background: '#00c853', color: '#052e16', fontWeight: 700 }}>Continue to Toss</button>
+                  </>
+                ) : (
+                  <>
+                    <button type="button" onClick={() => { setScheduledMatchError(''); setScheduledMatchSetup(current => ({ ...current, step: 'xi' })); }} style={{ flex: 1, padding: 12, borderRadius: 9, border: '1px solid #475569', background: 'transparent', color: '#e2e8f0' }}>Back</button>
+                    <button type="button" disabled={scheduledMatchSetup.saving || !scheduledMatchSetup.tossWinnerTeamId || !scheduledMatchSetup.tossDecision} onClick={startScheduledMatch} style={{ flex: 1, padding: 12, borderRadius: 9, border: 0, background: '#00c853', color: '#052e16', fontWeight: 700 }}>{scheduledMatchSetup.saving ? 'Starting…' : 'Start Match'}</button>
+                  </>
+                )}
+              </div>
             </div>
           </div>
         </div>
@@ -1183,11 +1459,21 @@ export const SideMenu = ({
             <div className="side-modal-body">
               <label htmlFor="ground-city-filter" style={{ display: 'block', fontSize: '.8rem', color: '#cbd5e1', marginBottom: 6 }}>Show grounds in</label>
               <div style={{ display: 'flex', gap: 8, marginBottom: 14 }}>
-                <select id="ground-city-filter" value={groundCity} onChange={event => setGroundCity(event.target.value)} style={{ flex: 1, minWidth: 0, padding: 10, borderRadius: 8, color: 'white', background: '#1e293b', border: '1px solid #475569' }}>
+                <select id="ground-city-filter" value={groundCity} onChange={event => { setGroundCity(event.target.value); setOpenedGroundId(null); }} style={{ flex: 1, minWidth: 0, padding: 10, borderRadius: 8, color: 'white', background: '#1e293b', border: '1px solid #475569' }}>
                   <option value="all">All cities</option>
                   {[...new Set([...groundsData.items.map(item => item.city), userProfile?.city].filter(Boolean))].sort((a, b) => a.localeCompare(b)).map(city => <option key={city} value={city}>{city}</option>)}
                 </select>
-                <button type="button" onClick={() => { setGroundForm(current => ({ ...current, city: current.city || userProfile?.city || (groundCity !== 'all' ? groundCity : '') })); setGroundError(''); setShowAddGround(value => !value); }} style={{ padding: '9px 12px', borderRadius: 8, border: 0, background: '#0f9f92', color: 'white', fontWeight: 700, cursor: 'pointer', whiteSpace: 'nowrap' }}>
+                <button type="button" onClick={() => {
+                  if (showAddGround) {
+                    resetGroundEditor(userProfile?.city || (groundCity !== 'all' ? groundCity : ''));
+                  } else {
+                    setEditingGroundId(null);
+                    setGroundForm({ name: '', village: '', city: userProfile?.city || (groundCity !== 'all' ? groundCity : ''), groundType: '', pitchType: '' });
+                    setGroundImage('');
+                    setGroundError('');
+                    setShowAddGround(true);
+                  }
+                }} style={{ padding: '9px 12px', borderRadius: 8, border: 0, background: '#0f9f92', color: 'white', fontWeight: 700, cursor: 'pointer', whiteSpace: 'nowrap' }}>
                   {showAddGround ? 'Cancel' : 'Add Ground'}
                 </button>
               </div>
@@ -1230,19 +1516,80 @@ export const SideMenu = ({
                   <button type="button" onClick={() => setGroundImage('')} style={{ marginTop: 5, padding: '5px 9px', borderRadius: 6, border: '1px solid #475569', background: '#1e293b', color: 'white', cursor: 'pointer' }}>Remove image</button>
                 </div>}
                 {groundError && <div role="alert" style={{ color: '#fca5a5', fontSize: '.8rem' }}>{groundError}</div>}
-                <button type="submit" style={{ padding: 10, borderRadius: 8, border: 0, background: '#0f9f92', color: 'white', fontWeight: 700, cursor: 'pointer' }}>Save Ground</button>
+                <button type="submit" style={{ padding: 10, borderRadius: 8, border: 0, background: '#0f9f92', color: 'white', fontWeight: 700, cursor: 'pointer' }}>{editingGroundId ? 'Update Ground' : 'Save Ground'}</button>
               </form>}
               {groundsData.loading ? <div style={{ color: '#94a3b8', textAlign: 'center', padding: 18 }}>Loading grounds...</div> : (() => {
-                const filteredGrounds = groundsData.items.filter(item => groundCity === 'all' || item.city.toLocaleLowerCase() === groundCity.toLocaleLowerCase());
+                const filteredGrounds = groundsData.items.filter(item => groundCity === 'all' || String(item.city || '').toLocaleLowerCase() === groundCity.toLocaleLowerCase());
                 if (!filteredGrounds.length) return <div style={{ color: '#94a3b8', textAlign: 'center', padding: '24px 10px', fontSize: '.85rem' }}>No grounds saved for this city yet. Add a ground to get started.</div>;
-                return <div style={{ display: 'grid', gap: 10 }}>{filteredGrounds.map(ground => <article key={ground.id} className="glass-card" style={{ padding: 12 }}>
-                  {ground.image && <img src={ground.image} alt={ground.name} loading="lazy" style={{ display: 'block', width: '100%', maxHeight: 200, objectFit: 'cover', borderRadius: 8, marginBottom: 10 }} />}
-                  <div style={{ fontWeight: 800, fontSize: '.95rem' }}>{ground.name}</div>
-                  {ground.village && <div style={{ color: '#cbd5e1', fontSize: '.8rem', marginTop: 3 }}>Village: {ground.village}</div>}
-                  <div style={{ color: '#2dd4bf', fontSize: '.8rem', marginTop: 3 }}>{ground.city}</div>
-                  {ground.groundType && <div style={{ color: '#94a3b8', fontSize: '.75rem', marginTop: 5 }}>Ground type: {ground.groundType}</div>}
-                  {ground.pitchType && <div style={{ color: '#94a3b8', fontSize: '.75rem', marginTop: 5 }}>Pitch type: {ground.pitchType}</div>}
-                </article>)}</div>;
+                return <div style={{ display: 'grid', gap: 10 }}>{filteredGrounds.map(ground => {
+                  const groundKey = ground.id || `${ground.name}|${ground.city}`;
+                  const isOpen = openedGroundId === groundKey;
+                  const canManage = canManageGround(ground);
+                  if (!isOpen) {
+                    return <button
+                      key={groundKey}
+                      type="button"
+                      className="glass-card"
+                      aria-expanded={false}
+                      onClick={() => setOpenedGroundId(groundKey)}
+                      style={{
+                        width: '100%',
+                        padding: '14px 16px',
+                        textAlign: 'left',
+                        fontFamily: 'inherit',
+                        cursor: 'pointer',
+                        display: 'flex',
+                        alignItems: 'center',
+                        justifyContent: 'space-between'
+                      }}
+                    >
+                      <span style={{ fontWeight: 800, fontSize: '.95rem', color: '#0f172a' }}>{ground.name}</span>
+                      <span aria-hidden="true" style={{ color: '#475569', fontWeight: 700 }}>›</span>
+                    </button>;
+                  }
+                  return <article key={groundKey} className="glass-card" style={{ padding: 12 }}>
+                    <button
+                      type="button"
+                      aria-expanded={true}
+                      onClick={() => setOpenedGroundId(null)}
+                      style={{
+                        width: '100%',
+                        padding: 0,
+                        border: 0,
+                        background: 'transparent',
+                        textAlign: 'left',
+                        fontFamily: 'inherit',
+                        cursor: 'pointer',
+                        display: 'block'
+                      }}
+                    >
+                      {ground.image && <img src={ground.image} alt={ground.name} loading="lazy" style={{ display: 'block', width: '100%', maxHeight: 200, objectFit: 'cover', borderRadius: 8, marginBottom: 10 }} />}
+                      <div style={{ fontWeight: 800, fontSize: '1rem', color: '#0f172a' }}>{ground.name}</div>
+                      {ground.village && <div style={{ color: '#334155', fontSize: '.85rem', fontWeight: 500, marginTop: 4 }}>Village: {ground.village}</div>}
+                      <div style={{ color: '#0f766e', fontSize: '.85rem', fontWeight: 700, marginTop: 4 }}>{ground.city}</div>
+                      {ground.groundType && <div style={{ color: '#475569', fontSize: '.8rem', fontWeight: 500, marginTop: 5 }}>Ground type: {ground.groundType}</div>}
+                      {ground.pitchType && <div style={{ color: '#475569', fontSize: '.8rem', fontWeight: 500, marginTop: 4 }}>Pitch type: {ground.pitchType}</div>}
+                    </button>
+                    {canManage && (
+                      <div style={{ display: 'flex', gap: 8, marginTop: 12, paddingTop: 10, borderTop: '1px solid #e2e8f0' }}>
+                        <button
+                          type="button"
+                          onClick={() => handleEditGround(ground)}
+                          style={{ flex: 1, padding: '8px 12px', borderRadius: 8, border: '1px solid #0f766e', background: '#f0fdfa', color: '#0f766e', fontWeight: 700, fontSize: '.85rem', cursor: 'pointer' }}
+                        >
+                          Edit
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => handleDeleteGround(ground)}
+                          style={{ flex: 1, padding: '8px 12px', borderRadius: 8, border: '1px solid #fca5a5', background: '#fef2f2', color: '#b91c1c', fontWeight: 700, fontSize: '.85rem', cursor: 'pointer' }}
+                        >
+                          Delete
+                        </button>
+                      </div>
+                    )}
+                  </article>;
+                })}</div>;
               })()}
             </div>
           </div>

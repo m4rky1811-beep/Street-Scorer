@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { matchesDB, tournamentsDB, teamsDB, groundsDB, playersDB } from '../utils/db';
-import { syncTournament, syncMatch, syncTeam } from '../utils/syncService';
+import { syncTournament, syncMatch, syncTeam, fetchTournamentById, fetchPublicMatches } from '../utils/syncService';
 import { calculatePointsTable, generateKnockoutFixtures, generateRoundRobinFixtures, calculateTournamentLeaderboards } from '../utils/tournamentUtils';
 import { Button, Card, EmptyState, TeamAvatar } from '../components/Common';
 import { TeamForm } from './Teams';
@@ -48,12 +48,33 @@ export const TournamentDetail = ({ tournamentId, user, userProfile, onBack, onSt
         try {
             setLoading(true);
             setError(null);
-            const tour = await tournamentsDB.getById(tournamentId);
+            let tour = await tournamentsDB.getPublicById(tournamentId);
+            const [allMatchesLocal, allGrounds, cloudTour, cloudMatches] = await Promise.all([
+                matchesDB.getPublicTournamentMatches(),
+                groundsDB.getAll(),
+                fetchTournamentById(tournamentId),
+                fetchPublicMatches()
+            ]);
+
+            if (cloudTour && (!tour || !user?.uid || tour.ownerUid !== user.uid || !tour.isDirty)) {
+                const cloudTs = new Date(cloudTour.updatedAt || cloudTour.createdAt || 0).getTime();
+                const localTs = new Date(tour?.updatedAt || tour?.createdAt || 0).getTime();
+                if (!tour || cloudTs >= localTs) {
+                    tour = cloudTour;
+                }
+            }
+
             if (!tour) {
                 setLoading(false);
                 return;
             }
-            const [allMatches, allGrounds] = await Promise.all([matchesDB.getAll(), groundsDB.getAll()]);
+
+            if (Array.isArray(cloudMatches)) {
+                await matchesDB.cachePublicMatches(cloudMatches);
+            }
+            const allMatches = Array.isArray(cloudMatches)
+                ? await matchesDB.getPublicTournamentMatches()
+                : allMatchesLocal;
             const tournamentMatches = Array.isArray(allMatches) ? allMatches.filter(m => m.tournamentId === tournamentId) : [];
             setGrounds(allGrounds || []);
 
@@ -70,19 +91,17 @@ export const TournamentDetail = ({ tournamentId, user, userProfile, onBack, onSt
             setMatches(tournamentMatches);
             setLeaderboards(stats);
 
-            // Keep shared tournaments public without transferring ownership.
-            if (tour.ownerUid) {
-                // Ensure existing tournaments also get the public flag during sync
+            const isCurrentOrganizer = Boolean(user?.uid && tour.ownerUid === user.uid);
+
+            // Keep shared tournaments public without transferring ownership (organizer only).
+            if (isCurrentOrganizer) {
                 if (tour.isPublic !== true) {
                     tour.isPublic = true;
                     await tournamentsDB.save(tour).catch(() => { });
                 } else {
                     syncTournament(tour).catch(() => { });
                 }
-            }
 
-            // Also sync associated matches if owned
-            if (tour.ownerUid) {
                 for (const m of tournamentMatches) {
                     let matchUpdated = false;
                     if (!m.ownerUid) {
@@ -100,11 +119,13 @@ export const TournamentDetail = ({ tournamentId, user, userProfile, onBack, onSt
                         syncMatch(m).catch(() => { });
                     }
                 }
-            }
 
-            // Fetch registry teams for potential additions
-            const allTeams = await teamsDB.getAll();
-            setRegistryTeams(allTeams || []);
+                // Fetch registry teams for potential additions
+                const allTeams = await teamsDB.getAll();
+                setRegistryTeams(allTeams || []);
+            } else {
+                setRegistryTeams([]);
+            }
         } catch (err) {
             console.error("[TournamentDetail] Load failed:", err);
             setError(err.message || "Failed to load tournament data.");
@@ -477,6 +498,7 @@ export const TournamentDetail = ({ tournamentId, user, userProfile, onBack, onSt
 
         // Stage Promotion logic for Fixtures Tab - Based on ALL fixtures in stage
         const renderStagePromotion = () => {
+            if (!isOrganizer) return null;
             const hasMatches = allFixturesInStage.length > 0;
             const allFinished = hasMatches && allFixturesInStage.every(f => matches.find(m => m.fixtureId === f.id && m.status === 'COMPLETED'));
 
@@ -624,7 +646,7 @@ export const TournamentDetail = ({ tournamentId, user, userProfile, onBack, onSt
                                                                 {completedMatch.innings?.[0]?.totalRuns || 0}/{completedMatch.innings?.[0]?.totalWickets || 0} •
                                                                 {completedMatch.innings?.[1]?.totalRuns || 0}/{completedMatch.innings?.[1]?.totalWickets || 0}
                                                             </div>
-                                                            {completedMatch.winnerId === 'TIE' && (
+                                                            {isOrganizer && completedMatch.winnerId === 'TIE' && (
                                                                 <Button
                                                                     variant="secondary"
                                                                     size="small"
@@ -665,6 +687,8 @@ export const TournamentDetail = ({ tournamentId, user, userProfile, onBack, onSt
                                                                             tournamentId: tournament.id,
                                                                             fixtureId: fixture.id,
                                                                             stage: fixture.stage,
+                                                                            date: fixture.date || tournament.startDate || tournament.date,
+                                                                            time: fixture.time || '',
                                                                             ownerUid: tournament.ownerUid,
                                                                             isPublic: true,
                                                                             overs: tournament.matchOvers,
@@ -839,7 +863,7 @@ export const TournamentDetail = ({ tournamentId, user, userProfile, onBack, onSt
         setEditingTeamInTournament(null);
     };
 
-    const canAddTeams = (matches || []).length === 0;
+    const canAddTeams = isOrganizer && (matches || []).length === 0;
 
     return (
         <div className="tournament-detail">
@@ -886,25 +910,8 @@ export const TournamentDetail = ({ tournamentId, user, userProfile, onBack, onSt
                 </div>
             </div>
 
-            {(tournament.bannerUrl || tournament.description || tournament.season || tournament.matchFormat || tournament.ballType || tournament.organizerName || tournament.groundName || tournament.startDate || tournament.endDate) && (
-                <Card style={{ marginBottom: '1.25rem', overflow: 'hidden' }}>
-                    {tournament.bannerUrl && <img src={tournament.bannerUrl} alt={`${tournament.name} banner`} style={{ width: '100%', maxHeight: 220, objectFit: 'cover', borderRadius: 10, marginBottom: 12 }} />}
-                    {tournament.description && <p style={{ margin: '0 0 12px', color: 'var(--text-secondary)' }}>{tournament.description}</p>}
-                    <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px 18px', fontSize: '0.82rem', color: 'var(--text-secondary)' }}>
-                        {tournament.season && <span>{tournament.season}</span>}
-                        {tournament.matchFormat && <span>{tournament.matchFormat} · {tournament.matchOvers} overs</span>}
-                        {tournament.ballType && <span>{tournament.ballType === 'TENNIS' ? 'Tennis Ball' : 'Leather Ball'}</span>}
-                        {tournament.groundName && <span>{tournament.groundName}</span>}
-                        {tournament.groundLocation && <span>{tournament.groundLocation}</span>}
-                        {tournament.startDate && <span>Starts {new Date(tournament.startDate).toLocaleDateString()}</span>}
-                        {tournament.endDate && <span>Ends {new Date(tournament.endDate).toLocaleDateString()}</span>}
-                        {tournament.organizerName && <span>Organizer: {tournament.organizerName}</span>}
-                        {tournament.organizerContact && <span>Contact: {tournament.organizerContact}</span>}
-                    </div>
-                </Card>
-            )}
-
             <div className="tabs">
+                <button className={`tab-item ${activeTab === 'info' ? 'active' : ''}`} onClick={() => setActiveTab('info')}>Info</button>
                 <button className={`tab-item ${activeTab === 'fixtures' ? 'active' : ''}`} onClick={() => setActiveTab('fixtures')}>Fixtures</button>
                 <button className={`tab-item ${activeTab === 'teams' ? 'active' : ''}`} onClick={() => setActiveTab('teams')}>Teams</button>
                 <button className={`tab-item ${activeTab === 'standings' ? 'active' : ''}`} onClick={() => setActiveTab('standings')}>Standings</button>
@@ -912,12 +919,29 @@ export const TournamentDetail = ({ tournamentId, user, userProfile, onBack, onSt
             </div>
 
             <div className="tab-content">
+                {activeTab === 'info' && (
+                    <Card style={{ marginBottom: '1.25rem', overflow: 'hidden' }}>
+                        {tournament.bannerUrl && <img src={tournament.bannerUrl} alt={`${tournament.name} banner`} style={{ width: '100%', maxHeight: 220, objectFit: 'cover', borderRadius: 10, marginBottom: 12 }} />}
+                        {tournament.description && <p style={{ margin: '0 0 16px', color: 'var(--text-secondary)' }}>{tournament.description}</p>}
+                        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(150px, 1fr))', gap: '14px 18px', fontSize: '0.9rem', color: 'var(--text-secondary)' }}>
+                            {tournament.season && <div><strong>Season</strong><br />{tournament.season}</div>}
+                            {tournament.matchFormat && <div><strong>Match format</strong><br />{tournament.matchFormat}{tournament.matchOvers ? ` · ${tournament.matchOvers} overs` : ''}</div>}
+                            {tournament.ballType && <div><strong>Ball</strong><br />{tournament.ballType === 'TENNIS' ? 'Tennis Ball' : 'Leather Ball'}</div>}
+                            {tournament.groundName && <div><strong>Ground</strong><br />{tournament.groundName}</div>}
+                            {tournament.groundLocation && <div><strong>Location</strong><br />{tournament.groundLocation}</div>}
+                            {tournament.startDate && <div><strong>Starts</strong><br />{new Date(tournament.startDate).toLocaleDateString()}</div>}
+                            {tournament.endDate && <div><strong>Ends</strong><br />{new Date(tournament.endDate).toLocaleDateString()}</div>}
+                            {tournament.organizerName && <div><strong>Organizer</strong><br />{tournament.organizerName}</div>}
+                            {tournament.organizerContact && <div><strong>Contact</strong><br />{tournament.organizerContact}</div>}
+                        </div>
+                    </Card>
+                )}
                 {activeTab === 'standings' && (
                     <>
                         {Object.entries(groupStandings).map(([name, data]) => renderStandingsTable(name, data))}
 
                         {/* Promotion buttons moved to Bracket tab for better UX, but kept here as fallback */}
-                        {tournament.currentStage !== 'KNOCKOUT_STAGE' && !champions && (
+                        {isOrganizer && tournament.currentStage !== 'KNOCKOUT_STAGE' && !champions && (
                             <div style={{ textAlign: 'center', marginTop: '2rem' }}>
                                 <Button onClick={handleGenerateKnockouts}>Generate Semi-Finals</Button>
                                 <p style={{ fontSize: '0.75rem', color: 'var(--text-secondary)', marginTop: '8px' }}>
@@ -926,7 +950,7 @@ export const TournamentDetail = ({ tournamentId, user, userProfile, onBack, onSt
                             </div>
                         )}
 
-                        {tournament.currentStage === 'KNOCKOUT_STAGE' && !champions && !(tournament.fixtures || []).some(f => f.stage === 'FINAL') && (
+                        {isOrganizer && tournament.currentStage === 'KNOCKOUT_STAGE' && !champions && !(tournament.fixtures || []).some(f => f.stage === 'FINAL') && (
                             <div style={{ textAlign: 'center', marginTop: '2rem' }}>
                                 <Button onClick={handleGenerateFinal}>Generate Grand Final</Button>
                                 <p style={{ fontSize: '0.75rem', color: 'var(--text-secondary)', marginTop: '8px' }}>
@@ -1160,7 +1184,7 @@ export const TournamentDetail = ({ tournamentId, user, userProfile, onBack, onSt
                             )}
                         </div>
 
-                        {!canAddTeams && (
+                        {isOrganizer && !canAddTeams && (
                             <div style={{ marginBottom: '1.5rem', padding: '10px 15px', borderRadius: '8px', background: 'rgba(255,255,255,0.05)', border: '1px solid var(--glass-border)', fontSize: '0.75rem', color: 'var(--text-secondary)' }}>
                                 ℹ️ Team additions are locked because matches have started or fixtures have been generated.
                             </div>
@@ -1191,18 +1215,20 @@ export const TournamentDetail = ({ tournamentId, user, userProfile, onBack, onSt
                                         <div style={{ fontSize: '0.75rem', color: 'var(--text-secondary)', fontWeight: 600 }}>
                                             {team.players?.length || 0} Players
                                         </div>
-                                        <Button
-                                            variant="secondary"
-                                            size="small"
-                                            onClick={(event) => {
-                                                event.stopPropagation();
-                                                setEditingTeamInTournament(team);
-                                                setShowEditTeamModal(true);
-                                            }}
-                                            style={{ padding: '6px 14px', fontSize: '0.75rem', background: '#0d9488', color: '#ffffff', borderColor: '#0d9488' }}
-                                        >
-                                            Edit
-                                        </Button>
+                                        {isOrganizer && (
+                                            <Button
+                                                variant="secondary"
+                                                size="small"
+                                                onClick={(event) => {
+                                                    event.stopPropagation();
+                                                    setEditingTeamInTournament(team);
+                                                    setShowEditTeamModal(true);
+                                                }}
+                                                style={{ padding: '6px 14px', fontSize: '0.75rem', background: '#0d9488', color: '#ffffff', borderColor: '#0d9488' }}
+                                            >
+                                                Edit
+                                            </Button>
+                                        )}
                                     </div>
                                     </div>
                                 </div>
@@ -1235,7 +1261,7 @@ export const TournamentDetail = ({ tournamentId, user, userProfile, onBack, onSt
                 </div>
             )}
 
-            {showScheduleMenu && (
+            {isOrganizer && showScheduleMenu && (
                 <div className="modal-overlay" onClick={() => setShowScheduleMenu(false)}>
                     <Card className="modal-content" style={{ maxWidth: '360px' }} onClick={e => e.stopPropagation()}>
                         <h3 style={{ textAlign: 'center', marginBottom: '1.5rem' }}>Schedule Options</h3>
@@ -1254,7 +1280,7 @@ export const TournamentDetail = ({ tournamentId, user, userProfile, onBack, onSt
                 </div>
             )}
 
-            {showAddFixture && (
+            {isOrganizer && showAddFixture && (
                 <div className="modal-overlay" onClick={() => setShowAddFixture(false)}>
                     <Card className="modal-content" style={{ maxWidth: '400px' }} onClick={e => e.stopPropagation()}>
                         <h3 style={{ marginBottom: '1.5rem' }}>Schedule a Match</h3>
@@ -1333,7 +1359,7 @@ export const TournamentDetail = ({ tournamentId, user, userProfile, onBack, onSt
                     </Card>
                 </div>
             )}
-            {showTieResolver && selectedFixtureForTie && (
+            {isOrganizer && showTieResolver && selectedFixtureForTie && (
                 <div className="modal-overlay" onClick={() => setShowTieResolver(false)}>
                     <Card className="modal-content" style={{ maxWidth: '360px' }} onClick={e => e.stopPropagation()}>
                         <h3 style={{ textAlign: 'center', marginBottom: '1rem' }}>Resolve Tie</h3>
@@ -1352,7 +1378,7 @@ export const TournamentDetail = ({ tournamentId, user, userProfile, onBack, onSt
                     </Card>
                 </div>
             )}
-            {showAddTeamModal && (
+            {isOrganizer && showAddTeamModal && (
                 <div className="modal-overlay" onClick={() => setShowAddTeamModal(false)}>
                     <Card className="modal-content" style={{ maxWidth: '400px', maxHeight: '80vh', display: 'flex', flexDirection: 'column' }} onClick={e => e.stopPropagation()}>
                         <h3 style={{ marginBottom: '1.2rem', textAlign: 'center' }}>Add Team to {tournament.name}</h3>
@@ -1397,7 +1423,7 @@ export const TournamentDetail = ({ tournamentId, user, userProfile, onBack, onSt
                     </Card>
                 </div>
             )}
-            {showEditTeamModal && editingTeamInTournament && (
+            {isOrganizer && showEditTeamModal && editingTeamInTournament && (
                 <div className="modal-overlay" onClick={() => setShowEditTeamModal(false)}>
                     <Card className="modal-content" style={{ maxWidth: '400px', maxHeight: '90vh', overflowY: 'auto' }} onClick={e => e.stopPropagation()}>
                         <h3 style={{ marginBottom: '1.2rem', textAlign: 'center' }}>Edit Team Components</h3>

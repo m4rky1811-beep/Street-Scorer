@@ -1,5 +1,5 @@
 import { openDB } from 'idb';
-import { syncTournament, syncMatch, syncPlayer, syncTeam, deleteTeamFromCloud, fetchPlayerById, fetchPlayerByUserUid } from './syncService';
+import { syncTournament, syncMatch, syncPlayer, syncTeam, syncGround, deleteTeamFromCloud, deleteGroundFromCloud, deleteTournamentFromCloud, deleteMatchFromCloud, fetchPlayerById, fetchPlayerByUserUid } from './syncService';
 import { auth } from '../firebase';
 
 const ensureOwnerUid = (data) => {
@@ -588,6 +588,26 @@ export const playersDB = {
     }
 };
 
+const PUBLIC_TOURNAMENTS_DB_NAME = 'StreetScorerPublicTournaments';
+
+const openPublicTournamentsDB = async () => {
+    try {
+        return await openDB(PUBLIC_TOURNAMENTS_DB_NAME, 1, {
+            upgrade(db) {
+                if (!db.objectStoreNames.contains('tournaments')) {
+                    db.createObjectStore('tournaments', { keyPath: 'id' });
+                }
+                if (!db.objectStoreNames.contains('matches')) {
+                    db.createObjectStore('matches', { keyPath: 'id' });
+                }
+            }
+        });
+    } catch (err) {
+        console.warn("[DB] Public tournaments cache unavailable:", err?.message || err);
+        return null;
+    }
+};
+
 export const matchesDB = {
     async getAll() {
         try {
@@ -596,6 +616,73 @@ export const matchesDB = {
         } catch (err) {
             console.error("DB GetAll Matches Error:", err);
             throw err;
+        }
+    },
+    async getPublicTournamentMatches() {
+        try {
+            const db = await initDB();
+            const publicDb = await openPublicTournamentsDB();
+            const localMatches = await db.getAll('matches');
+            if (publicDb) {
+                for (const m of localMatches || []) {
+                    if (m?.id && m.tournamentId && m.ownerUid && m.isPublic !== false) {
+                        const cached = await publicDb.get('matches', m.id);
+                        if (!cached || toTimestampMs(m.updatedAt ?? m.createdAt ?? m.date) >= toTimestampMs(cached.updatedAt ?? cached.createdAt ?? cached.date)) {
+                            await publicDb.put('matches', { ...m, isDirty: 0 }).catch(() => { });
+                        }
+                    }
+                }
+            }
+            const publicMatches = publicDb ? await publicDb.getAll('matches') : [];
+            const byId = new Map();
+            for (const m of publicMatches || []) {
+                if (m?.id) byId.set(m.id, m);
+            }
+            for (const m of localMatches || []) {
+                if (!m?.id) continue;
+                const existing = byId.get(m.id);
+                if (!existing || shouldKeepLocalRecord(m, existing) || toTimestampMs(m.updatedAt ?? m.createdAt ?? m.date) >= toTimestampMs(existing.updatedAt ?? existing.createdAt ?? existing.date)) {
+                    byId.set(m.id, m);
+                }
+            }
+            return [...byId.values()];
+        } catch (err) {
+            console.error("DB GetPublicTournamentMatches Error:", err);
+            throw err;
+        }
+    },
+    async cachePublicMatches(cloudMatches = []) {
+        if (!Array.isArray(cloudMatches)) return;
+        const db = await initDB();
+        const publicDb = await openPublicTournamentsDB();
+        const uid = auth.currentUser?.uid || null;
+        const localMatches = await db.getAll('matches');
+        const localById = new Map((localMatches || []).map(item => [item.id, item]));
+        const tournamentMatches = cloudMatches.filter(item => item?.id && item.tournamentId);
+        const cloudIds = new Set(tournamentMatches.map(item => item.id));
+
+        for (const m of tournamentMatches) {
+            if (publicDb) {
+                await publicDb.put('matches', { ...m, isDirty: 0 }).catch(() => { });
+            }
+            if (uid && m.ownerUid === uid) {
+                const local = localById.get(m.id);
+                if (!shouldKeepLocalRecord(local, m)) {
+                    await db.put('matches', { ...m, isDirty: 0 }).catch(() => { });
+                }
+            }
+        }
+
+        if (publicDb) {
+            const cachedMatches = await publicDb.getAll('matches');
+            for (const cached of cachedMatches || []) {
+                if (!cached?.id || cloudIds.has(cached.id)) continue;
+                const local = localById.get(cached.id);
+                const isLocalDirty = local && (local.isDirty === 1 || local.isDirty === true);
+                if (!isLocalDirty) {
+                    await publicDb.delete('matches', cached.id).catch(() => { });
+                }
+            }
         }
     },
     async getById(id) {
@@ -610,12 +697,22 @@ export const matchesDB = {
     async save(match, skipSync = false) {
         try {
             ensureOwnerUid(match);
+            if (!skipSync) {
+                match.updatedAt = Date.now();
+            }
             match.isDirty = !skipSync ? 1 : 0;
             match.isPublic = true; // Ensure matches are viewable in LiveViewer
             const db = await initDB();
             const writeEpoch = scopeEpoch;
             const snapshot = { ...match };
             const result = await db.put('matches', match);
+
+            if (match.tournamentId && match.ownerUid && match.isPublic !== false) {
+                const publicDb = await openPublicTournamentsDB();
+                if (publicDb) {
+                    await publicDb.put('matches', { ...match, isDirty: 0 }).catch(() => { });
+                }
+            }
 
             // Mirroring: Sync to cloud
             if (!skipSync) {
@@ -646,8 +743,16 @@ export const matchesDB = {
         try {
             const db = await initDB();
             const match = await db.get('matches', id);
+            const uid = auth.currentUser?.uid || null;
 
             await db.delete('matches', id);
+            const publicDb = await openPublicTournamentsDB();
+            if (publicDb) {
+                await publicDb.delete('matches', id).catch(() => { });
+            }
+            if (uid && (!match?.ownerUid || match.ownerUid === uid)) {
+                await deleteMatchFromCloud(id).catch(() => { });
+            }
 
             // If it was a completed match, recompute affected players
             if (match && match.status === 'COMPLETED') {
@@ -676,6 +781,39 @@ export const tournamentsDB = {
             throw err;
         }
     },
+    async getPublicAll() {
+        try {
+            const db = await initDB();
+            const publicDb = await openPublicTournamentsDB();
+            const localTours = await db.getAll('tournaments');
+            if (publicDb) {
+                for (const tour of localTours || []) {
+                    if (tour?.id && tour.ownerUid && tour.isPublic !== false) {
+                        const cached = await publicDb.get('tournaments', tour.id);
+                        if (!cached || toTimestampMs(tour.updatedAt ?? tour.createdAt) >= toTimestampMs(cached.updatedAt ?? cached.createdAt)) {
+                            await publicDb.put('tournaments', { ...tour, isDirty: 0 }).catch(() => { });
+                        }
+                    }
+                }
+            }
+            const publicTours = publicDb ? await publicDb.getAll('tournaments') : [];
+            const byId = new Map();
+            for (const tour of publicTours || []) {
+                if (tour?.id) byId.set(tour.id, tour);
+            }
+            for (const tour of localTours || []) {
+                if (!tour?.id) continue;
+                const existing = byId.get(tour.id);
+                if (!existing || shouldKeepLocalRecord(tour, existing) || toTimestampMs(tour.updatedAt ?? tour.createdAt) >= toTimestampMs(existing.updatedAt ?? existing.createdAt)) {
+                    byId.set(tour.id, tour);
+                }
+            }
+            return [...byId.values()];
+        } catch (err) {
+            console.error("DB GetPublicAll Tournaments Error:", err);
+            throw err;
+        }
+    },
     async getById(id) {
         try {
             const db = await initDB();
@@ -685,14 +823,86 @@ export const tournamentsDB = {
             throw err;
         }
     },
+    async getPublicById(id) {
+        try {
+            const db = await initDB();
+            const publicDb = await openPublicTournamentsDB();
+            const local = await db.get('tournaments', id);
+            const cached = publicDb ? await publicDb.get('tournaments', id) : null;
+            if (!local) return cached || null;
+            if (!cached) return local;
+            if (shouldKeepLocalRecord(local, cached) || toTimestampMs(local.updatedAt ?? local.createdAt) >= toTimestampMs(cached.updatedAt ?? cached.createdAt)) {
+                return local;
+            }
+            return cached;
+        } catch (err) {
+            console.error("DB GetPublic Tournament Error:", err);
+            throw err;
+        }
+    },
+    async cachePublic(cloudTournaments = []) {
+        if (!Array.isArray(cloudTournaments)) return;
+        const db = await initDB();
+        const publicDb = await openPublicTournamentsDB();
+        const uid = auth.currentUser?.uid || null;
+        const localTours = await db.getAll('tournaments');
+        const localById = new Map((localTours || []).map(item => [item.id, item]));
+        const cloudIds = new Set(cloudTournaments.map(item => item?.id).filter(Boolean));
+
+        for (const tour of cloudTournaments) {
+            if (!tour?.id) continue;
+            if (publicDb) {
+                await publicDb.put('tournaments', { ...tour, isDirty: 0 }).catch(() => { });
+            }
+            if (uid && tour.ownerUid === uid) {
+                const local = localById.get(tour.id);
+                if (!shouldKeepLocalRecord(local, tour)) {
+                    await db.put('tournaments', { ...tour, isDirty: 0 }).catch(() => { });
+                }
+            }
+        }
+
+        if (publicDb) {
+            const cachedTours = await publicDb.getAll('tournaments');
+            for (const cached of cachedTours || []) {
+                if (!cached?.id || cloudIds.has(cached.id)) continue;
+                const local = localById.get(cached.id);
+                const isLocalDirty = local && (local.isDirty === 1 || local.isDirty === true);
+                if (!isLocalDirty) {
+                    await publicDb.delete('tournaments', cached.id).catch(() => { });
+                }
+            }
+        }
+
+        if (uid) {
+            for (const local of localTours || []) {
+                if (!local?.id || local.ownerUid !== uid || cloudIds.has(local.id)) continue;
+                const isLocalDirty = local.isDirty === 1 || local.isDirty === true;
+                if (!isLocalDirty) {
+                    await db.delete('tournaments', local.id).catch(() => { });
+                }
+            }
+        }
+    },
     async save(tournament, skipSync = false) {
         try {
             ensureOwnerUid(tournament);
+            if (!skipSync) {
+                tournament.updatedAt = Date.now();
+            }
+            tournament.isPublic = tournament.isPublic !== false;
             tournament.isDirty = !skipSync ? 1 : 0;
             const db = await initDB();
             const writeEpoch = scopeEpoch;
             const snapshot = { ...tournament };
             const result = await db.put('tournaments', tournament);
+
+            if (tournament.ownerUid && tournament.isPublic !== false) {
+                const publicDb = await openPublicTournamentsDB();
+                if (publicDb) {
+                    await publicDb.put('tournaments', { ...tournament, isDirty: 0 }).catch(() => { });
+                }
+            }
 
             // Mirroring: Sync tournament metadata, fixtures, and standings
             if (!skipSync) {
@@ -712,7 +922,29 @@ export const tournamentsDB = {
     async delete(id) {
         try {
             const db = await initDB();
-            return await db.delete('tournaments', id);
+            const publicDb = await openPublicTournamentsDB();
+            const localExisting = await db.get('tournaments', id);
+            const publicExisting = publicDb ? await publicDb.get('tournaments', id) : null;
+            const existing = localExisting || publicExisting;
+            const uid = auth.currentUser?.uid || null;
+
+            if (uid && existing?.ownerUid && existing.ownerUid !== uid) {
+                throw new Error("Only the tournament organizer can delete this tournament.");
+            }
+            if (!uid && existing?.ownerUid) {
+                throw new Error("Sign in as the tournament organizer to delete it.");
+            }
+
+            await db.delete('tournaments', id);
+            if (publicDb) {
+                await publicDb.delete('tournaments', id).catch(() => { });
+            }
+            if (uid && (!existing?.ownerUid || existing.ownerUid === uid)) {
+                await deleteTournamentFromCloud(id).catch((err) => {
+                    console.warn("[DB] Cloud tournament delete skipped:", err?.message || err);
+                });
+            }
+            return true;
         } catch (err) {
             console.error("DB Delete Tournament Error:", err);
             throw err;
@@ -758,18 +990,163 @@ export const auctionsDB = {
     }
 };
 
+const PUBLIC_GROUNDS_DB_NAME = 'StreetScorerPublicGrounds';
+
+const openPublicGroundsDB = async () => {
+    try {
+        return await openDB(PUBLIC_GROUNDS_DB_NAME, 1, {
+            upgrade(db) {
+                if (!db.objectStoreNames.contains('grounds')) {
+                    db.createObjectStore('grounds', { keyPath: 'id' });
+                }
+            }
+        });
+    } catch (err) {
+        console.warn("[DB] Public grounds cache unavailable:", err?.message || err);
+        return null;
+    }
+};
+
 export const groundsDB = {
     async getAll() {
         const db = await initDB();
-        return db.getAll('grounds');
+        const localGrounds = await db.getAll('grounds');
+        const uid = auth.currentUser?.uid || null;
+        const publicDb = await openPublicGroundsDB();
+
+        for (let i = 0; i < localGrounds.length; i += 1) {
+            const ground = localGrounds[i];
+            if (!ground?.id) continue;
+            if (uid && !ground.ownerUid) {
+                const stamped = { ...ground, ownerUid: uid, isPublic: true, isDirty: 1 };
+                localGrounds[i] = stamped;
+                await db.put('grounds', stamped);
+                if (publicDb) {
+                    await publicDb.put('grounds', { ...stamped, isDirty: 0 }).catch(() => { });
+                }
+                const writeEpoch = scopeEpoch;
+                syncGround(stamped).then((synced) => {
+                    if (synced === true && writeEpoch === scopeEpoch) {
+                        clearDirtyFlag('grounds', stamped.id, stamped, writeEpoch, db).catch(() => { });
+                    }
+                }).catch(() => { });
+            } else if (ground.ownerUid && publicDb) {
+                const cached = await publicDb.get('grounds', ground.id);
+                if (!cached || toTimestampMs(ground.updatedAt ?? ground.createdAt) >= toTimestampMs(cached.updatedAt ?? cached.createdAt)) {
+                    await publicDb.put('grounds', { ...ground, isDirty: 0 }).catch(() => { });
+                }
+            }
+        }
+
+        const publicGrounds = publicDb ? await publicDb.getAll('grounds') : [];
+        const byId = new Map();
+        for (const ground of publicGrounds || []) {
+            if (ground?.id) byId.set(ground.id, ground);
+        }
+        for (const ground of localGrounds || []) {
+            if (!ground?.id) continue;
+            const existing = byId.get(ground.id);
+            if (!existing || shouldKeepLocalRecord(ground, existing) || toTimestampMs(ground.updatedAt ?? ground.createdAt) >= toTimestampMs(existing.updatedAt ?? existing.createdAt)) {
+                byId.set(ground.id, ground);
+            }
+        }
+        return [...byId.values()];
     },
-    async save(ground) {
+    async save(ground, skipSync = false) {
         const db = await initDB();
-        return db.put('grounds', ground);
+        ensureOwnerUid(ground);
+        ground.isPublic = true;
+        ground.isDirty = !skipSync ? 1 : 0;
+        const writeEpoch = scopeEpoch;
+        const snapshot = { ...ground };
+        const result = await db.put('grounds', ground);
+
+        if (ground.ownerUid) {
+            const publicDb = await openPublicGroundsDB();
+            if (publicDb) {
+                await publicDb.put('grounds', { ...ground, isDirty: 0 }).catch(() => { });
+            }
+        }
+
+        if (!skipSync) {
+            syncGround(ground).then((synced) => {
+                if (synced === true && writeEpoch === scopeEpoch) {
+                    clearDirtyFlag('grounds', ground.id, snapshot, writeEpoch, db).catch(() => { });
+                }
+            }).catch(() => { });
+        }
+
+        return result;
+    },
+    async cachePublic(cloudGrounds = []) {
+        if (!Array.isArray(cloudGrounds)) return;
+        const db = await initDB();
+        const publicDb = await openPublicGroundsDB();
+        const uid = auth.currentUser?.uid || null;
+        const localGrounds = await db.getAll('grounds');
+        const localById = new Map((localGrounds || []).map(item => [item.id, item]));
+        const cloudIds = new Set(cloudGrounds.map(item => item?.id).filter(Boolean));
+
+        for (const ground of cloudGrounds) {
+            if (!ground?.id) continue;
+            if (publicDb) {
+                await publicDb.put('grounds', { ...ground, isDirty: 0 }).catch(() => { });
+            }
+            if (uid && ground.ownerUid === uid) {
+                const local = localById.get(ground.id);
+                if (!shouldKeepLocalRecord(local, ground)) {
+                    await db.put('grounds', { ...ground, isDirty: 0 }).catch(() => { });
+                }
+            }
+        }
+
+        if (publicDb) {
+            const cachedGrounds = await publicDb.getAll('grounds');
+            for (const cached of cachedGrounds || []) {
+                if (!cached?.id || cloudIds.has(cached.id)) continue;
+                const local = localById.get(cached.id);
+                const isLocalDirty = local && (local.isDirty === 1 || local.isDirty === true);
+                if (!isLocalDirty) {
+                    await publicDb.delete('grounds', cached.id).catch(() => { });
+                }
+            }
+        }
+
+        if (uid) {
+            for (const local of localGrounds || []) {
+                if (!local?.id || local.ownerUid !== uid || cloudIds.has(local.id)) continue;
+                const isLocalDirty = local.isDirty === 1 || local.isDirty === true;
+                if (!isLocalDirty) {
+                    await db.delete('grounds', local.id).catch(() => { });
+                }
+            }
+        }
     },
     async delete(id) {
         const db = await initDB();
-        return db.delete('grounds', id);
+        const publicDb = await openPublicGroundsDB();
+        const localExisting = await db.get('grounds', id);
+        const publicExisting = publicDb ? await publicDb.get('grounds', id) : null;
+        const existing = localExisting || publicExisting;
+        const uid = auth.currentUser?.uid || null;
+
+        if (uid && existing?.ownerUid && existing.ownerUid !== uid) {
+            throw new Error("Only the user who registered this ground can delete it.");
+        }
+        if (!uid && existing?.ownerUid) {
+            throw new Error("Sign in as the user who registered this ground to delete it.");
+        }
+
+        await db.delete('grounds', id);
+        if (publicDb) {
+            await publicDb.delete('grounds', id).catch(() => { });
+        }
+        if (uid && (!existing?.ownerUid || existing.ownerUid === uid)) {
+            await deleteGroundFromCloud(id).catch((err) => {
+                console.warn("[DB] Cloud ground delete skipped:", err?.message || err);
+            });
+        }
+        return true;
     }
 };
 
@@ -818,7 +1195,7 @@ export const mergeUserData = async (results) => {
     try {
         const db = await initDB();
         if (mergeEpoch !== scopeEpoch) return false;
-        const { players = [], teams = [], matches = [], tournaments = [] } = results;
+        const { players = [], teams = [], matches = [], tournaments = [], grounds = [] } = results;
 
         // Save cloud records to local IndexedDB while protecting newer unsynchronized local edits
         for (const p of players) {
@@ -849,13 +1226,21 @@ export const mergeUserData = async (results) => {
             tour.isDirty = tour.isDirty !== undefined ? tour.isDirty : 0;
             await tournamentsDB.save(tour, true);
         }
+        for (const ground of grounds) {
+            if (mergeEpoch !== scopeEpoch) return false;
+            const local = await db.get('grounds', ground.id);
+            if (shouldKeepLocalRecord(local, ground)) continue;
+            ground.isDirty = ground.isDirty !== undefined ? ground.isDirty : 0;
+            await groundsDB.save(ground, true);
+        }
 
         if (mergeEpoch !== scopeEpoch) return false;
         console.log("[DB] Merge complete:", {
             players: players.length,
             teams: teams.length,
             matches: matches.length,
-            tournaments: tournaments.length
+            tournaments: tournaments.length,
+            grounds: grounds.length
         });
         return true;
     } catch (err) {

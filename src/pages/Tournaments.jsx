@@ -1,5 +1,6 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { tournamentsDB, teamsDB, matchesDB, groundsDB, playersDB } from '../utils/db';
+import { fetchPublicTournaments, fetchPublicMatches } from '../utils/syncService';
 import { splitTeamsIntoGroups } from '../utils/tournamentUtils';
 import { Button, Card, Input, EmptyState, TeamAvatar } from '../components/Common';
 import { generateId } from '../utils/utils';
@@ -19,6 +20,8 @@ export const Tournaments = ({ onSelectTournament, user, userProfile, initialCrea
     const [quickTeamName, setQuickTeamName] = useState('');
     const [isAddingQuickTeam, setIsAddingQuickTeam] = useState(false);
     const [isUploadingBanner, setIsUploadingBanner] = useState(false);
+    const [isCreatingTournament, setIsCreatingTournament] = useState(false);
+    const bannerUploadVersion = useRef(0);
     const [newTournament, setNewTournament] = useState({
         name: '',
         description: '',
@@ -50,7 +53,7 @@ export const Tournaments = ({ onSelectTournament, user, userProfile, initialCrea
     }, [userProfile?.city, userProfile?.mobileNumber]);
 
     const loadMatchLocations = async () => {
-        const [allMatches, allGrounds] = await Promise.all([matchesDB.getAll(), groundsDB.getAll()]);
+        const [allMatches, allGrounds] = await Promise.all([matchesDB.getPublicTournamentMatches(), groundsDB.getAll()]);
         setMatches(allMatches || []);
         setGrounds(allGrounds || []);
         let city = userProfile?.city || '';
@@ -62,8 +65,23 @@ export const Tournaments = ({ onSelectTournament, user, userProfile, initialCrea
     };
 
     const loadTournaments = async () => {
-        const data = await tournamentsDB.getAll();
-        setTournaments(data);
+        const localData = await tournamentsDB.getPublicAll();
+        setTournaments(localData || []);
+
+        const [cloudTournaments, cloudMatches] = await Promise.all([
+            fetchPublicTournaments(),
+            fetchPublicMatches()
+        ]);
+        if (Array.isArray(cloudTournaments)) {
+            await tournamentsDB.cachePublic(cloudTournaments);
+            const mergedData = await tournamentsDB.getPublicAll();
+            setTournaments(mergedData || []);
+        }
+        if (Array.isArray(cloudMatches)) {
+            await matchesDB.cachePublicMatches(cloudMatches);
+            const mergedMatches = await matchesDB.getPublicTournamentMatches();
+            setMatches(mergedMatches || []);
+        }
     };
 
     const loadTeams = async () => {
@@ -76,8 +94,12 @@ export const Tournaments = ({ onSelectTournament, user, userProfile, initialCrea
         const isGroupLeague = newTournament.format === 'LEAGUE_KNOCKOUT';
         const minTeams = isGroupLeague ? (newTournament.numGroups * 2) : 2;
 
-        if (!newTournament.name || newTournament.selectedTeamIds.length < minTeams || isUploadingBanner) {
-            alert(`Please provide a name and select at least ${minTeams} teams for this format.`);
+        if (!newTournament.name.trim()) {
+            alert('Please enter a tournament name.');
+            return;
+        }
+        if (newTournament.selectedTeamIds.length < minTeams) {
+            alert(`Please select at least ${minTeams} teams for this format.`);
             return;
         }
         if (newTournament.startDate && newTournament.endDate && new Date(newTournament.endDate) < new Date(newTournament.startDate)) {
@@ -86,16 +108,23 @@ export const Tournaments = ({ onSelectTournament, user, userProfile, initialCrea
         }
 
         const selectedTeams = availableTeams.filter(t => newTournament.selectedTeamIds.includes(t.id));
-        let groups = [];
-        if (newTournament.format === 'LEAGUE_KNOCKOUT') {
-            groups = splitTeamsIntoGroups(selectedTeams, newTournament.numGroups);
+        if (selectedTeams.length < minTeams) {
+            alert('Some selected teams are no longer available. Refresh the team list and try again.');
+            return;
         }
 
-        const tournament = {
+        setIsCreatingTournament(true);
+        try {
+            let groups = [];
+            if (newTournament.format === 'LEAGUE_KNOCKOUT') {
+                groups = splitTeamsIntoGroups(selectedTeams, newTournament.numGroups);
+            }
+
+            const tournament = {
             id: `tour-${Date.now()}`,
             name: newTournament.name,
             description: newTournament.description,
-            bannerUrl: newTournament.bannerUrl,
+            bannerUrl: isUploadingBanner ? '' : newTournament.bannerUrl,
             type: newTournament.format,
             format: newTournament.format === 'LEAGUE_KNOCKOUT' ? 'GROUPS_KNOCKOUT' : newTournament.format,
             matchFormat: newTournament.matchFormat,
@@ -117,12 +146,23 @@ export const Tournaments = ({ onSelectTournament, user, userProfile, initialCrea
             isPublic: true,
             ownerUid: user?.uid || null,
             createdAt: new Date().toISOString()
-        };
+            };
 
-        await tournamentsDB.save(tournament);
-        setNewTournament({ name: '', description: '', bannerUrl: '', selectedTeamIds: [], format: 'LEAGUE', numGroups: 2, themeColor: '#4f46e5', matchFormat: 'T20', matchOvers: 20, ballType: 'TENNIS', organizerName: '', organizerContact: '', season: '', groundName: '', groundLocation: '', startDate: '', endDate: '' });
-        setShowCreateForm(false);
-        loadTournaments();
+            await tournamentsDB.save(tournament);
+            if (isUploadingBanner) {
+                // Banner images are optional; a slow upload should not block tournament creation.
+                bannerUploadVersion.current += 1;
+                setIsUploadingBanner(false);
+            }
+            setNewTournament({ name: '', description: '', bannerUrl: '', selectedTeamIds: [], format: 'LEAGUE', numGroups: 2, themeColor: '#4f46e5', matchFormat: 'T20', matchOvers: 20, ballType: 'TENNIS', organizerName: '', organizerContact: '', season: '', groundName: '', groundLocation: '', startDate: '', endDate: '' });
+            setShowCreateForm(false);
+            await loadTournaments();
+        } catch (error) {
+            console.error('Tournament creation failed:', error);
+            alert('Could not create the tournament. Please try again.');
+        } finally {
+            setIsCreatingTournament(false);
+        }
     };
 
     const toggleTeamSelection = (teamId) => {
@@ -284,18 +324,19 @@ export const Tournaments = ({ onSelectTournament, user, userProfile, initialCrea
                                         event.target.value = '';
                                         return;
                                     }
+                                    const uploadVersion = ++bannerUploadVersion.current;
                                     setIsUploadingBanner(true);
                                     try {
                                         const bannerUrl = await uploadImage(file, 'tournamentBanners');
-                                        setNewTournament(current => ({ ...current, bannerUrl }));
+                                        if (bannerUploadVersion.current === uploadVersion) setNewTournament(current => ({ ...current, bannerUrl }));
                                     } catch (error) {
                                         console.error('Tournament banner upload failed:', error);
-                                        alert('Could not upload the tournament image. Please try again.');
+                                        if (bannerUploadVersion.current === uploadVersion) alert('Could not upload the tournament image. You can still create the tournament without it.');
                                     } finally {
-                                        setIsUploadingBanner(false);
+                                        if (bannerUploadVersion.current === uploadVersion) setIsUploadingBanner(false);
                                     }
                                 }} />
-                                {isUploadingBanner && <small>Uploading image…</small>}
+                                {isUploadingBanner && <small>Uploading image… You can create the tournament now; the banner will be skipped if upload is still in progress.</small>}
                                 {newTournament.bannerUrl && <img src={newTournament.bannerUrl} alt="Tournament banner preview" style={{ display: 'block', marginTop: 10, maxWidth: '100%', maxHeight: 140, borderRadius: 10, objectFit: 'cover' }} />}
                             </div>
 
@@ -408,7 +449,9 @@ export const Tournaments = ({ onSelectTournament, user, userProfile, initialCrea
 
                             <div className="form-actions" style={{ display: 'flex', gap: '12px', marginTop: '2rem' }}>
                                 <Button type="button" variant="secondary" style={{ flex: 1 }} onClick={() => initialCreate ? onBack?.() : setShowCreateForm(false)}>Cancel</Button>
-                                <Button type="submit" style={{ flex: 1 }}>Create Tournament</Button>
+                                <Button type="submit" style={{ flex: 1 }} disabled={isCreatingTournament}>
+                                    {isCreatingTournament ? 'Creating...' : 'Create Tournament'}
+                                </Button>
                             </div>
                         </form>
                     </Card>
@@ -489,7 +532,7 @@ const TournamentCard = ({ tournament, onClick, onDelete, canManage }) => {
 
     useEffect(() => {
         const fetchStats = async () => {
-            const allMatches = await matchesDB.getAll();
+            const allMatches = await matchesDB.getPublicTournamentMatches();
             const tournamentMatches = allMatches.filter(m => m.tournamentId === tournament.id);
             const completed = tournamentMatches.filter(m => m.status === 'COMPLETED').length;
             const live = tournamentMatches.filter(m => m.status === 'LIVE').length;

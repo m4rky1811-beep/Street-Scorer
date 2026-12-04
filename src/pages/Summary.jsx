@@ -2,7 +2,7 @@ import React from 'react';
 import { Card, Button } from '../components/Common';
 import { calculateMatchAward } from '../utils/tournamentUtils';
 
-export const MatchSummary = ({ match, onHome, onNewMatch, onViewScorecard, onDownloadScorecard, onBack, onBackToTournament }) => {
+export const MatchSummary = ({ match, onHome, onViewScorecard, onDownloadScorecard, onBack, onBackToTournament }) => {
     const summaryRef = React.useRef(null);
     if (!match || !match.teamA || !match.teamB) {
         return (

@@ -26,7 +26,7 @@ const Confetti = () => {
     );
 };
 
-export const TournamentBracket = ({ rounds, teams, onStartMatch, tournament, onGenerateKnockouts, onGenerateFinal, onDeleteFixture }) => {
+export const TournamentBracket = ({ rounds, teams, onStartMatch, tournament, onGenerateKnockouts, onGenerateFinal, onDeleteFixture, canManage = false }) => {
     console.log("[TournamentBracket] Rendering with rounds:", rounds, "teams:", teams?.length);
 
     const getTeamName = (id) => teams?.find(t => t.id === id)?.name || 'Unknown Team';
@@ -47,7 +47,7 @@ export const TournamentBracket = ({ rounds, teams, onStartMatch, tournament, onG
                         Once group or league matches are complete, you can generate knockout stages here.
                     </p>
 
-                    {!isConcluded && (
+                    {canManage && !isConcluded && (
                         tournament?.currentStage !== 'KNOCKOUT_STAGE' ? (
                             <Button onClick={onGenerateKnockouts} variant="primary">Generate Semi-Finals</Button>
                         ) : (
@@ -138,7 +138,7 @@ export const TournamentBracket = ({ rounds, teams, onStartMatch, tournament, onG
                                                     </div>
                                                 </div>
 
-                                                {!match && !isConcluded && (
+                                                {canManage && !match && !isConcluded && (
                                                     <div style={{ display: 'flex', gap: '8px', marginTop: '10px' }}>
                                                         <Button
                                                             variant="secondary"
@@ -214,7 +214,7 @@ export const TournamentBracket = ({ rounds, teams, onStartMatch, tournament, onG
                     return null;
                 })()}
 
-                {!isConcluded && tournament?.currentStage === 'KNOCKOUT_STAGE' && !tournament?.fixtures?.some(f => f.stage === 'FINAL') && (
+                {canManage && !isConcluded && tournament?.currentStage === 'KNOCKOUT_STAGE' && !tournament?.fixtures?.some(f => f.stage === 'FINAL') && (
                     <div style={{ textAlign: 'center', marginTop: '30px', borderTop: '1px solid var(--glass-border)', paddingTop: '20px' }}>
                         <Button onClick={onGenerateFinal} variant="secondary">Generate Grand Final</Button>
                     </div>
