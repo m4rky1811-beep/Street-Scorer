@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useCallback } from 'react';
-import { matchesDB, playersDB, tournamentsDB, groundsDB, getScopeEpoch } from '../utils/db';
+import { matchesDB, playersDB, teamsDB, tournamentsDB, groundsDB, getScopeEpoch } from '../utils/db';
 import { EmptyState } from '../components/Common';
 
 const normalizeArea = (value) => String(value || '').trim().toLocaleLowerCase();
@@ -119,10 +119,32 @@ export const History = ({ onSelectMatch, user, userProfile, viewMode = 'area' })
         const fetchEpoch = getScopeEpoch();
         setLoading(true);
         try {
-            const [allMatches, tournaments, grounds] = await Promise.all([
-                matchesDB.getAll(), tournamentsDB.getAll(), groundsDB.getAll()
+            const [allMatches, tournaments, grounds, localPlayers, localTeams] = await Promise.all([
+                matchesDB.getAll(), tournamentsDB.getAll(), groundsDB.getAll(),
+                playersDB.getAll().catch(() => []), teamsDB.getAll().catch(() => [])
             ]);
             if (getScopeEpoch() !== fetchEpoch) return;
+
+            if (user?.uid) {
+                const nameById = {};
+                (localPlayers || []).forEach(p => {
+                    const n = String(p?.fullName || p?.name || '').trim();
+                    if (p?.id && n && !/^unknown(\s+player)?$/i.test(n)) nameById[p.id] = n;
+                });
+                const teamById = new Map((localTeams || []).map(t => [t.id, t]));
+                const teamNeedsNames = (team) => (team?.players || []).some(ref => {
+                    const id = typeof ref === 'string' ? ref : ref?.id || ref?.resolvedPlayer?.id;
+                    const refName = typeof ref === 'object' ? String(ref?.fullName || ref?.name || '').trim() : '';
+                    const hasRefName = Boolean(refName && !/^unknown(\s+player)?$/i.test(refName));
+                    const hasMapName = Boolean(id && team?.playerNames?.[id] && !/^unknown(\s+player)?$/i.test(String(team.playerNames[id]).trim()));
+                    return id && !hasRefName && !hasMapName && Boolean(nameById[id] || teamById.get(team?.id)?.playerNames?.[id]);
+                });
+                for (const m of allMatches || []) {
+                    if (m?.ownerUid === user.uid && (teamNeedsNames(m.teamA) || teamNeedsNames(m.teamB))) {
+                        await matchesDB.save({ ...m }).catch(() => { });
+                    }
+                }
+            }
             const scheduledFixtures = (tournaments || []).flatMap(tournament =>
                 (tournament.fixtures || [])
                     .filter(fixture => ['SCHEDULED', 'UPCOMING'].includes(fixture.status))

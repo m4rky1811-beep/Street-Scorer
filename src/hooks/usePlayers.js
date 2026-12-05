@@ -38,28 +38,44 @@ export const usePlayerMap = () => {
     };
 
     const ensurePlayersLoaded = useCallback(async (refs = []) => {
-        if (!auth.currentUser) return;
         const ids = Array.from(new Set((refs || []).map(getPlayerRefId).filter(Boolean)));
         const missingIds = ids.filter(
             id => !playerMapRef.current[id] && !checkedPublicIdsRef.current.has(id)
         );
-        if (missingIds.length === 0) return;
+        if (missingIds.length === 0) return playerMapRef.current;
 
-        const publicMap = await fetchPublicPlayersByIds(missingIds);
-        missingIds.forEach(id => checkedPublicIdsRef.current.add(id));
-        if (Object.keys(publicMap).length > 0) {
-            setPlayerMap(prev => {
-                const next = { ...publicMap, ...prev };
-                playerMapRef.current = next;
-                return next;
-            });
+        const cachedLocalMap = await playersDB.getPublicDisplayByIds(missingIds).catch(() => ({}));
+        const stillMissing = missingIds.filter(id => !cachedLocalMap[id]);
+        const publicMap = auth.currentUser && stillMissing.length > 0
+            ? await fetchPublicPlayersByIds(stillMissing).catch(() => ({}))
+            : {};
+
+        if (auth.currentUser) {
+            missingIds.forEach(id => checkedPublicIdsRef.current.add(id));
+        } else {
+            Object.keys(cachedLocalMap).forEach(id => checkedPublicIdsRef.current.add(id));
         }
+
+        const mergedFound = { ...publicMap, ...cachedLocalMap };
+        if (Object.keys(mergedFound).length > 0) {
+            const next = { ...mergedFound, ...playerMapRef.current };
+            playerMapRef.current = next;
+            setPlayerMap(next);
+            return next;
+        }
+        return playerMapRef.current;
     }, []);
 
     useEffect(() => {
         // eslint-disable-next-line react-hooks/set-state-in-effect
         loadPlayers();
     }, []);
+
+    const cleanName = (value) => {
+        const text = String(value || '').trim();
+        if (!text || /^unknown(\s+player)?$/i.test(text)) return '';
+        return text;
+    };
 
     const resolvePlayer = (playerRef, fallbackNames = null) => {
         if (!playerRef) return { name: 'Empty' };
@@ -68,13 +84,17 @@ export const usePlayerMap = () => {
 
         const player = playerMap[id];
         if (!player) {
-            const fallbackName = (typeof playerRef === 'object' ? playerRef?.name : null) || fallbackNames?.[id] || null;
+            const refName = typeof playerRef === 'object'
+                ? cleanName(playerRef?.fullName || playerRef?.name || playerRef?.resolvedPlayer?.fullName || playerRef?.resolvedPlayer?.name)
+                : '';
+            const fallbackName = refName || cleanName(fallbackNames?.[id]);
             if (!fallbackName && !loading && Object.keys(playerMap).length > 0) {
                 console.warn(`[PlayerMap] Resolution Fail: ${id} not found in keys:`, Object.keys(playerMap));
             }
             return { id, name: fallbackName || 'Unknown' };
         }
-        return player;
+        const resolvedName = cleanName(player.fullName || player.name || player.displayName) || cleanName(fallbackNames?.[id]);
+        return { ...player, name: resolvedName || player.name || 'Unknown' };
     };
 
     const resolvePlayers = (refs, fallbackNames = null) => (refs || []).map(ref => resolvePlayer(ref, fallbackNames));

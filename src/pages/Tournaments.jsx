@@ -115,9 +115,28 @@ export const Tournaments = ({ onSelectTournament, user, userProfile, initialCrea
 
         setIsCreatingTournament(true);
         try {
+            const localPlayers = await playersDB.getAll().catch(() => []);
+            const localPlayerNames = Object.fromEntries(
+                (localPlayers || [])
+                    .filter(p => p?.id && (p.fullName || p.name))
+                    .map(p => [p.id, p.fullName || p.name])
+            );
+            const enrichedSelectedTeams = selectedTeams.map(team => {
+                const nextNames = { ...(team.playerNames || {}) };
+                (team.players || []).forEach(ref => {
+                    const id = typeof ref === 'string' ? ref : ref?.id || ref?.resolvedPlayer?.id;
+                    const refName = typeof ref === 'object' ? (ref?.fullName || ref?.name || ref?.resolvedPlayer?.fullName || ref?.resolvedPlayer?.name) : '';
+                    const resolvedName = refName || localPlayerNames[id];
+                    if (id && resolvedName && !nextNames[id]) {
+                        nextNames[id] = resolvedName;
+                    }
+                });
+                return { ...team, playerNames: nextNames };
+            });
+
             let groups = [];
             if (newTournament.format === 'LEAGUE_KNOCKOUT') {
-                groups = splitTeamsIntoGroups(selectedTeams, newTournament.numGroups);
+                groups = splitTeamsIntoGroups(enrichedSelectedTeams, newTournament.numGroups);
             }
 
             const tournament = {
@@ -138,7 +157,7 @@ export const Tournaments = ({ onSelectTournament, user, userProfile, initialCrea
             venue: newTournament.groundLocation || newTournament.groundName,
             startDate: newTournament.startDate || null,
             endDate: newTournament.endDate || null,
-            teams: selectedTeams,
+            teams: enrichedSelectedTeams,
             groups: groups,
             fixtures: [],
             themeColor: newTournament.themeColor,

@@ -1,6 +1,7 @@
 import React, { useRef, useEffect } from 'react';
 import { Button, EmptyState } from '../components/Common';
 import { playersDB, teamsDB, tournamentsDB } from '../utils/db';
+import { fetchMatchById, fetchTournamentById, fetchTeamById } from '../utils/syncService';
 import html2pdf from 'html2pdf.js';
 import { usePlayerMap } from '../hooks/usePlayers';
 
@@ -8,7 +9,7 @@ export const Scorecard = ({ match, selectedTeamId, onBack, downloadOnMount, onDo
     const scorecardRef = useRef();
     const [activeInnings, setActiveInnings] = React.useState(0);
     const [isGeneratingPDF, setIsGeneratingPDF] = React.useState(false);
-    const { resolvePlayer, ensurePlayersLoaded } = usePlayerMap();
+    const { playerMap, resolvePlayer, ensurePlayersLoaded } = usePlayerMap();
     const [detailTab, setDetailTab] = React.useState(['SCHEDULED', 'UPCOMING'].includes(match?.status) ? 'info' : 'scorecard');
     const [resolvedSquadPlayers, setResolvedSquadPlayers] = React.useState({ teamA: [], teamB: [] });
     const [activeSquadTeam, setActiveSquadTeam] = React.useState('A');
@@ -45,32 +46,78 @@ export const Scorecard = ({ match, selectedTeamId, onBack, downloadOnMount, onDo
         let cancelled = false;
         const loadSquads = async () => {
             try {
+                const cleanPlayerName = (value) => {
+                    const text = String(value || '').trim();
+                    if (!text || /^unknown(\s+player)?$/i.test(text)) return '';
+                    return text;
+                };
+
                 const [savedTeams, tournaments] = await Promise.all([
-                    teamsDB.getAll(), tournamentsDB.getAll()
+                    teamsDB.getAll(), tournamentsDB.getPublicAll()
                 ]);
                 const teamById = new Map((savedTeams || []).map(team => [team.id, team]));
                 (tournaments || []).forEach(tournament => (tournament.teams || []).forEach(team => teamById.set(team.id, team)));
-                const rosterTeamA = match.teamA?.players?.length ? match.teamA : teamById.get(match.teamA?.id) || match.teamA;
-                const rosterTeamB = match.teamB?.players?.length ? match.teamB : teamById.get(match.teamB?.id) || match.teamB;
+
+                const initialTeamA = match.teamA?.players?.length ? match.teamA : teamById.get(match.teamA?.id) || match.teamA;
+                const initialTeamB = match.teamB?.players?.length ? match.teamB : teamById.get(match.teamB?.id) || match.teamB;
                 const rosterRefs = [
-                    ...(rosterTeamA?.players || []),
-                    ...(rosterTeamB?.players || [])
+                    ...(initialTeamA?.players || []),
+                    ...(initialTeamB?.players || [])
                 ];
-                if (ensurePlayersLoaded && rosterRefs.length > 0) {
-                    await ensurePlayersLoaded(rosterRefs);
-                }
+                const loadedPlayerMap = ensurePlayersLoaded && rosterRefs.length > 0
+                    ? await ensurePlayersLoaded(rosterRefs)
+                    : playerMap;
                 if (cancelled) return;
                 const players = await playersDB.getAll();
                 if (cancelled) return;
-                const playerById = new Map((players || []).map(player => [player.id, player]));
-                const playersForTeam = team => {
-                    const rosterTeam = team?.players?.length ? team : teamById.get(team?.id) || team;
+                const playerById = new Map();
+                Object.entries(playerMap || {}).forEach(([playerId, player]) => {
+                    if (playerId && player) playerById.set(playerId, player);
+                });
+                Object.entries(loadedPlayerMap || {}).forEach(([playerId, player]) => {
+                    if (playerId && player) playerById.set(playerId, { ...(playerById.get(playerId) || {}), ...player });
+                });
+                (players || []).forEach(player => {
+                    if (player?.id) playerById.set(player.id, { ...(playerById.get(player.id) || {}), ...player });
+                });
+
+                const matchStatNames = new Map();
+                const collectInningsNames = (inningsList = []) => {
+                    (inningsList || []).forEach(inn => {
+                        (inn?.battingStats || []).forEach(stat => {
+                            const cleaned = cleanPlayerName(stat?.name);
+                            if (stat?.id && cleaned) matchStatNames.set(stat.id, cleaned);
+                        });
+                        (inn?.bowlingStats || []).forEach(stat => {
+                            const cleaned = cleanPlayerName(stat?.name);
+                            if (stat?.id && cleaned) matchStatNames.set(stat.id, cleaned);
+                        });
+                    });
+                };
+                collectInningsNames(match.innings);
+
+                const resolveTeamSquad = (team, cloudMatchTeam = null) => {
+                    const storedTeam = teamById.get(team?.id);
+                    const rosterTeam = team?.players?.length ? team : cloudMatchTeam?.players?.length ? cloudMatchTeam : storedTeam || team;
+                    const teamPlayerNames = {
+                        ...(storedTeam?.playerNames || {}),
+                        ...(cloudMatchTeam?.playerNames || {}),
+                        ...(team?.playerNames || {}),
+                        ...(rosterTeam?.playerNames || {})
+                    };
                     return (rosterTeam?.players || []).map(playerRef => {
                         const id = typeof playerRef === 'string' ? playerRef : playerRef?.id || playerRef?.resolvedPlayer?.id;
                         const savedPlayer = playerById.get(id) || playerRef?.resolvedPlayer || {};
-                        const name = typeof playerRef === 'object'
-                            ? playerRef?.name || playerRef?.fullName || playerRef?.resolvedPlayer?.name || savedPlayer.fullName || savedPlayer.name
-                            : savedPlayer.fullName || savedPlayer.name || (/^[a-z0-9_-]{16,}$/i.test(playerRef) ? '' : playerRef);
+                        const refName = typeof playerRef === 'object'
+                            ? cleanPlayerName(playerRef?.name || playerRef?.fullName || playerRef?.tempName || playerRef?.resolvedPlayer?.fullName || playerRef?.resolvedPlayer?.name)
+                            : (/^[a-z0-9_-]{16,}$/i.test(playerRef) ? '' : cleanPlayerName(playerRef));
+                        const name = refName
+                            || cleanPlayerName(savedPlayer.fullName)
+                            || cleanPlayerName(savedPlayer.name)
+                            || cleanPlayerName(savedPlayer.displayName)
+                            || cleanPlayerName(teamPlayerNames[id])
+                            || cleanPlayerName(matchStatNames.get(id))
+                            || '';
                         const role = playerRef?.role && !['player', 'member'].includes(String(playerRef.role).toLowerCase())
                             ? playerRef.role
                             : savedPlayer.role || savedPlayer.playerRole || savedPlayer.type;
@@ -88,7 +135,58 @@ export const Scorecard = ({ match, selectedTeamId, onBack, downloadOnMount, onDo
                         };
                     }).filter(player => player.name);
                 };
-                const squads = { teamA: playersForTeam(match.teamA), teamB: playersForTeam(match.teamB) };
+
+                let cloudMatch = null;
+                let squads = {
+                    teamA: resolveTeamSquad(match.teamA),
+                    teamB: resolveTeamSquad(match.teamB)
+                };
+                let unresolvedIds = [...squads.teamA, ...squads.teamB]
+                    .filter(p => p.name === 'Unknown player' && p.id)
+                    .map(p => p.id);
+                if (unresolvedIds.length > 0) {
+                    const cachedDisplays = await playersDB.getPublicDisplayByIds(unresolvedIds).catch(() => ({}));
+                    if (cancelled) return;
+                    Object.entries(cachedDisplays || {}).forEach(([playerId, player]) => {
+                        if (playerId && player) {
+                            playerById.set(playerId, { ...(playerById.get(playerId) || {}), ...player });
+                        }
+                    });
+                    squads = {
+                        teamA: resolveTeamSquad(match.teamA),
+                        teamB: resolveTeamSquad(match.teamB)
+                    };
+                    unresolvedIds = [...squads.teamA, ...squads.teamB]
+                        .filter(p => p.name === 'Unknown player' && p.id)
+                        .map(p => p.id);
+                }
+                const hasUnresolved = unresolvedIds.length > 0 || [...squads.teamA, ...squads.teamB].some(p => p.name === 'Unknown player');
+                if (hasUnresolved) {
+                    const [fetchedMatch, fetchedTour, fetchedTeamA, fetchedTeamB] = await Promise.all([
+                        match.id ? fetchMatchById(match.id).catch(() => null) : Promise.resolve(null),
+                        match.tournamentId ? fetchTournamentById(match.tournamentId).catch(() => null) : Promise.resolve(null),
+                        match.teamA?.id ? fetchTeamById(match.teamA.id).catch(() => null) : Promise.resolve(null),
+                        match.teamB?.id ? fetchTeamById(match.teamB.id).catch(() => null) : Promise.resolve(null)
+                    ]);
+                    if (cancelled) return;
+                    if (fetchedTour?.teams) {
+                        fetchedTour.teams.forEach(t => {
+                            if (t?.id) teamById.set(t.id, { ...(teamById.get(t.id) || {}), ...t });
+                        });
+                    }
+                    [fetchedTeamA, fetchedTeamB].forEach(t => {
+                        if (t?.id) teamById.set(t.id, { ...(teamById.get(t.id) || {}), ...t });
+                    });
+                    if (fetchedMatch) {
+                        cloudMatch = fetchedMatch;
+                        collectInningsNames(fetchedMatch.innings);
+                    }
+                    squads = {
+                        teamA: resolveTeamSquad(match.teamA, cloudMatch?.teamA),
+                        teamB: resolveTeamSquad(match.teamB, cloudMatch?.teamB)
+                    };
+                }
+
                 if (!cancelled) setResolvedSquadPlayers(squads);
             } catch (error) {
                 console.error('Could not load match squads:', error);
@@ -96,7 +194,7 @@ export const Scorecard = ({ match, selectedTeamId, onBack, downloadOnMount, onDo
         };
         loadSquads();
         return () => { cancelled = true; };
-    }, [match, ensurePlayersLoaded]);
+    }, [match, ensurePlayersLoaded, playerMap]);
 
     if (!match) {
         return (
@@ -152,11 +250,17 @@ export const Scorecard = ({ match, selectedTeamId, onBack, downloadOnMount, onDo
         // Initialize from template but RESET ALL STATS
         const battingTeam = innings.battingTeamId === match.teamA?.id ? match.teamA : match.teamB;
         const bowlingTeam = innings.bowlingTeamId === match.teamA?.id ? match.teamA : match.teamB;
-        const resolveStatName = (p, team) => (
-            p.name && p.name !== 'Unknown'
-                ? p.name
-                : (resolvePlayer(p.id, team?.playerNames)?.name || p.name || 'Unknown')
+        const squadNameById = new Map(
+            [...resolvedSquadPlayers.teamA, ...resolvedSquadPlayers.teamB]
+                .filter(item => item?.id && item?.name && !/^unknown(\s+player)?$/i.test(String(item.name).trim()))
+                .map(item => [item.id, item.name])
         );
+        const resolveStatName = (p, team) => {
+            if (p.name && !/^unknown(\s+player)?$/i.test(String(p.name).trim())) return p.name;
+            const resolved = resolvePlayer(p.id, team?.playerNames)?.name;
+            if (resolved && !/^unknown(\s+player)?$/i.test(String(resolved).trim())) return resolved;
+            return squadNameById.get(p.id) || p.name || 'Unknown';
+        };
 
         if (innings.battingStats) {
             innings.battingStats.forEach(p => {
@@ -293,7 +397,7 @@ export const Scorecard = ({ match, selectedTeamId, onBack, downloadOnMount, onDo
                 zIndex: 1
             }}>
                 {innings.map((inn, idx) => {
-                    const team = inn.battingTeamId === match.teamA.id ? match.teamA : match.teamB;
+                    const team = inn.battingTeamId === match.teamA?.id ? match.teamA : match.teamB;
                     const isActive = activeInnings === idx;
                     return (
                         <button
@@ -314,7 +418,7 @@ export const Scorecard = ({ match, selectedTeamId, onBack, downloadOnMount, onDo
                                 boxShadow: isActive ? '0 4px 15px rgba(0, 150, 255, 0.3)' : 'none'
                             }}
                         >
-                            {team.name}
+                            {team?.name || 'Team'}
                         </button>
                     );
                 })}
@@ -437,7 +541,7 @@ export const Scorecard = ({ match, selectedTeamId, onBack, downloadOnMount, onDo
                         <p style={{ marginBottom: 0 }}>Scoring will appear here once the match starts.</p>
                     </div>
                 ) : innings.map((inn, idx) => {
-                    const battingTeam = inn.battingTeamId === match.teamA.id ? match.teamA : match.teamB;
+                    const battingTeam = inn.battingTeamId === match.teamA?.id ? match.teamA : match.teamB;
                     const { batting, bowling, extras, fow, totalRuns, totalWickets, totalBalls } = calculateStats(inn);
                     const crr = (totalRuns / (totalBalls / 6 || 1)).toFixed(2);
 
@@ -455,7 +559,7 @@ export const Scorecard = ({ match, selectedTeamId, onBack, downloadOnMount, onDo
                             }}
                         >
                             <div style={{ background: 'rgba(255,255,255,0.02)', padding: '10px 15px', borderRadius: '8px 8px 0 0', display: 'flex', justifyContent: 'space-between', alignItems: 'center', borderBottom: '1px solid var(--glass-border)' }}>
-                                <h3 style={{ margin: 0, fontSize: '1rem' }}>{battingTeam.name} <span style={{ fontSize: '0.75rem', opacity: 0.5 }}>({idx === 0 ? '1st' : '2nd'} Innings)</span></h3>
+                                <h3 style={{ margin: 0, fontSize: '1rem' }}>{battingTeam?.name || 'Team'} <span style={{ fontSize: '0.75rem', opacity: 0.5 }}>({idx === 0 ? '1st' : '2nd'} Innings)</span></h3>
                                 <div className="crr-badge">CRR: {crr}</div>
                             </div>
 
@@ -583,7 +687,7 @@ export const Scorecard = ({ match, selectedTeamId, onBack, downloadOnMount, onDo
         const element = scorecardRef.current;
         const opt = {
             margin: 0,
-            filename: `Scorecard_${match.teamA.name}_vs_${match.teamB.name}.pdf`,
+            filename: `Scorecard_${match.teamA?.name || 'TeamA'}_vs_${match.teamB?.name || 'TeamB'}.pdf`,
             image: { type: 'jpeg', quality: 1 },
             html2canvas: {
                 scale: 2,

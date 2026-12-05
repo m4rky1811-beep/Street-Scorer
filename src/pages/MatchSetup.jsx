@@ -263,12 +263,44 @@ export const MatchSetup = ({ onStartMatch, onNavigate, initialData, user, userPr
         isSubmittingRef.current = true;
         setStartingMatch(true);
         try {
+            const localPlayers = await playersDB.getAll().catch(() => []);
+            const localNameById = Object.fromEntries(
+                (localPlayers || [])
+                    .filter(p => p?.id && (p.fullName || p.name))
+                    .map(p => [p.id, p.fullName || p.name])
+            );
+            const enrichTeamPlayerNames = (team) => {
+                if (!team) return team;
+                const resolved = getResolvedPlayers(team);
+                const nextNames = { ...(team.playerNames || {}) };
+                resolved.forEach(p => {
+                    const candidate = (p?.name && !/^unknown/i.test(String(p.name).trim()) ? p.name : '') || localNameById[p?.id];
+                    if (p?.id && candidate) {
+                        nextNames[p.id] = candidate;
+                    }
+                });
+                const nextPlayers = (team.players || []).map(ref => {
+                    const id = typeof ref === 'string' ? ref : ref?.id || ref?.resolvedPlayer?.id;
+                    const refName = typeof ref === 'object' ? (ref?.fullName || ref?.name || ref?.resolvedPlayer?.fullName || ref?.resolvedPlayer?.name) : '';
+                    const cleanRef = refName && !/^unknown/i.test(String(refName).trim()) ? refName : '';
+                    const resolvedName = cleanRef || nextNames[id] || localNameById[id] || '';
+                    if (id && resolvedName) {
+                        nextNames[id] = resolvedName;
+                    }
+                    if (typeof ref === 'object' && ref) {
+                        return resolvedName ? { ...ref, id, name: resolvedName } : ref;
+                    }
+                    return resolvedName && id ? { id, name: resolvedName, role: 'player' } : ref;
+                });
+                return { ...team, players: nextPlayers, playerNames: nextNames };
+            };
+
             let finalTeamA = isTournamentSetup
-                ? { ...teamA, players: getResolvedPlayers(teamA).filter(player => selectedXI.A.includes(player.id)).slice(0, 11) }
-                : teamA;
+                ? enrichTeamPlayerNames({ ...teamA, players: getResolvedPlayers(teamA).filter(player => selectedXI.A.includes(player.id)).slice(0, 11) })
+                : enrichTeamPlayerNames(teamA);
             let finalTeamB = isTournamentSetup
-                ? { ...teamB, players: getResolvedPlayers(teamB).filter(player => selectedXI.B.includes(player.id)).slice(0, 11) }
-                : teamB;
+                ? enrichTeamPlayerNames({ ...teamB, players: getResolvedPlayers(teamB).filter(player => selectedXI.B.includes(player.id)).slice(0, 11) })
+                : enrichTeamPlayerNames(teamB);
             let quickPlayerIdMap = {};
 
             if (setupMode === 'quick') {
@@ -301,14 +333,22 @@ export const MatchSetup = ({ onStartMatch, onNavigate, initialData, user, userPr
             const finalBattingPlayersList = setupMode === 'saved' ? getResolvedPlayers(finalBattingTeam) : finalBattingTeam.players;
             const finalBowlingPlayersList = setupMode === 'saved' ? getResolvedPlayers(finalBowlingTeam) : finalBowlingTeam.players;
 
-            const finalBattingPlayers = finalBattingPlayersList.map(player => ({
-                id: player.id || player,
-                name: player.name || 'Unknown'
-            }));
-            const finalBowlingPlayers = finalBowlingPlayersList.map(player => ({
-                id: player.id || player,
-                name: player.name || 'Unknown'
-            }));
+            const finalBattingPlayers = finalBattingPlayersList.map(player => {
+                const pid = player.id || player;
+                const resolvedName = (player.name && !/^unknown/i.test(String(player.name).trim()) ? player.name : '') || finalBattingTeam?.playerNames?.[pid] || localNameById[pid];
+                return {
+                    id: pid,
+                    name: resolvedName || 'Unknown'
+                };
+            });
+            const finalBowlingPlayers = finalBowlingPlayersList.map(player => {
+                const pid = player.id || player;
+                const resolvedName = (player.name && !/^unknown/i.test(String(player.name).trim()) ? player.name : '') || finalBowlingTeam?.playerNames?.[pid] || localNameById[pid];
+                return {
+                    id: pid,
+                    name: resolvedName || 'Unknown'
+                };
+            });
 
             const strikerId = isTournamentSetup
                 ? (selectedStriker || finalBattingPlayers[0]?.id)

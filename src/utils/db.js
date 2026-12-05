@@ -468,11 +468,50 @@ export const teamsDB = {
     }
 };
 
+const PUBLIC_PLAYERS_DB_NAME = 'StreetScorerPublicPlayers';
+
+const openPublicPlayersDB = async () => {
+    try {
+        return await openDB(PUBLIC_PLAYERS_DB_NAME, 1, {
+            upgrade(db) {
+                if (!db.objectStoreNames.contains('players')) {
+                    db.createObjectStore('players', { keyPath: 'id' });
+                }
+            }
+        });
+    } catch (err) {
+        console.warn("[DB] Public players cache unavailable:", err?.message || err);
+        return null;
+    }
+};
+
+const toPublicPlayerDisplay = (player) => {
+    if (!player?.id) return null;
+    const name = String(player.fullName || player.name || player.displayName || '').trim();
+    if (!name || /^unknown(\s+player)?$/i.test(name)) return null;
+    return {
+        id: player.id,
+        name,
+        role: player.role || player.playerRole || player.type || null,
+        profilePhotoUrl: player.profilePhotoUrl || player.photoUrl || player.avatarUrl || player.imageUrl || null
+    };
+};
+
 export const playersDB = {
     async getAll() {
         try {
             const db = await initDB();
-            return await db.getAll('players');
+            const list = await db.getAll('players');
+            const publicDb = await openPublicPlayersDB();
+            if (publicDb && Array.isArray(list) && list.length > 0) {
+                for (const p of list) {
+                    const display = toPublicPlayerDisplay(p);
+                    if (display) {
+                        await publicDb.put('players', display).catch(() => { });
+                    }
+                }
+            }
+            return list;
         } catch (err) {
             console.error("DB GetAll Players Error:", err);
             throw err;
@@ -487,6 +526,18 @@ export const playersDB = {
             throw err;
         }
     },
+    async getPublicDisplayByIds(ids = []) {
+        if (!Array.isArray(ids) || ids.length === 0) return {};
+        const publicDb = await openPublicPlayersDB();
+        if (!publicDb) return {};
+        const result = {};
+        for (const id of ids) {
+            if (!id) continue;
+            const entry = await publicDb.get('players', id).catch(() => null);
+            if (entry?.name) result[id] = entry;
+        }
+        return result;
+    },
     async save(player, skipSync = false) {
         try {
             ensureOwnerUid(player);
@@ -495,6 +546,13 @@ export const playersDB = {
             const writeEpoch = scopeEpoch;
             const snapshot = { ...player };
             const result = await db.put('players', player);
+            const display = toPublicPlayerDisplay(player);
+            if (display) {
+                const publicDb = await openPublicPlayersDB();
+                if (publicDb) {
+                    await publicDb.put('players', display).catch(() => { });
+                }
+            }
             if (!skipSync) {
                 syncPlayer(player).then((synced) => {
                     if (synced === true && writeEpoch === scopeEpoch) {
@@ -697,12 +755,49 @@ export const matchesDB = {
     async save(match, skipSync = false) {
         try {
             ensureOwnerUid(match);
+            const db = await initDB();
             if (!skipSync) {
                 match.updatedAt = Date.now();
+                try {
+                    const [localPlayers, localTeams] = await Promise.all([
+                        db.getAll('players'),
+                        db.getAll('teams')
+                    ]);
+                    const playerNameById = {};
+                    (localPlayers || []).forEach(p => {
+                        const n = String(p?.fullName || p?.name || '').trim();
+                        if (p?.id && n && !/^unknown(\s+player)?$/i.test(n)) {
+                            playerNameById[p.id] = n;
+                        }
+                    });
+                    const teamById = new Map((localTeams || []).map(t => [t.id, t]));
+                    const enrichMatchTeam = (team) => {
+                        if (!team) return team;
+                        const storedTeam = teamById.get(team.id);
+                        const nextNames = { ...(storedTeam?.playerNames || {}), ...(team.playerNames || {}) };
+                        const nextPlayers = (team.players || []).map(ref => {
+                            const id = typeof ref === 'string' ? ref : ref?.id || ref?.resolvedPlayer?.id;
+                            const refName = typeof ref === 'object' ? String(ref?.fullName || ref?.name || ref?.resolvedPlayer?.fullName || ref?.resolvedPlayer?.name || '').trim() : '';
+                            const cleanRefName = refName && !/^unknown(\s+player)?$/i.test(refName) ? refName : '';
+                            const resolved = cleanRefName || nextNames[id] || playerNameById[id] || '';
+                            if (id && resolved) {
+                                nextNames[id] = resolved;
+                            }
+                            if (typeof ref === 'object' && ref) {
+                                return resolved ? { ...ref, id, name: resolved } : ref;
+                            }
+                            return resolved && id ? { id, name: resolved, role: 'player' } : ref;
+                        });
+                        return { ...team, players: nextPlayers, playerNames: nextNames };
+                    };
+                    if (match.teamA) match.teamA = enrichMatchTeam(match.teamA);
+                    if (match.teamB) match.teamB = enrichMatchTeam(match.teamB);
+                } catch {
+                    // Best-effort player name enrichment
+                }
             }
             match.isDirty = !skipSync ? 1 : 0;
             match.isPublic = true; // Ensure matches are viewable in LiveViewer
-            const db = await initDB();
             const writeEpoch = scopeEpoch;
             const snapshot = { ...match };
             const result = await db.put('matches', match);

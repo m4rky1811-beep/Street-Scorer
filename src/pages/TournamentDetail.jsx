@@ -31,7 +31,7 @@ export const TournamentDetail = ({ tournamentId, user, userProfile, onBack, onSt
     const [showEditTeamModal, setShowEditTeamModal] = useState(false);
     const [registryTeams, setRegistryTeams] = useState([]);
     const [selectedTeamForPlayers, setSelectedTeamForPlayers] = useState(null);
-    const { playerMap, loading: playersLoading, refreshPlayerMap, resolvePlayers } = usePlayerMap();
+    const { playerMap, loading: playersLoading, refreshPlayerMap, resolvePlayers, ensurePlayersLoaded } = usePlayerMap();
 
     useEffect(() => {
         loadData();
@@ -91,12 +91,74 @@ export const TournamentDetail = ({ tournamentId, user, userProfile, onBack, onSt
             setMatches(tournamentMatches);
             setLeaderboards(stats);
 
+            const allTeamRefs = (tour.teams || []).flatMap(t => t?.players || []);
+            if (ensurePlayersLoaded && allTeamRefs.length > 0) {
+                ensurePlayersLoaded(allTeamRefs).catch(() => { });
+            }
+
             const isCurrentOrganizer = Boolean(user?.uid && tour.ownerUid === user.uid);
 
             // Keep shared tournaments public without transferring ownership (organizer only).
             if (isCurrentOrganizer) {
+                const [allTeams, localPlayers] = await Promise.all([
+                    teamsDB.getAll().catch(() => []),
+                    playersDB.getAll().catch(() => [])
+                ]);
+                const teamById = new Map((allTeams || []).map(t => [t.id, t]));
+                const knownPlayerNames = {};
+                Object.entries(playerMap || {}).forEach(([id, p]) => {
+                    const n = p?.fullName || p?.name;
+                    if (id && n && !/^unknown(\s+player)?$/i.test(String(n).trim())) knownPlayerNames[id] = n;
+                });
+                (localPlayers || []).forEach(p => {
+                    const n = p?.fullName || p?.name;
+                    if (p?.id && n && !/^unknown(\s+player)?$/i.test(String(n).trim())) knownPlayerNames[p.id] = n;
+                });
+                (allTeams || []).forEach(t => {
+                    Object.entries(t?.playerNames || {}).forEach(([id, n]) => {
+                        if (id && n && !/^unknown(\s+player)?$/i.test(String(n).trim())) knownPlayerNames[id] = n;
+                    });
+                });
+
+                const enrichTeamNames = (team) => {
+                    if (!team) return { team, changed: false };
+                    const stored = teamById.get(team.id);
+                    const nextNames = { ...(stored?.playerNames || {}), ...(team.playerNames || {}) };
+                    let changed = false;
+                    const nextPlayers = (team.players || []).map(ref => {
+                        const id = typeof ref === 'string' ? ref : ref?.id || ref?.resolvedPlayer?.id;
+                        const refName = typeof ref === 'object' ? (ref?.fullName || ref?.name || ref?.resolvedPlayer?.fullName || ref?.resolvedPlayer?.name) : '';
+                        const cleanRef = refName && !/^unknown(\s+player)?$/i.test(String(refName).trim()) ? refName : '';
+                        const candidate = cleanRef || nextNames[id] || knownPlayerNames[id] || '';
+                        if (id && candidate && !nextNames[id]) {
+                            nextNames[id] = candidate;
+                            changed = true;
+                        }
+                        if (id && candidate && (!ref || typeof ref === 'string' || !cleanRef)) {
+                            changed = true;
+                            return typeof ref === 'object' && ref
+                                ? { ...ref, id, name: candidate }
+                                : { id, name: candidate, role: 'player' };
+                        }
+                        return ref;
+                    });
+                    if (!team.playerNames && Object.keys(nextNames).length > 0) changed = true;
+                    return { team: changed ? { ...team, players: nextPlayers, playerNames: nextNames } : team, changed };
+                };
+
+                let tourUpdated = false;
                 if (tour.isPublic !== true) {
                     tour.isPublic = true;
+                    tourUpdated = true;
+                }
+                const nextTourTeams = (tour.teams || []).map(t => {
+                    const res = enrichTeamNames(t);
+                    if (res.changed) tourUpdated = true;
+                    return res.team;
+                });
+                if (tourUpdated) {
+                    tour = { ...tour, teams: nextTourTeams };
+                    setTournament(tour);
                     await tournamentsDB.save(tour).catch(() => { });
                 } else {
                     syncTournament(tour).catch(() => { });
@@ -112,6 +174,16 @@ export const TournamentDetail = ({ tournamentId, user, userProfile, onBack, onSt
                         m.isPublic = true;
                         matchUpdated = true;
                     }
+                    const enrichedA = enrichTeamNames(m.teamA);
+                    const enrichedB = enrichTeamNames(m.teamB);
+                    if (enrichedA.changed) {
+                        m.teamA = enrichedA.team;
+                        matchUpdated = true;
+                    }
+                    if (enrichedB.changed) {
+                        m.teamB = enrichedB.team;
+                        matchUpdated = true;
+                    }
 
                     if (matchUpdated) {
                         await matchesDB.save(m).catch(() => { });
@@ -120,8 +192,6 @@ export const TournamentDetail = ({ tournamentId, user, userProfile, onBack, onSt
                     }
                 }
 
-                // Fetch registry teams for potential additions
-                const allTeams = await teamsDB.getAll();
                 setRegistryTeams(allTeams || []);
             } else {
                 setRegistryTeams([]);
@@ -1243,20 +1313,46 @@ export const TournamentDetail = ({ tournamentId, user, userProfile, onBack, onSt
                     <Card className="modal-content" style={{ maxWidth: '520px', width: '100%', maxHeight: '85vh', overflowY: 'auto', padding: '24px' }} onClick={e => e.stopPropagation()}>
                         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '1rem' }}>
                             <div>
-                                <h3 style={{ margin: 0 }}>{selectedTeamForPlayers.name}</h3>
-                                <div style={{ color: 'var(--text-secondary)', fontSize: '0.85rem', marginTop: '4px' }}>Team roster · {selectedTeamForPlayers.players?.length || 0} players</div>
+                                <h3 style={{ margin: 0, color: '#ffffff' }}>{selectedTeamForPlayers.name}</h3>
+                                <div style={{ color: '#94a3b8', fontSize: '0.85rem', marginTop: '4px' }}>Team roster · {selectedTeamForPlayers.players?.length || 0} players</div>
                             </div>
-                            <button type="button" aria-label="Close" onClick={() => setSelectedTeamForPlayers(null)} style={{ border: 0, background: 'transparent', color: 'inherit', fontSize: '1.5rem', cursor: 'pointer' }}>×</button>
+                            <button type="button" aria-label="Close" onClick={() => setSelectedTeamForPlayers(null)} style={{ border: 0, background: 'transparent', color: '#e2e8f0', fontSize: '1.5rem', cursor: 'pointer' }}>×</button>
                         </div>
-                        {resolvePlayers(selectedTeamForPlayers.players).length > 0 ? (
-                            <div style={{ display: 'grid', gap: '8px' }}>
-                                {resolvePlayers(selectedTeamForPlayers.players).map((player, index) => (
-                                    <button key={player.id || index} type="button" className="glass-card" onClick={() => player.id && onViewPlayer?.(player.id)} style={{ padding: '13px 15px', borderRadius: '12px', textAlign: 'left', color: 'inherit', font: 'inherit', fontWeight: 600, cursor: player.id ? 'pointer' : 'default' }} disabled={!player.id}>
-                                        {player.fullName || player.name || 'Unknown player'}
-                                    </button>
-                                ))}
-                            </div>
-                        ) : <div style={{ color: 'var(--text-secondary)' }}>No players listed.</div>}
+                        {(() => {
+                            const matchPlayerNames = {};
+                            (matches || []).forEach(m => {
+                                [m?.teamA, m?.teamB].forEach(t => {
+                                    if (t?.id === selectedTeamForPlayers.id) {
+                                        Object.entries(t?.playerNames || {}).forEach(([id, n]) => {
+                                            if (id && n && !/^unknown(\s+player)?$/i.test(String(n).trim())) matchPlayerNames[id] = n;
+                                        });
+                                        (t?.players || []).forEach(ref => {
+                                            const id = typeof ref === 'string' ? ref : ref?.id;
+                                            const n = typeof ref === 'object' ? (ref?.fullName || ref?.name) : '';
+                                            if (id && n && !/^unknown(\s+player)?$/i.test(String(n).trim())) matchPlayerNames[id] = n;
+                                        });
+                                    }
+                                });
+                                (m?.innings || []).forEach(inn => {
+                                    [...(inn?.battingStats || []), ...(inn?.bowlingStats || [])].forEach(stat => {
+                                        if (stat?.id && stat?.name && !/^unknown(\s+player)?$/i.test(String(stat.name).trim())) {
+                                            matchPlayerNames[stat.id] = stat.name;
+                                        }
+                                    });
+                                });
+                            });
+                            const mergedNames = { ...matchPlayerNames, ...(selectedTeamForPlayers.playerNames || {}) };
+                            const resolvedRoster = resolvePlayers(selectedTeamForPlayers.players, mergedNames);
+                            return resolvedRoster.length > 0 ? (
+                                <div style={{ display: 'grid', gap: '8px' }}>
+                                    {resolvedRoster.map((player, index) => (
+                                        <button key={player.id || index} type="button" className="glass-card" onClick={() => player.id && onViewPlayer?.(player.id)} style={{ padding: '13px 15px', borderRadius: '12px', textAlign: 'left', color: '#0f172a', font: 'inherit', fontWeight: 600, cursor: player.id ? 'pointer' : 'default' }} disabled={!player.id}>
+                                            {player.fullName || player.name || 'Unknown player'}
+                                        </button>
+                                    ))}
+                                </div>
+                            ) : <div style={{ color: '#94a3b8' }}>No players listed.</div>;
+                        })()}
                     </Card>
                 </div>
             )}
