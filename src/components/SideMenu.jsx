@@ -101,10 +101,12 @@ export const SideMenu = ({
         const id = typeof playerRef === 'string' ? playerRef : playerRef?.id || playerRef?.resolvedPlayer?.id;
         const savedPlayer = playerById.get(id) || playerRef?.resolvedPlayer || {};
         const isIdOnly = typeof playerRef === 'string' && /^[a-z0-9_-]{16,}$/i.test(playerRef);
+        const refName = typeof playerRef === 'object' ? playerRef?.name || playerRef?.fullName : null;
+        const cleanRefName = refName && !/^unknown(\s+player)?$/i.test(String(refName).trim()) ? refName : null;
         return {
           ...(typeof playerRef === 'object' ? playerRef : {}),
           id,
-          name: (typeof playerRef === 'object' ? playerRef?.name || playerRef?.fullName : null) || savedPlayer.fullName || savedPlayer.name || (isIdOnly ? '' : playerRef) || 'Unknown player',
+          name: cleanRefName || savedPlayer.fullName || savedPlayer.name || team?.playerNames?.[id] || (isIdOnly ? '' : playerRef) || 'Unknown player',
           role: (typeof playerRef === 'object' ? playerRef?.role : '') || savedPlayer.role || savedPlayer.playerRole || 'Player'
         };
       }).filter(player => player.id || player.name);
