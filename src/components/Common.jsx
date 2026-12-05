@@ -19,23 +19,20 @@ export const Card = ({ children, className = '', ...props }) => (
     </div>
 );
 
-export const Input = ({ label, type = 'text', value, onChange, placeholder, ...props }) => (
+export const Input = ({ label, type = 'text', value, onChange, placeholder, className = '', style = {}, ...props }) => (
     <div className="input-group" style={{ marginBottom: '1rem' }}>
-        {label && <label style={{ display: 'block', marginBottom: '0.5rem', color: 'var(--text-secondary)' }}>{label}</label>}
+        {label && (
+            <label style={{ display: 'block', marginBottom: '0.45rem', color: 'var(--text-primary)', fontSize: '0.88rem', fontWeight: 600 }}>
+                {label}
+            </label>
+        )}
         <input
             type={type}
             value={value}
             onChange={onChange}
             placeholder={placeholder}
-            style={{
-                width: '100%',
-                padding: '12px',
-                borderRadius: '8px',
-                border: '1px solid var(--glass-border)',
-                backgroundColor: 'var(--surface-light)',
-                color: 'var(--text-primary)',
-                fontSize: '1rem'
-            }}
+            className={`ss-input ${className}`.trim()}
+            style={style}
             {...props}
         />
     </div>

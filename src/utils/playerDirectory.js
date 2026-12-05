@@ -1,5 +1,6 @@
-import { doc, getDoc, runTransaction, serverTimestamp } from 'firebase/firestore';
-import { db } from '../firebase';
+import { collection, doc, endAt, getDoc, getDocs, limit, orderBy, query, runTransaction, serverTimestamp, startAt } from 'firebase/firestore';
+import { httpsCallable } from 'firebase/functions';
+import { auth, db, functions } from '../firebase';
 
 const USERNAME_REGEX = /^[a-zA-Z0-9_]{3,20}$/;
 
@@ -113,4 +114,132 @@ export const claimUsernameAndPublishPublicPlayer = async ({
     });
 
     return { username, usernameLower };
+};
+
+/**
+ * Searches for a registered player by exact username using `usernames/{usernameLower}`
+ * and `publicPlayers/{playerId}`. Never exposes private PII.
+ */
+export const searchRegisteredPlayerByUsername = async (rawUsername) => {
+    if (!auth.currentUser) {
+        return { found: false, error: 'Please sign in to search registered players.' };
+    }
+    const { valid, usernameLower, error } = validateUsername(rawUsername);
+    if (!valid) {
+        return { found: false, error };
+    }
+
+    const usernameSnap = await getDoc(doc(db, 'usernames', usernameLower));
+    if (!usernameSnap.exists()) {
+        return { found: false, error: 'No registered player found with this username.' };
+    }
+
+    const playerId = usernameSnap.data()?.playerId;
+    if (!playerId) {
+        return { found: false, error: 'No registered player found with this username.' };
+    }
+
+    const publicSnap = await getDoc(doc(db, 'publicPlayers', playerId));
+    if (!publicSnap.exists() || !publicSnap.data()?.searchable) {
+        return { found: false, error: 'This player profile is not publicly searchable.' };
+    }
+
+    const data = publicSnap.data();
+    return {
+        found: true,
+        player: {
+            id: playerId,
+            name: data.displayName || data.username || 'Player',
+            displayName: data.displayName || null,
+            username: data.username || null,
+            profilePhotoUrl: data.profilePhotoUrl || null,
+            isVerified: true,
+            isPublicProfile: true
+        }
+    };
+};
+
+/**
+ * Prefix-searches `publicPlayers` by `usernameLower` for live autocomplete suggestions.
+ * Uses a bounded query (`limit <= 8`) on public-safe fields only (no PII).
+ */
+export const searchRegisteredPlayersByPrefix = async (rawPrefix, maxResults = 8) => {
+    if (!auth.currentUser) return [];
+    const prefix = normalizeUsername(rawPrefix);
+    if (!prefix) return [];
+
+    const safeLimit = Math.min(Math.max(1, Number(maxResults) || 8), 10);
+    const q = query(
+        collection(db, 'publicPlayers'),
+        orderBy('usernameLower'),
+        startAt(prefix),
+        endAt(`${prefix}\uf8ff`),
+        limit(safeLimit)
+    );
+
+    const snap = await getDocs(q);
+    const matches = [];
+    snap.forEach((docSnap) => {
+        const data = docSnap.data();
+        const id = data?.playerId || docSnap.id;
+        if (!id || data?.searchable !== true) return;
+        matches.push({
+            id,
+            name: data.displayName || data.username || 'Player',
+            displayName: data.displayName || null,
+            username: data.username || null,
+            profilePhotoUrl: data.profilePhotoUrl || null,
+            isVerified: true,
+            isPublicProfile: true
+        });
+    });
+    return matches;
+};
+
+/**
+ * Normalizes a phone number to its last 10 digits and looks up a registered
+ * StreetScorer user via the authenticated server-side Cloud Function.
+ * Never reads private `users` or `players` collections directly from the client.
+ */
+export const lookupRegisteredPlayerByPhone = async (rawPhone) => {
+    if (!auth.currentUser) {
+        return { found: false, error: 'Please sign in to look up registered players.' };
+    }
+    const normalized = String(rawPhone || '').replace(/\D/g, '').slice(-10);
+    if (normalized.length !== 10) {
+        return { found: false, error: 'Enter a valid 10-digit phone number.' };
+    }
+
+    try {
+        const callable = httpsCallable(functions, 'lookupRegisteredPlayerByPhone');
+        const response = await callable({ phoneNumber: normalized });
+        const result = response?.data;
+        if (!result?.found || !result?.player?.id) {
+            return { found: false, error: 'No registered user found with this phone number.' };
+        }
+        return {
+            found: true,
+            player: {
+                id: result.player.id,
+                name: result.player.name || result.player.username || 'Player',
+                username: result.player.username || null,
+                profilePhotoUrl: result.player.profilePhotoUrl || null,
+                memberUid: result.player.memberUid || null,
+                isVerified: true,
+                isPublicProfile: true
+            }
+        };
+    } catch (err) {
+        const code = String(err?.code || '');
+        if (code.includes('not-found') || code.includes('unavailable') || code.includes('internal')) {
+            return {
+                found: false,
+                error: 'Phone lookup service is not deployed or unavailable. Use Search Registered Players (username) instead.'
+            };
+        }
+        return {
+            found: false,
+            error: err?.message || 'No registered user found with this phone number.'
+        };
+    }
 };

@@ -60,7 +60,7 @@
 .tournament-create-card label,
 .tournament-create-card input,
 .tournament-create-card select {
-    color: #f8fafc !important;
+    color: #f8fafc;
 }
 
 .tournament-create-modal h3,
@@ -70,9 +70,25 @@
 
 .tournament-create-modal input,
 .tournament-create-modal select {
-    color: #f8fafc !important;
+    color: #f8fafc;
 }
 
+.tournament-create-card .ss-input,
+.tournament-create-modal .ss-input {
+    background-color: var(--surface-light);
+    border-color: rgba(255, 255, 255, 0.16);
+    color: #f8fafc;
+    caret-color: #f8fafc;
+}
+
+.tournament-create-card .ss-input:focus,
+.tournament-create-modal .ss-input:focus {
+    border-color: var(--secondary);
+    box-shadow: 0 0 0 3px rgba(0, 200, 83, 0.16);
+}
+
+.tournament-create-card .ss-input::placeholder,
+.tournament-create-modal .ss-input::placeholder,
 .tournament-create-modal input::placeholder {
     color: #94a3b8;
     opacity: 1;

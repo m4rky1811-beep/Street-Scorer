@@ -28,6 +28,14 @@ const compressGroundImage = file => new Promise((resolve, reject) => {
   };
   reader.readAsDataURL(file);
 });
+const ChevronRight = () => (
+  <span className="side-menu-chevron">
+    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#9ca3af" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
+      <polyline points="9 18 15 12 9 6"></polyline>
+    </svg>
+  </span>
+);
+
 const formatScheduleDate = (value) => {
   if (!value) return 'Date not set';
   const date = new Date(value);
@@ -79,7 +87,6 @@ export const SideMenu = ({
       }
 
       const teamAId = match.teamA.id;
-      const teamBId = match.teamB.id;
       const tossWinnerId = match.tossWinnerTeamId;
       const battingTeam = tossWinnerId && match.tossDecision
         ? (match.tossDecision === 'Bat'
@@ -122,7 +129,6 @@ export const SideMenu = ({
   useEffect(() => {
     if (activeModal !== 'grounds') return undefined;
     let cancelled = false;
-    setGroundsData(current => ({ ...current, loading: true }));
     groundsDB.getAll().then(items => {
       if (!cancelled) setGroundsData({ loading: false, items: [...items].sort((a, b) => a.name.localeCompare(b.name)) });
     }).catch(error => {
@@ -437,6 +443,7 @@ export const SideMenu = ({
         setActiveModal('achievements');
         break;
       case 'grounds':
+        setGroundsData(current => ({ ...current, loading: true }));
         setActiveModal('grounds');
         break;
       case 'records':
@@ -483,25 +490,24 @@ export const SideMenu = ({
     }
   };
 
+  const handleItemClickRef = React.useRef(handleItemClick);
   useEffect(() => {
-    if (!searchAction || !isOpen) return;
-    handleItemClick(searchAction);
-    onSearchActionHandled?.();
-  }, [searchAction, isOpen]);
+    handleItemClickRef.current = handleItemClick;
+  });
+
+  useEffect(() => {
+    if (!searchAction || !isOpen) return undefined;
+    const timer = setTimeout(() => {
+      handleItemClickRef.current(searchAction);
+      onSearchActionHandled?.();
+    }, 0);
+    return () => clearTimeout(timer);
+  }, [searchAction, isOpen, onSearchActionHandled]);
 
   // Determine user display data
   const userName = userProfile?.fullName || user?.displayName || 'Dhruv Patel';
   const userEmail = user?.email || userProfile?.email || 'dhruvpatel@gmail.com';
   const avatarSrc = userProfile?.profilePhotoUrl || user?.photoURL || '/player-avatar.jpg';
-
-  // Standard Chevron Icon
-  const ChevronRight = () => (
-    <span className="side-menu-chevron">
-      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#9ca3af" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
-        <polyline points="9 18 15 12 9 6"></polyline>
-      </svg>
-    </span>
-  );
 
   return (
     <>

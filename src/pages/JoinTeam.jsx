@@ -68,7 +68,7 @@ export const JoinTeam = ({ teamId, token, user = null, userProfile = null, onPro
         return () => {
             cancelled = true;
         };
-    }, [teamId, token, user?.uid, userProfile?.linkedPlayerId]);
+    }, [teamId, token, user, userProfile]);
 
     const handleJoin = async () => {
         const currentUser = user || auth.currentUser;
@@ -251,8 +251,9 @@ export const JoinTeam = ({ teamId, token, user = null, userProfile = null, onPro
                         marginBottom: '2rem',
                         padding: '12px 14px',
                         borderRadius: '10px',
-                        background: 'var(--surface-light)',
-                        border: '1px solid var(--glass-border)'
+                        background: 'var(--surface-subtle)',
+                        border: '1px solid var(--card-gray)',
+                        color: 'var(--text-primary)'
                     }}>
                         <div style={{ fontSize: '0.75rem', color: 'var(--text-secondary)', marginBottom: '4px' }}>
                             Joining As

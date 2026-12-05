@@ -7,6 +7,7 @@ import { usePlayerMap } from '../hooks/usePlayers';
 import { uploadImage } from '../utils/uploadImage';
 import { auth } from '../firebase';
 import { fetchTeamById, dedupeTeamPlayers, getPlayerRefId } from '../utils/syncService';
+import { lookupRegisteredPlayerByPhone, searchRegisteredPlayerByUsername, searchRegisteredPlayersByPrefix } from '../utils/playerDirectory';
 
 export const TeamList = ({ onAddTeam, onEditTeam, onSelectPlayer, selectedTeamId, playerOnly = false, userProfile }) => {
     const [teams, setTeams] = useState([]);
@@ -122,14 +123,14 @@ export const TeamList = ({ onAddTeam, onEditTeam, onSelectPlayer, selectedTeamId
                     fontSize: '2.2rem',
                     fontFamily: 'var(--neo-font-ui)',
                     fontWeight: 800,
-                    background: 'linear-gradient(135deg, #0f1113 0%, #0d9488 100%)',
+                    background: 'linear-gradient(135deg, var(--dark) 0%, var(--primary) 100%)',
                     WebkitBackgroundClip: 'text',
                     WebkitTextFillColor: 'transparent',
                     letterSpacing: '-1px'
                 }}>
                     My Teams
                 </h2>
-                <Button onClick={onAddTeam} style={{ borderRadius: '20px', padding: '10px 20px', background: '#0d9488', color: '#ffffff', borderColor: '#0d9488' }}>+ New Team</Button>
+                <Button onClick={onAddTeam} style={{ borderRadius: '20px', padding: '10px 20px' }}>+ New Team</Button>
             </div>
 
             {teams.length === 0 ? (
@@ -150,7 +151,7 @@ export const TeamList = ({ onAddTeam, onEditTeam, onSelectPlayer, selectedTeamId
                         <div id={`team-${team.id}`} key={team.id} className="glass-card team-list-card"
                             style={{
                                 transition: 'all 0.3s ease',
-                                borderLeft: `5px solid ${team.color || '#0d9488'}`
+                                borderLeft: `5px solid ${team.color || 'var(--primary)'}`
                             }}
                             onMouseOver={(e) => { e.currentTarget.style.transform = 'translateY(-4px)'; e.currentTarget.style.boxShadow = '0 12px 30px rgba(0,0,0,0.3)'; }}
                             onMouseOut={(e) => { e.currentTarget.style.transform = 'translateY(0)'; e.currentTarget.style.boxShadow = 'none'; }}
@@ -208,7 +209,7 @@ export const TeamList = ({ onAddTeam, onEditTeam, onSelectPlayer, selectedTeamId
                                                 variant="secondary"
                                                 size="small"
                                                 onClick={() => handleEditTeam(team)}
-                                                style={{ padding: '4px 10px', fontSize: '0.75rem', background: '#0d9488', color: '#ffffff', borderColor: '#0d9488' }}
+                                                style={{ padding: '4px 10px', fontSize: '0.75rem', color: 'var(--primary)', borderColor: 'rgba(14, 122, 61, 0.35)' }}
                                             >
                                                 Edit
                                             </Button>
@@ -268,7 +269,11 @@ export const TeamForm = ({ onSave, onCancel, teamToEdit = null }) => {
     const [name, setName] = useState(teamToEdit?.name || '');
     const [logoUrl, setLogoUrl] = useState(teamToEdit?.logoUrl || '');
     const [isProcessingImage, setIsProcessingImage] = useState(false);
-    const [players, setPlayers] = useState([{ method: 'phone', tempPhone: '', tempName: '' }]);
+    const [players, setPlayers] = useState([
+        { method: 'registered', subMethod: 'phone', tempPhone: '', tempUsername: '', tempName: '', lookupStatus: null, lookupError: '', searchResult: null, resolvedPlayer: null }
+    ]);
+    const playersRef = React.useRef(players);
+    playersRef.current = players;
     const fileInputRef = React.useRef(null);
     const [isSaving, setIsSaving] = useState(false);
     const [dbReady, setDbReady] = useState(false);
@@ -380,14 +385,23 @@ export const TeamForm = ({ onSave, onCancel, teamToEdit = null }) => {
                             || '';
                         mappedPlayers.push({
                             id: pId,
-                            method: pData?.phoneNumber ? 'phone' : 'manual',
+                            method: (pData?.phoneNumber || pData?.username || pData?.userUid) ? 'registered' : 'manual',
+                            subMethod: pData?.phoneNumber ? 'phone' : 'username',
                             tempPhone: pData?.phoneNumber || '',
+                            tempUsername: pData?.username || '',
                             tempName: fallbackName,
+                            lookupStatus: (pData?.phoneNumber || pData?.username || pData?.userUid) ? 'found' : null,
+                            lookupError: '',
+                            searchResult: null,
                             resolvedPlayer: pData || (fallbackName ? { id: pId, name: fallbackName } : null),
                             isExisting: true
                         });
                     }
-                    setPlayers(mappedPlayers.length > 0 ? mappedPlayers : [{ method: 'phone', tempPhone: '', tempName: '' }]);
+                    setPlayers(
+                        mappedPlayers.length > 0
+                            ? mappedPlayers
+                            : [{ method: 'registered', subMethod: 'phone', tempPhone: '', tempUsername: '', tempName: '', lookupStatus: null, lookupError: '', searchResult: null, resolvedPlayer: null }]
+                    );
                 }
 
                 setDbReady(true);
@@ -439,28 +453,158 @@ export const TeamForm = ({ onSave, onCancel, teamToEdit = null }) => {
         setError(null);
     };
 
+    const isPlayerAlreadyInOtherSlot = (candidateId, currentIndex) => {
+        if (!candidateId) return false;
+        return playersRef.current.some((slot, idx) => {
+            if (idx === currentIndex) return false;
+            const slotId = slot?.resolvedPlayer?.id || slot?.id;
+            return slotId === candidateId;
+        });
+    };
+
     const handlePhoneLookup = async (index, phone) => {
-        // 1. Immediate sync update for smooth typing
-        updatePlayer(index, { tempPhone: phone });
+        updatePlayer(index, {
+            tempPhone: phone,
+            resolvedPlayer: null,
+            lookupError: '',
+            lookupStatus: null
+        });
 
-        const normalized = phone.replace(/\D/g, '').slice(-10);
+        const normalized = String(phone || '').replace(/\D/g, '').slice(-10);
+        if (normalized.length !== 10) return;
 
-        // 2. Async lookup
-        if (normalized.length === 10) {
-            try {
-                const { playersDB } = await import('../utils/db');
-                const existing = await playersDB.getByPhoneNumber(normalized);
-                if (existing) {
-                    updatePlayer(index, { resolvedPlayer: existing, tempName: existing.name });
-                } else {
-                    updatePlayer(index, { resolvedPlayer: null });
-                }
-            } catch (err) {
-                console.warn("Lookup failed:", err);
+        updatePlayer(index, { lookupStatus: 'loading', lookupError: '' });
+        try {
+            const result = await lookupRegisteredPlayerByPhone(normalized);
+            const currentNormalized = String(playersRef.current[index]?.tempPhone || '').replace(/\D/g, '').slice(-10);
+            if (currentNormalized !== normalized) return;
+
+            if (!result.found || !result.player) {
+                updatePlayer(index, {
+                    resolvedPlayer: null,
+                    lookupStatus: 'not_found',
+                    lookupError: result.error || 'No registered user found with this phone number.'
+                });
+                return;
             }
-        } else {
-            updatePlayer(index, { resolvedPlayer: null });
+
+            if (isPlayerAlreadyInOtherSlot(result.player.id, index)) {
+                updatePlayer(index, {
+                    resolvedPlayer: null,
+                    lookupStatus: 'duplicate',
+                    lookupError: 'This player is already on the team.'
+                });
+                return;
+            }
+
+            updatePlayer(index, {
+                resolvedPlayer: result.player,
+                tempName: result.player.name,
+                lookupStatus: 'found',
+                lookupError: ''
+            });
+        } catch (err) {
+            console.warn("Phone lookup failed:", err);
+            updatePlayer(index, {
+                resolvedPlayer: null,
+                lookupStatus: 'error',
+                lookupError: 'No registered user found with this phone number.'
+            });
         }
+    };
+
+    const usernameTimersRef = React.useRef({});
+
+    const runUsernamePrefixSearch = async (index, rawUsername) => {
+        const cleaned = String(rawUsername || '').trim().replace(/^@+/, '');
+        if (!cleaned) {
+            updatePlayer(index, { searchResults: [], searchResult: null, lookupStatus: null, lookupError: '' });
+            return;
+        }
+
+        updatePlayer(index, { lookupStatus: 'loading', lookupError: '' });
+        try {
+            let matches = await searchRegisteredPlayersByPrefix(cleaned, 8);
+            if (matches.length === 0 && cleaned.length >= 3) {
+                const exact = await searchRegisteredPlayerByUsername(cleaned);
+                if (exact.found && exact.player) matches = [exact.player];
+            }
+
+            const currentCleaned = String(playersRef.current[index]?.tempUsername || '').trim().replace(/^@+/, '');
+            if (currentCleaned !== cleaned) return;
+
+            if (matches.length === 0) {
+                updatePlayer(index, {
+                    searchResults: [],
+                    searchResult: null,
+                    lookupStatus: 'not_found',
+                    lookupError: 'No registered player found with this username.'
+                });
+                return;
+            }
+
+            updatePlayer(index, {
+                searchResults: matches,
+                searchResult: null,
+                lookupStatus: 'searched',
+                lookupError: ''
+            });
+        } catch (err) {
+            console.warn("Username search failed:", err);
+            updatePlayer(index, {
+                searchResults: [],
+                searchResult: null,
+                lookupStatus: 'error',
+                lookupError: 'No registered player found with this username.'
+            });
+        }
+    };
+
+    const handleUsernameInputChange = (index, value) => {
+        updatePlayer(index, {
+            tempUsername: value,
+            lookupError: '',
+            searchResult: null
+        });
+        if (usernameTimersRef.current[index]) {
+            clearTimeout(usernameTimersRef.current[index]);
+        }
+        const cleaned = String(value || '').trim().replace(/^@+/, '');
+        if (!cleaned) {
+            updatePlayer(index, { searchResults: [], lookupStatus: null, lookupError: '' });
+            return;
+        }
+        usernameTimersRef.current[index] = setTimeout(() => {
+            runUsernamePrefixSearch(index, value);
+        }, 220);
+    };
+
+    const handleUsernameSearch = async (index) => {
+        if (usernameTimersRef.current[index]) {
+            clearTimeout(usernameTimersRef.current[index]);
+        }
+        const rawUsername = playersRef.current[index]?.tempUsername || '';
+        await runUsernamePrefixSearch(index, rawUsername);
+    };
+
+    const handleSelectSearchedPlayer = (index, player) => {
+        if (!player?.id) return;
+        if (isPlayerAlreadyInOtherSlot(player.id, index)) {
+            updatePlayer(index, {
+                resolvedPlayer: null,
+                lookupStatus: 'duplicate',
+                lookupError: 'This player is already on the team.'
+            });
+            return;
+        }
+        updatePlayer(index, {
+            resolvedPlayer: player,
+            tempName: player.name,
+            searchResult: null,
+            searchResults: [],
+            lookupStatus: 'found',
+            lookupError: ''
+        });
     };
 
     // handleLinkLookup unused
@@ -492,9 +636,8 @@ export const TeamForm = ({ onSave, onCancel, teamToEdit = null }) => {
         // Validate players
         const validPlayersInput = players.filter(p => {
             const playerName = (p.tempName || p.resolvedPlayer?.name || '').trim();
-            if (p.method === 'phone') {
-                const normalized = String(p.tempPhone || '').replace(/\D/g, '').slice(-10);
-                return normalized.length === 10 && Boolean(playerName);
+            if (p.method === 'registered' || p.method === 'phone') {
+                return Boolean(p.resolvedPlayer?.id);
             }
             if (p.method === 'link') {
                 return Boolean(p.resolvedPlayer?.id);
@@ -512,43 +655,26 @@ export const TeamForm = ({ onSave, onCancel, teamToEdit = null }) => {
             const { playersDB, teamsDB } = await import('../utils/db');
             const playerIds = [];
             const formPlayerNames = {};
+            const registeredMemberUids = [];
 
             for (const pInput of validPlayersInput) {
-                if (pInput.method === 'phone') {
-                    const normalized = pInput.tempPhone.replace(/\D/g, '').slice(-10);
-                    const existing = await playersDB.getByPhoneNumber(normalized);
-
-                    if (existing) {
-                        playerIds.push(existing.id);
-                        if (existing.name) formPlayerNames[existing.id] = existing.name;
-                    } else {
-                        const newId = generateId();
-                        const newName = pInput.tempName.trim();
-                        const newPlayer = {
-                            id: newId,
-                            name: newName,
-                            phoneNumber: normalized,
-                            isVerified: false,
-                            ownerUid: null,
-                            createdAt: Date.now(),
-                            stats: {
-                                batting: { innings: 0, runs: 0, balls: 0, fours: 0, sixes: 0, notOuts: 0 },
-                                bowling: { innings: 0, wickets: 0, runsConceded: 0, ballsBowled: 0, maidens: 0 }
-                            },
-                            badges: []
-                        };
-                        await playersDB.save(newPlayer);
-                        playerIds.push(newId);
-                        if (newName) formPlayerNames[newId] = newName;
+                if (pInput.method === 'registered' || pInput.method === 'phone') {
+                    if (pInput.resolvedPlayer?.id && !playerIds.includes(pInput.resolvedPlayer.id)) {
+                        const rPlayer = pInput.resolvedPlayer;
+                        playerIds.push(rPlayer.id);
+                        if (rPlayer.name) formPlayerNames[rPlayer.id] = rPlayer.name;
+                        if (rPlayer.memberUid) registeredMemberUids.push(rPlayer.memberUid);
                     }
                 } else if (pInput.method === 'link') {
-                    if (pInput.resolvedPlayer) {
+                    if (pInput.resolvedPlayer?.id && !playerIds.includes(pInput.resolvedPlayer.id)) {
                         playerIds.push(pInput.resolvedPlayer.id);
                         if (pInput.resolvedPlayer.name) formPlayerNames[pInput.resolvedPlayer.id] = pInput.resolvedPlayer.name;
                     }
                 } else if (pInput.isExisting && pInput.id) {
                     const existingName = (pInput.tempName || pInput.resolvedPlayer?.name || '').trim();
-                    playerIds.push(pInput.id);
+                    if (!playerIds.includes(pInput.id)) {
+                        playerIds.push(pInput.id);
+                    }
                     if (existingName) formPlayerNames[pInput.id] = existingName;
                 } else {
                     // Manual entry - always new ID for now as per "Never silently reuse IDs"
@@ -576,7 +702,8 @@ export const TeamForm = ({ onSave, onCancel, teamToEdit = null }) => {
             let mergedPlayers = dedupeTeamPlayers(playerIds.map(id => ({ id, role: 'player' })));
             let mergedMemberUids = Array.from(new Set([
                 teamToEdit?.ownerUid || auth.currentUser?.uid,
-                ...(Array.isArray(teamToEdit?.memberUids) ? teamToEdit.memberUids : [])
+                ...(Array.isArray(teamToEdit?.memberUids) ? teamToEdit.memberUids : []),
+                ...registeredMemberUids
             ].filter(Boolean)));
             let mergedPlayerNames = {
                 ...(teamToEdit?.playerNames || {}),
@@ -647,7 +774,7 @@ export const TeamForm = ({ onSave, onCancel, teamToEdit = null }) => {
                 <Input label="Team Name" value={name} onChange={(e) => { setName(e.target.value); setError(null); }} placeholder="e.g. Street Warriors" required disabled={isSaving || success} />
 
                 <div style={{ marginBottom: '2rem' }}>
-                    <label style={{ display: 'block', marginBottom: '0.8rem', fontSize: '0.9rem', color: '#cbd5e1' }}>Team Logo</label>
+                    <label style={{ display: 'block', marginBottom: '0.8rem', fontSize: '0.9rem', fontWeight: 600, color: 'var(--text-primary)' }}>Team Logo</label>
                     <div style={{ display: 'flex', alignItems: 'center', gap: '15px' }}>
                         <TeamAvatar name={name || 'Team'} logoUrl={logoUrl} size="64px" fontSize="1.5rem" />
                         <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
@@ -661,64 +788,143 @@ export const TeamForm = ({ onSave, onCancel, teamToEdit = null }) => {
 
                 <div style={{ marginTop: '2rem' }}>
                     <h3 style={{ marginBottom: '0.5rem' }}>Players</h3>
-                    <p style={{ fontSize: '0.85rem', color: '#cbd5e1', marginBottom: '1.5rem', fontWeight: 500 }}>Add at least 2 players to the team.</p>
+                    <p style={{ fontSize: '0.85rem', color: 'var(--text-secondary)', marginBottom: '1.5rem', fontWeight: 500 }}>Add at least 2 players to the team.</p>
 
                     {players.map((p, index) => (
                         <div key={index} className="glass-card" style={{ marginBottom: '1.5rem', padding: '20px' }}>
                             <div style={{ display: 'flex', gap: '8px', marginBottom: '1rem' }}>
                                 <button
                                     type="button"
-                                    onClick={() => updatePlayer(index, { method: 'phone' })}
-                                    style={{ flex: 1, padding: '8px', borderRadius: '6px', border: '1px solid var(--glass-border)', background: p.method === 'phone' ? 'var(--primary)' : 'var(--surface-light)', color: p.method === 'phone' ? 'white' : '#cbd5e1', cursor: 'pointer', fontSize: '0.8rem' }}
+                                    onClick={() => updatePlayer(index, { method: 'registered', subMethod: p.subMethod || 'phone', lookupError: '' })}
+                                    style={{ flex: 1, padding: '8px', borderRadius: '8px', border: '1px solid', borderColor: (p.method === 'registered' || p.method === 'phone') ? 'var(--primary)' : 'var(--card-gray)', background: (p.method === 'registered' || p.method === 'phone') ? 'var(--primary)' : 'var(--surface-subtle)', color: (p.method === 'registered' || p.method === 'phone') ? '#ffffff' : 'var(--text-primary)', cursor: 'pointer', fontSize: '0.8rem', fontWeight: 600 }}
                                 >
-                                    Add by Phone
+                                    Add Player
                                 </button>
                                 <button
                                     type="button"
                                     onClick={() => updatePlayer(index, { method: 'manual' })}
-                                    style={{ flex: 1, padding: '8px', borderRadius: '6px', border: '1px solid var(--glass-border)', background: p.method === 'manual' ? 'var(--primary)' : 'var(--surface-light)', color: p.method === 'manual' ? 'white' : '#cbd5e1', cursor: 'pointer', fontSize: '0.8rem' }}
+                                    style={{ flex: 1, padding: '8px', borderRadius: '8px', border: '1px solid', borderColor: p.method === 'manual' ? 'var(--primary)' : 'var(--card-gray)', background: p.method === 'manual' ? 'var(--primary)' : 'var(--surface-subtle)', color: p.method === 'manual' ? '#ffffff' : 'var(--text-primary)', cursor: 'pointer', fontSize: '0.8rem', fontWeight: 600 }}
                                 >
                                     Add Manually
                                 </button>
                                 <button
                                     type="button"
                                     onClick={() => updatePlayer(index, { method: 'link' })}
-                                    style={{ flex: 1, padding: '8px', borderRadius: '6px', border: '1px solid var(--glass-border)', background: p.method === 'link' ? 'var(--primary)' : 'var(--surface-light)', color: p.method === 'link' ? 'white' : '#cbd5e1', cursor: 'pointer', fontSize: '0.8rem' }}
+                                    style={{ flex: 1, padding: '8px', borderRadius: '8px', border: '1px solid', borderColor: p.method === 'link' ? 'var(--primary)' : 'var(--card-gray)', background: p.method === 'link' ? 'var(--primary)' : 'var(--surface-subtle)', color: p.method === 'link' ? '#ffffff' : 'var(--text-primary)', cursor: 'pointer', fontSize: '0.8rem', fontWeight: 600 }}
                                 >
                                     By Link
                                 </button>
                             </div>
 
-                            {p.method === 'phone' ? (
+                            {(p.method === 'registered' || p.method === 'phone') ? (
                                 <div>
-                                    <Input
-                                        type="tel"
-                                        placeholder="Enter Phone Number (10 digits)"
-                                        value={p.tempPhone}
-                                        onChange={(e) => handlePhoneLookup(index, e.target.value)}
-                                        disabled={isSaving || success}
-                                    />
-                                    {p.resolvedPlayer ? (
+                                    <div style={{ display: 'flex', gap: '6px', marginBottom: '0.85rem' }}>
+                                        <button
+                                            type="button"
+                                            onClick={() => updatePlayer(index, { subMethod: 'phone', lookupError: '', searchResult: null })}
+                                            style={{ flex: 1, padding: '7px 8px', borderRadius: '8px', border: '1px solid', borderColor: (p.subMethod || 'phone') === 'phone' ? 'rgba(14, 122, 61, 0.35)' : 'var(--card-gray)', background: (p.subMethod || 'phone') === 'phone' ? 'rgba(14, 122, 61, 0.1)' : 'var(--surface-subtle)', color: (p.subMethod || 'phone') === 'phone' ? 'var(--primary-dark)' : 'var(--text-secondary)', cursor: 'pointer', fontSize: '0.75rem', fontWeight: 600 }}
+                                        >
+                                            Add by Phone Number
+                                        </button>
+                                        <button
+                                            type="button"
+                                            onClick={() => updatePlayer(index, { subMethod: 'username', lookupError: '', searchResult: null })}
+                                            style={{ flex: 1, padding: '7px 8px', borderRadius: '8px', border: '1px solid', borderColor: p.subMethod === 'username' ? 'rgba(14, 122, 61, 0.35)' : 'var(--card-gray)', background: p.subMethod === 'username' ? 'rgba(14, 122, 61, 0.1)' : 'var(--surface-subtle)', color: p.subMethod === 'username' ? 'var(--primary-dark)' : 'var(--text-secondary)', cursor: 'pointer', fontSize: '0.75rem', fontWeight: 600 }}
+                                        >
+                                            Search Registered Players
+                                        </button>
+                                    </div>
+
+                                    {(p.subMethod || 'phone') === 'phone' ? (
+                                        <div>
+                                            <Input
+                                                type="tel"
+                                                placeholder="Enter Registered Phone Number (10 digits)"
+                                                value={p.tempPhone || ''}
+                                                onChange={(e) => handlePhoneLookup(index, e.target.value)}
+                                                disabled={isSaving || success}
+                                            />
+                                        </div>
+                                    ) : (
+                                        <div style={{ display: 'flex', gap: '8px', alignItems: 'flex-start', marginBottom: '0.5rem' }}>
+                                            <div style={{ flex: 1 }}>
+                                                <Input
+                                                    placeholder="Type @username to search"
+                                                    value={p.tempUsername || ''}
+                                                    onChange={(e) => handleUsernameInputChange(index, e.target.value)}
+                                                    onKeyDown={(e) => {
+                                                        if (e.key === 'Enter') {
+                                                            e.preventDefault();
+                                                            handleUsernameSearch(index);
+                                                        }
+                                                    }}
+                                                    disabled={isSaving || success}
+                                                />
+                                            </div>
+                                            <Button
+                                                type="button"
+                                                variant="secondary"
+                                                onClick={() => handleUsernameSearch(index)}
+                                                disabled={isSaving || success || p.lookupStatus === 'loading'}
+                                                style={{ padding: '12px 16px', fontSize: '0.82rem' }}
+                                            >
+                                                {p.lookupStatus === 'loading' ? '...' : 'Search'}
+                                            </Button>
+                                        </div>
+                                    )}
+
+                                    {p.lookupStatus === 'loading' && (
+                                        <div style={{ fontSize: '0.78rem', color: 'var(--text-secondary)', marginBottom: '0.5rem' }}>
+                                            Searching registered players...
+                                        </div>
+                                    )}
+
+                                    {(p.searchResults?.length > 0 ? p.searchResults : (p.searchResult ? [p.searchResult] : [])).length > 0 && (
+                                        <div style={{ display: 'grid', gap: '6px', marginBottom: '0.5rem' }}>
+                                            {(p.searchResults?.length > 0 ? p.searchResults : [p.searchResult]).map((candidate) => (
+                                                <div key={candidate.id} style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '10px', padding: '10px', background: 'var(--surface-subtle)', borderRadius: '8px', border: '1px solid var(--card-gray)', color: 'var(--text-primary)' }}>
+                                                    <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
+                                                        <TeamAvatar name={candidate.name} logoUrl={candidate.profilePhotoUrl} size="36px" fontSize="0.95rem" />
+                                                        <div>
+                                                            <div style={{ fontWeight: 700, fontSize: '0.9rem' }}>{candidate.name}</div>
+                                                            {candidate.username && (
+                                                                <div style={{ fontSize: '0.75rem', color: 'var(--text-secondary)' }}>@{candidate.username}</div>
+                                                            )}
+                                                        </div>
+                                                    </div>
+                                                    <Button
+                                                        type="button"
+                                                        size="small"
+                                                        onClick={() => handleSelectSearchedPlayer(index, candidate)}
+                                                        style={{ padding: '6px 12px', fontSize: '0.78rem' }}
+                                                    >
+                                                        Add to Team
+                                                    </Button>
+                                                </div>
+                                            ))}
+                                        </div>
+                                    )}
+
+                                    {p.resolvedPlayer && (
                                         <div style={{ display: 'flex', alignItems: 'center', gap: '10px', padding: '10px', background: 'rgba(34, 197, 94, 0.1)', borderRadius: '8px', border: '1px solid rgba(34, 197, 94, 0.2)' }}>
                                             <span style={{ fontSize: '1.2rem' }}>👤</span>
                                             <div>
                                                 <div style={{ fontWeight: 'bold' }}>{p.resolvedPlayer.name}</div>
-                                                <div style={{ fontSize: '0.7rem', color: '#22c55e' }}>{p.resolvedPlayer.isVerified ? '✓ Verified Player' : 'Already in System'}</div>
+                                                <div style={{ fontSize: '0.7rem', color: '#22c55e' }}>
+                                                    {p.resolvedPlayer.username ? `@${p.resolvedPlayer.username} · ` : ''}✓ Registered Player
+                                                </div>
                                             </div>
                                         </div>
-                                    ) : (
-                                        p.tempPhone.replace(/\D/g, '').length === 10 && (
-                                            <Input
-                                                placeholder="Enter Player Name"
-                                                value={p.tempName}
-                                                onChange={(e) => updatePlayer(index, { tempName: e.target.value })}
-                                                disabled={isSaving || success}
-                                            />
-                                        )
+                                    )}
+
+                                    {p.lookupError && (
+                                        <div style={{ fontSize: '0.8rem', color: 'var(--error)', marginTop: '0.4rem' }}>
+                                            {p.lookupError}
+                                        </div>
                                     )}
                                 </div>
                             ) : p.method === 'link' ? (
-                                <div style={{ textAlign: 'center', padding: '1rem', background: 'var(--surface-light)', borderRadius: '12px', border: '1px dashed var(--glass-border)' }}>
+                                <div style={{ textAlign: 'center', padding: '1rem', background: 'var(--surface-subtle)', borderRadius: '12px', border: '1px dashed var(--card-gray)', color: 'var(--text-primary)' }}>
                                     <div style={{ fontSize: '2rem', marginBottom: '0.5rem' }}>🔗</div>
                                     <h4 style={{ margin: '0 0 0.5rem 0' }}>Invite Player by Link</h4>
                                     <p style={{ fontSize: '0.75rem', color: 'var(--text-secondary)', marginBottom: '1rem' }}>
@@ -807,9 +1013,15 @@ export const TeamForm = ({ onSave, onCancel, teamToEdit = null }) => {
                             onClick={() => setPlayers(prev => [
                                 ...prev,
                                 {
-                                    method: prev[prev.length - 1]?.method === 'manual' ? 'manual' : 'phone',
+                                    method: prev[prev.length - 1]?.method === 'manual' ? 'manual' : 'registered',
+                                    subMethod: 'phone',
                                     tempPhone: '',
+                                    tempUsername: '',
                                     tempName: '',
+                                    lookupStatus: null,
+                                    lookupError: '',
+                                    searchResult: null,
+                                    resolvedPlayer: null,
                                     isNew: true
                                 }
                             ])}

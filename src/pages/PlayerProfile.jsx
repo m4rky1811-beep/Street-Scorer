@@ -1,5 +1,6 @@
 import React, { useState, useEffect } from 'react';
-import { playersDB, matchesDB } from '../utils/db';
+import { playersDB, matchesDB, teamsDB } from '../utils/db';
+import { fetchPublicPlayersByIds } from '../utils/syncService';
 import { Button, EmptyState } from '../components/Common';
 
 const defaultStats = {
@@ -74,7 +75,34 @@ export const PlayerProfile = ({ playerId, onBack }) => {
             if (!playerId) return;
             setLoading(true);
             try {
-                const data = await playersDB.getById(playerId);
+                let data = await playersDB.getById(playerId);
+
+                if (!data) {
+                    const publicMap = await fetchPublicPlayersByIds([playerId]).catch(() => ({}));
+                    if (publicMap[playerId]) {
+                        data = {
+                            ...publicMap[playerId],
+                            stats: defaultStats
+                        };
+                    }
+                }
+
+                if (!data) {
+                    const allTeams = await teamsDB.getAll().catch(() => []);
+                    for (const team of allTeams || []) {
+                        const fallbackName = team?.playerNames?.[playerId];
+                        if (fallbackName) {
+                            data = {
+                                id: playerId,
+                                name: fallbackName,
+                                stats: defaultStats,
+                                isPublicProfile: true
+                            };
+                            break;
+                        }
+                    }
+                }
+
                 if (mounted) setPlayer(data);
             } catch (err) {
                 console.error('Failed to load player profile:', err);

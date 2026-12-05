@@ -125,7 +125,9 @@ service cloud.firestore {
     // restricted to public-safe fields only, no userUid or private PII, and bound to players/{playerId} ownership.
     match /publicPlayers/{playerId} {
       allow get: if isSignedIn() && resource.data.get('searchable', false) == true;
-      allow list: if false;
+      allow list: if isSignedIn()
+        && request.query.limit != null
+        && request.query.limit <= 10;
       allow create: if ownsPlayer(playerId)
         && request.resource.data.playerId == playerId
         && request.resource.data.searchable == true

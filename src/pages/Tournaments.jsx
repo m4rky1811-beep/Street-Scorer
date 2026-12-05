@@ -44,22 +44,22 @@ export const Tournaments = ({ onSelectTournament, user, userProfile, initialCrea
     ];
 
     useEffect(() => {
+        const loadMatchLocations = async () => {
+            const [allMatches, allGrounds] = await Promise.all([matchesDB.getAll(), groundsDB.getAll()]);
+            setMatches(allMatches || []);
+            setGrounds(allGrounds || []);
+            let city = userProfile?.city || '';
+            if (!city && userProfile?.mobileNumber) {
+                const player = await playersDB.getByPhoneNumber(userProfile.mobileNumber);
+                city = player?.city || player?.cityName || '';
+            }
+            setAreaCity(city);
+        };
+
         loadTournaments();
         loadTeams();
         loadMatchLocations();
     }, [userProfile?.city, userProfile?.mobileNumber]);
-
-    const loadMatchLocations = async () => {
-        const [allMatches, allGrounds] = await Promise.all([matchesDB.getAll(), groundsDB.getAll()]);
-        setMatches(allMatches || []);
-        setGrounds(allGrounds || []);
-        let city = userProfile?.city || '';
-        if (!city && userProfile?.mobileNumber) {
-            const player = await playersDB.getByPhoneNumber(userProfile.mobileNumber);
-            city = player?.city || player?.cityName || '';
-        }
-        setAreaCity(city);
-    };
 
     const loadTournaments = async () => {
         const data = await tournamentsDB.getAll();

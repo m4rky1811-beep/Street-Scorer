@@ -88,7 +88,7 @@ export const useScoreboard = (initialMatch, onUpdate) => {
             }, 0);
             return newMatch;
         });
-    }, [onUpdate]);
+    }, [onUpdate, match?.teamA?.players, match?.teamB?.players]);
 
     const addBall = useCallback(async (runs, extraType = 'NONE', isWicket = false, wicketType = null, wicketMeta = null) => {
         setMatch(prev => {
