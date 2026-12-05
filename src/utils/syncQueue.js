@@ -1,5 +1,5 @@
 import { initDB, getScopeEpoch, getActiveScope } from './db';
-import { syncPlayer, syncTeam, syncMatch, syncTournament } from './syncService';
+import { syncPlayer, syncTeam, syncMatch, syncTournament, syncGround } from './syncService';
 import { auth } from '../firebase';
 
 let activeRun = null; // { id: number, epoch: number } | null
@@ -45,7 +45,8 @@ export const processSyncQueue = async () => {
             { name: 'players', sync: syncPlayer },
             { name: 'teams', sync: syncTeam },
             { name: 'matches', sync: syncMatch },
-            { name: 'tournaments', sync: syncTournament }
+            { name: 'tournaments', sync: syncTournament },
+            { name: 'grounds', sync: syncGround }
         ];
 
         for (const store of stores) {

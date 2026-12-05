@@ -52,7 +52,8 @@ export const pullUserData = async (user) => {
         players: [],
         teams: [],
         matches: [],
-        tournaments: []
+        tournaments: [],
+        grounds: []
     };
 
     try {
@@ -80,6 +81,13 @@ export const pullUserData = async (user) => {
                     console.warn("[Sync] Member teams pull skipped:", memberErr.message);
                 }
             }
+        }
+        try {
+            const groundsQ = query(collection(db, "grounds"), where("ownerUid", "==", user.uid));
+            const groundsSnap = await getDocs(groundsQ);
+            results.grounds = groundsSnap.docs.map(d => ({ id: d.id, ...d.data() }));
+        } catch (groundsErr) {
+            console.warn("[Sync] Grounds pull skipped:", groundsErr.message);
         }
         return results;
     } catch (error) {
@@ -355,4 +363,110 @@ export const fetchPublicPlayersByIds = async (playerIds = []) => {
         }
     }));
     return Object.fromEntries(entries.filter(Boolean));
+};
+
+/**
+ * Mirror a registered ground to Firestore so other users can view it.
+ */
+export const syncGround = async (ground) => {
+    if (!canSync(ground, "ground")) return false;
+    try {
+        await setDoc(doc(db, "grounds", ground.id), {
+            ...ground,
+            isPublic: true
+        }, { merge: true });
+        console.log(`[Sync] Ground mirrored: ${ground.id}`);
+        return true;
+    } catch (error) {
+        console.warn(`[Sync] Ground failed:`, error.message);
+        throw error;
+    }
+};
+
+/**
+ * Delete a ground owned by the current user from Firestore.
+ */
+export const deleteGroundFromCloud = async (groundId) => {
+    if (!groundId || !auth.currentUser) return false;
+    await deleteDoc(doc(db, "grounds", groundId));
+    return true;
+};
+
+/**
+ * Fetch all public registered grounds from Firestore.
+ */
+export const fetchPublicGrounds = async () => {
+    try {
+        const groundsQuery = auth.currentUser
+            ? collection(db, "grounds")
+            : query(collection(db, "grounds"), where("isPublic", "==", true));
+        const snap = await getDocs(groundsQuery);
+        return snap.docs.map(d => ({ id: d.id, ...d.data() }));
+    } catch (error) {
+        console.warn("[Sync] Fetch public grounds skipped:", error.message);
+        return null;
+    }
+};
+
+/**
+ * Fetch all public tournaments from Firestore so other users can view them.
+ */
+export const fetchPublicTournaments = async () => {
+    try {
+        const q = query(collection(db, "tournaments"), where("isPublic", "==", true));
+        const snap = await getDocs(q);
+        return snap.docs.map(d => ({ id: d.id, ...d.data() }));
+    } catch (error) {
+        console.warn("[Sync] Fetch public tournaments skipped:", error.message);
+        return null;
+    }
+};
+
+/**
+ * Fetch a single public (or owned) tournament by ID from Firestore.
+ */
+export const fetchTournamentById = async (tournamentId) => {
+    if (!tournamentId) return null;
+    try {
+        const tourDoc = await getDoc(doc(db, "tournaments", tournamentId));
+        if (tourDoc.exists()) {
+            return { id: tourDoc.id, ...tourDoc.data() };
+        }
+        return null;
+    } catch (error) {
+        console.warn("[Sync] Fetch tournament skipped:", error.message);
+        return null;
+    }
+};
+
+/**
+ * Fetch all public matches from Firestore (for tournament fixtures, standings & leaderboards).
+ */
+export const fetchPublicMatches = async () => {
+    try {
+        const q = query(collection(db, "matches"), where("isPublic", "==", true));
+        const snap = await getDocs(q);
+        return snap.docs.map(d => ({ id: d.id, ...d.data() }));
+    } catch (error) {
+        console.warn("[Sync] Fetch public matches skipped:", error.message);
+        return null;
+    }
+};
+
+/**
+ * Delete a tournament owned by the current user from Firestore.
+ */
+export const deleteTournamentFromCloud = async (tournamentId) => {
+    if (!tournamentId || !auth.currentUser) return false;
+    await deleteDoc(doc(db, "tournaments", tournamentId));
+    return true;
+};
+
+/**
+ * Delete a match owned by the current user from Firestore.
+ */
+export const deleteMatchFromCloud = async (matchId) => {
+    if (!matchId || !auth.currentUser) return false;
+    await deleteDoc(doc(db, "matches", matchId));
+    return true;
 };

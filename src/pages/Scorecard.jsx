@@ -1,5 +1,6 @@
 import React, { useRef, useEffect } from 'react';
 import { Button, EmptyState } from '../components/Common';
+import { playersDB, teamsDB, tournamentsDB } from '../utils/db';
 import html2pdf from 'html2pdf.js';
 import { usePlayerMap } from '../hooks/usePlayers';
 
@@ -8,20 +9,13 @@ export const Scorecard = ({ match, selectedTeamId, onBack, downloadOnMount, onDo
     const [activeInnings, setActiveInnings] = React.useState(0);
     const [isGeneratingPDF, setIsGeneratingPDF] = React.useState(false);
     const { resolvePlayer, ensurePlayersLoaded } = usePlayerMap();
-
-    useEffect(() => {
-        if (!match) return;
-        const rosterRefs = [
-            ...(match.teamA?.players || []),
-            ...(match.teamB?.players || [])
-        ];
-        if (ensurePlayersLoaded && rosterRefs.length > 0) {
-            ensurePlayersLoaded(rosterRefs).catch(() => { });
-        }
-    }, [match?.id, match, ensurePlayersLoaded]);
+    const [detailTab, setDetailTab] = React.useState(['SCHEDULED', 'UPCOMING'].includes(match?.status) ? 'info' : 'scorecard');
+    const [resolvedSquadPlayers, setResolvedSquadPlayers] = React.useState({ teamA: [], teamB: [] });
+    const [activeSquadTeam, setActiveSquadTeam] = React.useState('A');
 
     useEffect(() => {
         if (match) {
+            setDetailTab(['SCHEDULED', 'UPCOMING'].includes(match.status) && !(match.innings || []).length ? 'info' : 'scorecard');
             if (match.status === 'LIVE') {
                 setActiveInnings(match.currentInningsIndex);
             } else if (selectedTeamId) {
@@ -46,6 +40,64 @@ export const Scorecard = ({ match, selectedTeamId, onBack, downloadOnMount, onDo
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [downloadOnMount]);
 
+    useEffect(() => {
+        if (!match) return undefined;
+        let cancelled = false;
+        const loadSquads = async () => {
+            try {
+                const [savedTeams, tournaments] = await Promise.all([
+                    teamsDB.getAll(), tournamentsDB.getAll()
+                ]);
+                const teamById = new Map((savedTeams || []).map(team => [team.id, team]));
+                (tournaments || []).forEach(tournament => (tournament.teams || []).forEach(team => teamById.set(team.id, team)));
+                const rosterTeamA = match.teamA?.players?.length ? match.teamA : teamById.get(match.teamA?.id) || match.teamA;
+                const rosterTeamB = match.teamB?.players?.length ? match.teamB : teamById.get(match.teamB?.id) || match.teamB;
+                const rosterRefs = [
+                    ...(rosterTeamA?.players || []),
+                    ...(rosterTeamB?.players || [])
+                ];
+                if (ensurePlayersLoaded && rosterRefs.length > 0) {
+                    await ensurePlayersLoaded(rosterRefs);
+                }
+                if (cancelled) return;
+                const players = await playersDB.getAll();
+                if (cancelled) return;
+                const playerById = new Map((players || []).map(player => [player.id, player]));
+                const playersForTeam = team => {
+                    const rosterTeam = team?.players?.length ? team : teamById.get(team?.id) || team;
+                    return (rosterTeam?.players || []).map(playerRef => {
+                        const id = typeof playerRef === 'string' ? playerRef : playerRef?.id || playerRef?.resolvedPlayer?.id;
+                        const savedPlayer = playerById.get(id) || playerRef?.resolvedPlayer || {};
+                        const name = typeof playerRef === 'object'
+                            ? playerRef?.name || playerRef?.fullName || playerRef?.resolvedPlayer?.name || savedPlayer.fullName || savedPlayer.name
+                            : savedPlayer.fullName || savedPlayer.name || (/^[a-z0-9_-]{16,}$/i.test(playerRef) ? '' : playerRef);
+                        const role = playerRef?.role && !['player', 'member'].includes(String(playerRef.role).toLowerCase())
+                            ? playerRef.role
+                            : savedPlayer.role || savedPlayer.playerRole || savedPlayer.type;
+                        const stats = savedPlayer.stats || {};
+                        const battingRuns = Number(stats.batting?.runs || 0);
+                        const wickets = Number(stats.bowling?.wickets || 0);
+                        const displayRole = role
+                            ? String(role).replaceAll('_', ' ').replace(/\b\w/g, letter => letter.toUpperCase())
+                            : wickets > 0 && battingRuns > 0 ? 'All Rounder' : wickets > 0 ? 'Bowler' : 'Batter';
+                        return {
+                            id,
+                            name: name || 'Unknown player',
+                            role: displayRole,
+                            image: savedPlayer.profilePhotoUrl || savedPlayer.photoUrl || savedPlayer.avatarUrl || savedPlayer.imageUrl || playerRef?.profilePhotoUrl || playerRef?.photoUrl || ''
+                        };
+                    }).filter(player => player.name);
+                };
+                const squads = { teamA: playersForTeam(match.teamA), teamB: playersForTeam(match.teamB) };
+                if (!cancelled) setResolvedSquadPlayers(squads);
+            } catch (error) {
+                console.error('Could not load match squads:', error);
+            }
+        };
+        loadSquads();
+        return () => { cancelled = true; };
+    }, [match, ensurePlayersLoaded]);
+
     if (!match) {
         return (
             <EmptyState
@@ -63,6 +115,28 @@ export const Scorecard = ({ match, selectedTeamId, onBack, downloadOnMount, onDo
     }
 
     const innings = match.innings || [];
+    const isScheduledMatch = ['SCHEDULED', 'UPCOMING'].includes(match.status) && innings.length === 0;
+    const rawMatchDate = match.date || match.matchDate || match.startDate;
+    const parsedMatchDate = rawMatchDate ? new Date(rawMatchDate) : null;
+    const matchDateLabel = parsedMatchDate && !Number.isNaN(parsedMatchDate.getTime())
+        ? parsedMatchDate.toLocaleDateString()
+        : 'Date not set';
+    const getOverSummaries = innings => {
+        let legalBalls = 0;
+        const overs = [];
+        (innings?.balls || []).forEach(ball => {
+            const overIndex = Math.floor(legalBalls / 6);
+            if (!overs[overIndex]) overs[overIndex] = { runs: 0, wickets: 0, balls: [] };
+            const extra = ball.extraType === 'WD' || ball.extraType === 'NB' ? 1 : 0;
+            const runs = Number(ball.runs) || 0;
+            overs[overIndex].runs += runs + extra;
+            if (ball.isWicket) overs[overIndex].wickets += 1;
+            const ballLabel = ball.isWicket ? 'W' : ball.extraType && ball.extraType !== 'NONE' ? `${runs}${ball.extraType.toLowerCase()}` : String(runs);
+            overs[overIndex].balls.push(ballLabel);
+            if (ball.extraType !== 'WD' && ball.extraType !== 'NB') legalBalls += 1;
+        });
+        return overs;
+    };
 
     const calculateStats = (innings) => {
         const battingStats = {};
@@ -183,19 +257,32 @@ export const Scorecard = ({ match, selectedTeamId, onBack, downloadOnMount, onDo
                     <Button variant="secondary" onClick={onBack} style={{ width: 'auto', padding: '8px 12px' }}>
                         ← Back
                     </Button>
-                    <h2 style={{ margin: 0 }}>Match Scorecard</h2>
-                    <div style={{ marginLeft: 'auto', display: 'flex', gap: '8px' }}>
+                    <h2 style={{ margin: 0 }}>{detailTab === 'scorecard' ? 'Match Scorecard' : 'Match Details'}</h2>
+                    {!isScheduledMatch && detailTab === 'scorecard' && <div style={{ marginLeft: 'auto', display: 'flex', gap: '8px' }}>
                         <Button
                             onClick={() => handleDownloadPDF()}
                             style={{ width: 'auto', padding: '8px 15px', fontSize: '0.85rem', background: 'var(--success)' }}
                         >
                             📥 Download (PDF)
                         </Button>
-                    </div>
+                    </div>}
                 </div>
             )}
 
-            <div style={{
+            <div className="scheduled-match-tabs" role="tablist" aria-label="Match details">
+                    {['info', 'scorecard', 'squads', 'overs', 'graphs'].map(tab => (
+                        <button
+                            key={tab}
+                            type="button"
+                            role="tab"
+                            aria-selected={detailTab === tab}
+                            className={detailTab === tab ? 'active' : ''}
+                            onClick={() => setDetailTab(tab)}
+                        >{tab === 'info' ? 'Info' : tab === 'graphs' ? 'Graphs' : tab.charAt(0).toUpperCase() + tab.slice(1)}</button>
+                    ))}
+            </div>
+
+            {detailTab === 'scorecard' && <div style={{
                 display: 'flex',
                 gap: '4px',
                 background: 'rgba(255,255,255,0.05)',
@@ -231,9 +318,108 @@ export const Scorecard = ({ match, selectedTeamId, onBack, downloadOnMount, onDo
                         </button>
                     );
                 })}
-            </div>
+            </div>}
 
-            <div ref={scorecardRef} className="scorecard-capture-area" style={{ background: 'var(--bg-dark)', borderRadius: '12px' }}>
+            {detailTab === 'info' && (
+                <section className="scheduled-match-info-panel">
+                    <h3 className="match-details-section-title">Match Information</h3>
+                    <div className="scheduled-match-info-grid">
+                        <div><span>Status</span><strong>{match.status === 'LIVE' ? 'Live' : match.status === 'COMPLETED' ? 'Completed' : 'Upcoming'}</strong></div>
+                        <div><span>Match date</span><strong>{matchDateLabel}</strong></div>
+                        <div><span>Start time</span><strong>{match.time || 'Time not set'}</strong></div>
+                        <div><span>Ground / Venue</span><strong>{match.venue || 'Venue not set'}</strong></div>
+                        <div><span>Overs</span><strong>{match.oversPerInnings ? `${match.oversPerInnings} ${Number(match.oversPerInnings) === 1 ? 'over' : 'overs'}` : 'Not set'}</strong></div>
+                        <div><span>Ball type</span><strong>{match.ballType === 'TENNIS' ? 'Tennis Ball' : match.ballType === 'LEATHER' ? 'Leather Ball' : match.ballType || 'Not set'}</strong></div>
+                        {(match.tournamentName || match.stage) && <div><span>Competition</span><strong>{[match.tournamentName, match.stage].filter(Boolean).join(' · ')}</strong></div>}
+                    </div>
+                </section>
+            )}
+
+            {detailTab === 'squads' && (
+                <div className="match-details-squad-view">
+                    <h3 className="match-details-squad-title">{[match.teamA?.shortName || match.teamA?.name, match.teamB?.shortName || match.teamB?.name].filter(Boolean).join(' & ')} Squad</h3>
+                    <div className="match-details-squad-picker" role="tablist" aria-label="Select team squad">
+                        {[['A', match.teamA], ['B', match.teamB]].map(([side, team]) => (
+                            <button
+                                key={team?.id || side}
+                                type="button"
+                                role="tab"
+                                aria-selected={activeSquadTeam === side}
+                                className={activeSquadTeam === side ? 'active' : ''}
+                                onClick={() => setActiveSquadTeam(side)}
+                            >{team?.shortName || team?.name || `Team ${side}`}</button>
+                        ))}
+                    </div>
+                    {(() => {
+                        const squad = activeSquadTeam === 'A' ? resolvedSquadPlayers.teamA : resolvedSquadPlayers.teamB;
+                        return squad.length > 0 ? (
+                            <div className="match-details-squad-player-grid">
+                                {squad.map((player, index) => (
+                                    <button
+                                        key={player.id || `${player.name}-${index}`}
+                                        type="button"
+                                        className="match-details-squad-player"
+                                        onClick={() => player.id && onSelectPlayer?.(player.id)}
+                                        disabled={!player.id || !onSelectPlayer}
+                                    >
+                                        <img src={player.image || '/player-avatar.jpg'} alt="" onError={event => { event.currentTarget.src = '/player-avatar.jpg'; }} />
+                                        <span>
+                                            <strong>{player.name}</strong>
+                                            <small>{player.role}</small>
+                                        </span>
+                                    </button>
+                                ))}
+                            </div>
+                        ) : <p className="match-details-squad-empty">Squad details are not available yet.</p>;
+                    })()}
+                </div>
+            )}
+
+            {detailTab === 'overs' && (
+                <div className="match-detail-data-panel">
+                    {innings.length ? innings.map((inn, inningsIndex) => {
+                        const team = inn.battingTeamId === match.teamA?.id ? match.teamA : match.teamB;
+                        const overs = getOverSummaries(inn);
+                        return <section key={`${inn.battingTeamId}-${inningsIndex}`} className="match-over-innings">
+                            <h3>{team?.name || 'Team'} · {inningsIndex === 0 ? '1st' : '2nd'} innings</h3>
+                            {overs.length ? <div className="match-over-list">{overs.map((over, index) => (
+                                <div className="match-over-row" key={index}>
+                                    <strong>Over {index + 1}</strong>
+                                    <span>{over.balls.join(' · ') || '—'}</span>
+                                    <b>{over.runs} runs{over.wickets ? `, ${over.wickets} wicket${over.wickets > 1 ? 's' : ''}` : ''}</b>
+                                </div>
+                            ))}</div> : <p>No overs have been bowled yet.</p>}
+                        </section>;
+                    }) : <p>No overs have been bowled yet.</p>}
+                </div>
+            )}
+
+            {detailTab === 'graphs' && (
+                <div className="match-detail-data-panel">
+                    {innings.some(inn => getOverSummaries(inn).length) ? innings.map((inn, inningsIndex) => {
+                        const team = inn.battingTeamId === match.teamA?.id ? match.teamA : match.teamB;
+                        const overs = getOverSummaries(inn);
+                        if (!overs.length) return null;
+                        let cumulative = 0;
+                        const points = overs.map((over, index) => {
+                            cumulative += over.runs;
+                            return { x: 30 + (index / Math.max(1, overs.length - 1)) * 440, y: 190 - (cumulative / Math.max(1, inn.totalRuns || cumulative)) * 160, runs: cumulative, over: index + 1 };
+                        });
+                        return <section key={`${inn.battingTeamId}-${inningsIndex}`} className="match-graph-innings">
+                            <h3>{team?.name || 'Team'} · cumulative runs</h3>
+                            <svg viewBox="0 0 500 220" role="img" aria-label={`${team?.name || 'Team'} cumulative runs by over`}>
+                                <line x1="30" y1="190" x2="470" y2="190" />
+                                <line x1="30" y1="30" x2="30" y2="190" />
+                                {points.length > 1 && <polyline points={points.map(point => `${point.x},${point.y}`).join(' ')} />}
+                                {points.map(point => <g key={point.over}><circle cx={point.x} cy={point.y} r="4" /><text x={point.x} y={Math.max(18, point.y - 9)}>{point.runs}</text></g>)}
+                                <text x="30" y="212">Over 1</text><text x="420" y="212">Over {overs.length}</text>
+                            </svg>
+                        </section>;
+                    }) : <p>The graph will appear after the first over.</p>}
+                </div>
+            )}
+
+            {detailTab === 'scorecard' && <div ref={scorecardRef} className="scorecard-capture-area" style={{ background: 'var(--bg-dark)', borderRadius: '12px' }}>
                 <div className="pdf-only-label">Official Match Report</div>
                 <div className="pdf-header" style={{ textAlign: 'center', padding: '20px 0' }}>
                     <h1 style={{ margin: '0 0 15px 0', fontSize: '1.5rem', color: 'var(--primary)' }}>
@@ -241,7 +427,7 @@ export const Scorecard = ({ match, selectedTeamId, onBack, downloadOnMount, onDo
                     </h1>
                     <div className="match-meta" style={{ display: 'flex', justifyContent: 'center', gap: '20px', opacity: 0.7, fontSize: '0.85rem' }}>
                         <span>📍 {match.venue || 'Local Ground'}</span>
-                        <span>📅 {new Date(match.date).toLocaleDateString()}</span>
+                        <span>📅 {matchDateLabel}{match.time ? ` · ${match.time}` : ''}</span>
                     </div>
                 </div>
 
@@ -384,11 +570,8 @@ export const Scorecard = ({ match, selectedTeamId, onBack, downloadOnMount, onDo
                     <div>{new Date().toLocaleString()}</div>
                     <div>Prepared by StreetScorer App</div>
                 </div>
-            </div>
+            </div>}
 
-            <Button onClick={onBack} style={{ marginTop: '1rem', padding: '1.2rem' }}>
-                Back to Result
-            </Button>
         </div>
     );
 

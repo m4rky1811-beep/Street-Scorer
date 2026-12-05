@@ -84,6 +84,8 @@ function App() {
   const [searchQuery, setSearchQuery] = useState('');
   const [searchItems, setSearchItems] = useState([]);
   const [searchLoading, setSearchLoading] = useState(false);
+  const [scheduledNotifications, setScheduledNotifications] = useState([]);
+  const [showScheduledNotifications, setShowScheduledNotifications] = useState(false);
   const [searchTeamId, setSearchTeamId] = useState(null);
   const [sideMenuSearchAction, setSideMenuSearchAction] = useState(null);
   const collectSearchText = (value, key = '') => {
@@ -150,20 +152,58 @@ function App() {
   const handleNotificationClick = async () => {
     try {
       await initDB();
-      const [matches, tournaments] = await Promise.all([matchesDB.getAll(), tournamentsDB.getAll()]);
+      const [matches, tournaments, teams] = await Promise.all([matchesDB.getAll(), tournamentsDB.getAll(), teamsDB.getAll()]);
+      const teamById = new Map((teams || []).map(team => [team.id, team]));
+      (tournaments || []).forEach(tournament => (tournament.teams || []).forEach(team => teamById.set(team.id, team)));
+      let player = user?.uid ? await playersDB.resolveForUser(user, userProfile) : null;
+      if (!player && userProfile?.linkedPlayerId) player = await playersDB.getById(userProfile.linkedPlayerId);
+      if (!player && (userProfile?.mobileNumber || user?.phoneNumber)) {
+        player = await playersDB.getByPhoneNumber(userProfile?.mobileNumber || user?.phoneNumber);
+      }
+      const playerTeamIds = new Set((teams || [])
+        .filter(team => player && (team.players || []).some(ref => (typeof ref === 'string' ? ref : ref?.id) === player.id))
+        .map(team => team.id));
+      (tournaments || []).forEach(tournament => (tournament.teams || []).forEach(team => {
+        if (player && (team.players || []).some(ref => (typeof ref === 'string' ? ref : ref?.id) === player.id)) playerTeamIds.add(team.id);
+      }));
       const now = new Date();
-      const scheduled = (matches || []).filter(match =>
-        ['SCHEDULED', 'UPCOMING'].includes(match.status) && (!match.date || new Date(match.date) >= new Date(now.toDateString()))
-      );
+      const isUpcoming = match => ['SCHEDULED', 'UPCOMING'].includes(match.status)
+        && (!match.date || new Date(match.date) >= new Date(now.toDateString()));
+      const scheduled = (matches || []).filter(match => {
+        if (!isUpcoming(match)) return false;
+        const isOnPlayerTeam = player && (
+          playerTeamIds.has(match.teamA?.id) || playerTeamIds.has(match.teamB?.id) ||
+          [match.teamA, match.teamB].some(team => (team?.players || []).some(ref => (typeof ref === 'string' ? ref : ref?.id) === player.id))
+        );
+        return Boolean(isOnPlayerTeam || (player && match.scheduledByPlayerId === player.id) || (user?.uid && match.ownerUid === user.uid));
+      });
       const fixtures = (tournaments || []).flatMap(tournament => (tournament.fixtures || [])
-        .filter(fixture => ['SCHEDULED', 'UPCOMING'].includes(fixture.status) && (!fixture.date || new Date(fixture.date) >= new Date(now.toDateString())))
-        .map(fixture => ({ ...fixture, teamA: fixture.teamA || { name: fixture.teamAName }, teamB: fixture.teamB || { name: fixture.teamBName }, tournamentName: tournament.name })));
-      const upcoming = [...scheduled, ...fixtures].sort((a, b) => new Date(a.date || 0) - new Date(b.date || 0));
+        .filter(fixture => isUpcoming(fixture))
+        .filter(fixture => player && (playerTeamIds.has(fixture.team1Id) || playerTeamIds.has(fixture.team2Id)))
+        .filter(fixture => !(matches || []).some(match => match.fixtureId === fixture.id))
+        .map(fixture => ({ ...fixture, teamA: fixture.teamA || teamById.get(fixture.team1Id) || { name: fixture.team1Name || fixture.teamAName }, teamB: fixture.teamB || teamById.get(fixture.team2Id) || { name: fixture.team2Name || fixture.teamBName }, tournamentName: tournament.name })));
+      const getTeamName = (team, id, fallbackName) => {
+        const inlineName = typeof team === 'object' ? team?.name : '';
+        if (inlineName && !/^Team [AB]$/.test(inlineName)) return inlineName;
+        const indexedName = teamById.get(typeof team === 'string' ? team : team?.id || id)?.name;
+        if (indexedName) return indexedName;
+        if (typeof team === 'string' && team && !/^Team [AB]$/.test(team)) return team;
+        if (fallbackName && !/^Team [AB]$/.test(fallbackName)) return fallbackName;
+        return inlineName || 'Team';
+      };
+      const upcoming = [...scheduled, ...fixtures]
+        .map(match => ({
+          ...match,
+          teamA: { ...(typeof match.teamA === 'object' ? match.teamA : {}), name: getTeamName(match.teamA, match.team1Id, match.team1Name || match.teamAName) },
+          teamB: { ...(typeof match.teamB === 'object' ? match.teamB : {}), name: getTeamName(match.teamB, match.team2Id, match.team2Name || match.teamBName) }
+        }))
+        .sort((a, b) => new Date(a.date || 0) - new Date(b.date || 0));
       if (!upcoming.length) {
-        window.alert('No upcoming scheduled matches.');
+        window.alert(player ? `No upcoming matches are scheduled for ${player.name}.` : 'Link your player profile to see your scheduled matches.');
         return;
       }
-      window.alert(`Upcoming matches:\n${upcoming.slice(0, 8).map(match => `${match.teamA?.name || 'Team A'} vs ${match.teamB?.name || 'Team B'}${match.date ? ` · ${new Date(match.date).toLocaleDateString()}` : ''}${match.time ? ` at ${match.time}` : ''}`).join('\n')}`);
+      setScheduledNotifications(upcoming);
+      setShowScheduledNotifications(true);
     } catch (error) {
       console.error('Could not load scheduled match notifications:', error);
       window.alert('Could not load scheduled matches. Please try again.');
@@ -527,11 +567,11 @@ function App() {
     case 'welcome': {
         const isEntryMode = !activeMatch || activeMatch.status !== 'LIVE';
         const actionItems = [
-          { title: 'Create Tournament', subtitle: 'Local Leagues', icon: '🏆', color: '#00C853', onClick: () => { setTournamentMatchData(null); setCurrentScreen('tournaments'); } },
+          { title: 'Tournaments', subtitle: 'Local Leagues', icon: '🏆', color: '#00C853', onClick: () => setCurrentScreen('tournaments') },
           { title: 'My Matches', subtitle: 'History & Logs', icon: '📅', color: '#FF7043', onClick: () => setCurrentScreen('my-matches') },
           { title: 'My Teams', subtitle: 'Roster & Stats', icon: '👥', color: '#8B5CF6', onClick: () => setCurrentScreen('teams') },
           { title: 'Stats & Performance', subtitle: 'Player Analytics', icon: '📊', color: '#3B82F6', onClick: () => setCurrentScreen('my-profile') },
-          { title: 'Grounds', subtitle: 'Venues & Turfs', icon: '📍', color: '#0E7A3D', onClick: () => setIsSideMenuOpen(true) }
+          { title: 'Grounds', subtitle: 'Venues & Turfs', icon: '📍', color: '#0E7A3D', onClick: () => setSideMenuSearchAction('grounds') }
         ];
 
         return (
@@ -961,6 +1001,41 @@ function App() {
           )}
         </div>
       </header>
+
+      {showScheduledNotifications && (
+        <div
+          role="presentation"
+          onMouseDown={event => { if (event.target === event.currentTarget) setShowScheduledNotifications(false); }}
+          className="scheduled-notifications-overlay"
+        >
+          <section role="dialog" aria-modal="true" aria-labelledby="scheduled-notifications-title" className="scheduled-notifications-dialog">
+            <div className="scheduled-notifications-header">
+              <h2 id="scheduled-notifications-title">Your Upcoming Matches</h2>
+              <button type="button" onClick={() => setShowScheduledNotifications(false)} aria-label="Close scheduled matches" className="scheduled-notifications-close">Close</button>
+            </div>
+            <div className="scheduled-notifications-list">
+              {scheduledNotifications.map((match, index) => (
+                <button
+                  type="button"
+                  key={`${match.id || match.fixtureId || 'scheduled'}-${index}`}
+                  className="scheduled-notification-match"
+                  onClick={() => {
+                    setViewedMatch(match);
+                    setSelectedTeamId(match.teamA?.id || match.teamB?.id || null);
+                    setCurrentScreen(match.status === 'COMPLETED' ? 'match-summary' : 'scorecard');
+                    setShowScheduledNotifications(false);
+                  }}
+                >
+                  <strong className="scheduled-notification-title">{match.teamA?.name || 'Team A'} <span>vs</span> {match.teamB?.name || 'Team B'}</strong>
+                  <span className="scheduled-notification-meta">
+                    {[match.date && new Date(match.date).toLocaleDateString(), match.time, match.venue, match.tournamentName].filter(Boolean).join(' · ') || 'Match details'}
+                  </span>
+                </button>
+              ))}
+            </div>
+          </section>
+        </div>
+      )}
 
       {isSearchOpen && (
         <div className="app-search-backdrop" onMouseDown={(event) => { if (event.target === event.currentTarget) setIsSearchOpen(false); }}>

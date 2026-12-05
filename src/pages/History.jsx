@@ -114,18 +114,15 @@ export const History = ({ onSelectMatch, user, userProfile, viewMode = 'area' })
     const [loading, setLoading] = useState(true);
     const [shareLinkInfo, setShareLinkInfo] = useState({ matchId: null, link: '' });
     const [tournamentMap, setTournamentMap] = useState({});
-    const [expandedLineupMatchId, setExpandedLineupMatchId] = useState(null);
-    const [playerNameById, setPlayerNameById] = useState({});
 
     const fetchMatches = useCallback(async () => {
         const fetchEpoch = getScopeEpoch();
         setLoading(true);
         try {
-            const [allMatches, tournaments, grounds, allPlayers] = await Promise.all([
-                matchesDB.getAll(), tournamentsDB.getAll(), groundsDB.getAll(), playersDB.getAll()
+            const [allMatches, tournaments, grounds] = await Promise.all([
+                matchesDB.getAll(), tournamentsDB.getAll(), groundsDB.getAll()
             ]);
             if (getScopeEpoch() !== fetchEpoch) return;
-            setPlayerNameById(Object.fromEntries((allPlayers || []).map(player => [player.id, player.name])));
             const scheduledFixtures = (tournaments || []).flatMap(tournament =>
                 (tournament.fixtures || [])
                     .filter(fixture => ['SCHEDULED', 'UPCOMING'].includes(fixture.status))
@@ -369,22 +366,19 @@ export const History = ({ onSelectMatch, user, userProfile, viewMode = 'area' })
                         || `${match.teamA?.name || 'Team A'} vs ${match.teamB?.name || 'Team B'}`;
                     const canShareScorecard = activeTab !== 'UPCOMING'
                         || (!match.fixtureId || match.id !== match.fixtureId);
-                    const teamRoster = team => (team?.players || []).map(playerRef => {
-                        if (typeof playerRef === 'string') return playerNameById[playerRef] || playerRef;
-                        return playerRef?.name || playerNameById[playerRef?.id] || '';
-                    }).filter(Boolean);
-                    const lineupExpanded = expandedLineupMatchId === match.id;
+                    const canOpenCard = (viewMode === 'player' && activeTab === 'UPCOMING')
+                        || !['SCHEDULED', 'UPCOMING'].includes(match.status);
                     return (
                         <div
                             key={match.id}
                             className="history-card"
-                            onClick={() => match.status !== 'SCHEDULED' && match.status !== 'UPCOMING' && onSelectMatch(match)}
-                            role={activeTab === 'UPCOMING' ? undefined : 'button'}
-                            tabIndex={match.status === 'SCHEDULED' || match.status === 'UPCOMING' ? -1 : 0}
+                            onClick={() => canOpenCard && onSelectMatch(match)}
+                            role={canOpenCard ? 'button' : undefined}
+                            tabIndex={canOpenCard ? 0 : -1}
                             onKeyDown={(e) => {
                                 if (e.key === 'Enter' || e.key === ' ') {
                                     e.preventDefault();
-                                    if (match.status !== 'SCHEDULED' && match.status !== 'UPCOMING') onSelectMatch(match);
+                                    if (canOpenCard) onSelectMatch(match);
                                 }
                             }}
                         >
@@ -450,9 +444,9 @@ export const History = ({ onSelectMatch, user, userProfile, viewMode = 'area' })
                                     className="btn-primary history-card-button"
                                     onClick={(e) => {
                                         e.stopPropagation();
-                                        setExpandedLineupMatchId(lineupExpanded ? null : match.id);
+                                        onSelectMatch(match);
                                     }}
-                                >{lineupExpanded ? 'Hide Playing 11' : 'Playing 11'}</button> : activeTab === 'UPCOMING' ? <button
+                                >Match Details</button> : activeTab === 'UPCOMING' ? <button
                                     type="button"
                                     className="btn-primary history-card-button"
                                     onClick={(e) => {
@@ -484,18 +478,6 @@ export const History = ({ onSelectMatch, user, userProfile, viewMode = 'area' })
                                     </svg>
                                 </button>}
                             </div>
-                            {viewMode === 'player' && activeTab === 'UPCOMING' && lineupExpanded && (
-                                <div className="history-card-lineups">
-                                    {[match.teamA, match.teamB].map(team => (
-                                        <div key={team?.id || team?.name}>
-                                            <strong>{team?.name || 'Team'}</strong>
-                                            {teamRoster(team).length > 0 ? (
-                                                <ol>{teamRoster(team).map((name, index) => <li key={`${team?.id || team?.name}-${index}`}>{name}</li>)}</ol>
-                                            ) : <p>Playing 11 has not been added yet.</p>}
-                                        </div>
-                                    ))}
-                                </div>
-                            )}
                             {shareLinkInfo.matchId === match.id && shareLinkInfo.link && (
                                 <div
                                     className="history-card-share-link"

@@ -47,14 +47,18 @@ export const MatchSetup = ({ onStartMatch, onNavigate, initialData, user, userPr
     }));
     const [selectedStriker, setSelectedStriker] = useState('');
     const [selectedNonStriker, setSelectedNonStriker] = useState('');
+    const [selectedXI, setSelectedXI] = useState({ A: [], B: [] });
+    const [tournamentSetupStep, setTournamentSetupStep] = useState('xi');
     const [tossWinner, setTossWinner] = useState('');
     const [tossDecision, setTossDecision] = useState('');
     const [overs, setOvers] = useState(initialData?.overs || 20);
     const [oversError, setOversError] = useState('');
     const [venue, setVenue] = useState(initialData?.venue || '');
-    const [matchDate, setMatchDate] = useState(toDateInputValue(initialData?.date));
-    const [startTime, setStartTime] = useState(initialData?.time || '');
-    const [ballType, setBallType] = useState(initialData?.ballType || '');
+    const isTournamentSetup = Boolean(initialData?.fixtureId);
+    const tournamentXIInitializedRef = useRef(false);
+    const [matchDate, setMatchDate] = useState(toDateInputValue(initialData?.date) || (initialData?.fixtureId ? toDateInputValue(Date.now()) : ''));
+    const [startTime, setStartTime] = useState(initialData?.time || (initialData?.fixtureId ? new Date().toTimeString().slice(0, 5) : ''));
+    const [ballType, setBallType] = useState(initialData?.ballType || (initialData?.fixtureId ? 'TENNIS' : ''));
     const matchDateInputRef = useRef(null);
     const startTimeInputRef = useRef(null);
     const isSubmittingRef = useRef(false);
@@ -66,12 +70,28 @@ export const MatchSetup = ({ onStartMatch, onNavigate, initialData, user, userPr
     useEffect(() => {
         teamsDB.getAll().then(allTeams => {
             const loadedTeams = allTeams || [];
-            setTeams(loadedTeams);
-            if (ensurePlayersLoaded && loadedTeams.length > 0) {
-                ensurePlayersLoaded(loadedTeams.flatMap(t => t.players || [])).catch(() => { });
+            const tournamentTeams = [initialData?.team1, initialData?.team2].filter(Boolean);
+            const mergedTeams = [...loadedTeams];
+            tournamentTeams.forEach(team => {
+                if (!mergedTeams.some(saved => saved.id === team.id)) mergedTeams.push(team);
+            });
+            setTeams(mergedTeams);
+            if (ensurePlayersLoaded && mergedTeams.length > 0) {
+                ensurePlayersLoaded(mergedTeams.flatMap(t => t.players || [])).catch(() => { });
             }
         });
     }, [ensurePlayersLoaded]);
+
+    useEffect(() => {
+        if (!isTournamentSetup || tournamentXIInitializedRef.current || !savedTeamA || !savedTeamB) return;
+        const rosterA = getResolvedPlayers(savedTeamA);
+        const rosterB = getResolvedPlayers(savedTeamB);
+        tournamentXIInitializedRef.current = true;
+        setSelectedXI({
+            A: rosterA.slice(0, 11).map(player => player.id),
+            B: rosterB.slice(0, 11).map(player => player.id)
+        });
+    }, [isTournamentSetup, teams, resolvePlayers]);
 
     useEffect(() => {
         setSelectedStriker('');
@@ -215,12 +235,17 @@ export const MatchSetup = ({ onStartMatch, onNavigate, initialData, user, userPr
             return;
         }
 
-        if (!matchDate || !startTime || !venue.trim() || !ballType) {
+        if (!isTournamentSetup && (!matchDate || !startTime || !venue.trim() || !ballType)) {
             alert('Please enter the match date, start time, ground / venue, and ball type.');
             return;
         }
 
-        if (!scheduleOnly && (!selectedStriker || !selectedNonStriker || selectedStriker === selectedNonStriker)) {
+        if (isTournamentSetup && (selectedXI.A.length < 2 || selectedXI.B.length < 2)) {
+            alert('Select at least two players for each team.');
+            return;
+        }
+
+        if (!isTournamentSetup && !scheduleOnly && (!selectedStriker || !selectedNonStriker || selectedStriker === selectedNonStriker)) {
             alert("Please select two different opening batsmen.");
             return;
         }
@@ -238,8 +263,12 @@ export const MatchSetup = ({ onStartMatch, onNavigate, initialData, user, userPr
         isSubmittingRef.current = true;
         setStartingMatch(true);
         try {
-            let finalTeamA = teamA;
-            let finalTeamB = teamB;
+            let finalTeamA = isTournamentSetup
+                ? { ...teamA, players: getResolvedPlayers(teamA).filter(player => selectedXI.A.includes(player.id)).slice(0, 11) }
+                : teamA;
+            let finalTeamB = isTournamentSetup
+                ? { ...teamB, players: getResolvedPlayers(teamB).filter(player => selectedXI.B.includes(player.id)).slice(0, 11) }
+                : teamB;
             let quickPlayerIdMap = {};
 
             if (setupMode === 'quick') {
@@ -281,10 +310,14 @@ export const MatchSetup = ({ onStartMatch, onNavigate, initialData, user, userPr
                 name: player.name || 'Unknown'
             }));
 
-            const strikerId = setupMode === 'quick'
+            const strikerId = isTournamentSetup
+                ? (selectedStriker || finalBattingPlayers[0]?.id)
+                : setupMode === 'quick'
                 ? (quickPlayerIdMap[selectedStriker] || null)
                 : selectedStriker;
-            const nonStrikerId = setupMode === 'quick'
+            const nonStrikerId = isTournamentSetup
+                ? (selectedNonStriker || finalBattingPlayers.find(player => player.id !== strikerId)?.id)
+                : setupMode === 'quick'
                 ? (quickPlayerIdMap[selectedNonStriker] || null)
                 : selectedNonStriker;
 
@@ -481,6 +514,117 @@ export const MatchSetup = ({ onStartMatch, onNavigate, initialData, user, userPr
     const battingRosterLabel = battingTeam?.name || 'Batting team';
     const getSelectedPlayerName = (selection, roster) => roster.find(player => player.id === selection)?.name || 'Not selected';
     const ballTypeLabel = ballType === 'TENNIS' ? 'Tennis Ball' : ballType === 'LEATHER' ? 'Leather Ball' : 'Not selected';
+
+    const toggleXIPlayer = (side, playerId) => {
+        setSelectedXI(current => {
+            const selected = current[side];
+            if (selected.includes(playerId)) return { ...current, [side]: selected.filter(id => id !== playerId) };
+            if (selected.length >= 11) return current;
+            return { ...current, [side]: [...selected, playerId] };
+        });
+    };
+
+    if (isTournamentSetup) {
+        const renderXI = (side, team) => {
+            const roster = getResolvedPlayers(team);
+            const selected = selectedXI[side];
+            return (
+                <section className="match-setup-panel" key={side}>
+                    <h2 className="match-setup-panel-title">{team?.name || `Team ${side}`} <span style={{ color: '#64748b', fontSize: '0.85rem' }}>{selected.length}/11 selected</span></h2>
+                    {roster.length === 0 ? (
+                        <p className="match-setup-helper">No players are available on this team roster.</p>
+                    ) : (
+                        <div style={{ display: 'grid', gap: 8 }}>
+                            {roster.map(player => {
+                                const isSelected = selected.includes(player.id);
+                                const atLimit = selected.length >= 11 && !isSelected;
+                                return (
+                                    <button
+                                        type="button"
+                                        key={player.id}
+                                        aria-pressed={isSelected}
+                                        disabled={atLimit}
+                                        onClick={() => toggleXIPlayer(side, player.id)}
+                                        style={{
+                                            display: 'flex', justifyContent: 'space-between', alignItems: 'center',
+                                            padding: '11px 14px', borderRadius: 10,
+                                            border: `1px solid ${isSelected ? '#0e7a3d' : '#cbd5e1'}`,
+                                            background: isSelected ? '#e8f5ec' : '#fff', color: '#0f172a',
+                                            opacity: atLimit ? 0.5 : 1, textAlign: 'left', cursor: atLimit ? 'not-allowed' : 'pointer'
+                                        }}
+                                    >
+                                        <span>{player.name || 'Unknown player'}</span>
+                                        <span style={{ color: isSelected ? '#0e7a3d' : '#64748b', fontWeight: 700 }}>{isSelected ? 'Selected' : 'Select'}</span>
+                                    </button>
+                                );
+                            })}
+                        </div>
+                    )}
+                </section>
+            );
+        };
+
+        return (
+            <section className="match-setup" aria-labelledby="match-setup-title">
+                <h1 className="match-setup-title" id="match-setup-title">{tournamentSetupStep === 'xi' ? 'Select Playing XI' : 'Toss Selection'}</h1>
+                <div className="glass-card match-setup-card" style={{ display: 'grid', gap: 18 }}>
+                    {tournamentSetupStep === 'xi' ? (
+                        <>
+                            <p className="match-setup-helper" style={{ margin: 0 }}>Choose up to 11 players for each side. At least two players are required to start.</p>
+                            {renderXI('A', teamA)}
+                            {renderXI('B', teamB)}
+                        </>
+                    ) : (
+                        <section className="match-setup-panel match-setup-panel-toss">
+                            <h2 className="match-setup-panel-title">Toss</h2>
+                            <p className="match-setup-helper">Select who won the toss and whether they chose to bat or bowl.</p>
+                            <div className="match-setup-field">
+                                <label className="match-setup-label">Toss winner</label>
+                                <div className="match-setup-two-col">
+                                    <Button type="button" variant={tossWinner === teamA?.id ? 'primary' : 'secondary'} onClick={() => setTossWinner(teamA?.id || '')}>
+                                        {teamA?.name || 'Team A'}
+                                    </Button>
+                                    <Button type="button" variant={tossWinner === teamB?.id ? 'primary' : 'secondary'} onClick={() => setTossWinner(teamB?.id || '')}>
+                                        {teamB?.name || 'Team B'}
+                                    </Button>
+                                </div>
+                            </div>
+                            <div className="match-setup-field">
+                                <label className="match-setup-label">Decision</label>
+                                <div className="match-setup-two-col">
+                                    <Button type="button" variant={tossDecision === 'Bat' ? 'primary' : 'secondary'} onClick={() => setTossDecision('Bat')}>Bat</Button>
+                                    <Button type="button" variant={tossDecision === 'Bowl' ? 'primary' : 'secondary'} onClick={() => setTossDecision('Bowl')}>Bowl</Button>
+                                </div>
+                            </div>
+                        </section>
+                    )}
+                    {stepError && <p className="match-wizard-error" role="alert">{stepError}</p>}
+                    <div className="match-wizard-actions">
+                        {tournamentSetupStep === 'xi' ? (
+                            <>
+                                <Button type="button" variant="secondary" onClick={() => onNavigate?.('tournament-detail')}>Cancel</Button>
+                                <Button type="button" onClick={() => {
+                                    if (selectedXI.A.length < 2 || selectedXI.B.length < 2) {
+                                        setStepError('Select at least two players for each team.');
+                                        return;
+                                    }
+                                    setStepError('');
+                                    setTournamentSetupStep('toss');
+                                }} disabled={startingMatch || selectedXI.A.length < 2 || selectedXI.B.length < 2}>Continue to Toss</Button>
+                            </>
+                        ) : (
+                            <>
+                                <Button type="button" variant="secondary" onClick={() => { setStepError(''); setTournamentSetupStep('xi'); }}>Back</Button>
+                                <Button type="button" onClick={() => handleStart(false)} disabled={startingMatch || !tossWinner || !tossDecision}>
+                                    {startingMatch ? 'Starting Match...' : 'Start Match'}
+                                </Button>
+                            </>
+                        )}
+                    </div>
+                </div>
+            </section>
+        );
+    }
 
     return (
         <section className="match-setup" aria-labelledby="match-setup-title">
@@ -745,19 +889,27 @@ export const MatchSetup = ({ onStartMatch, onNavigate, initialData, user, userPr
                         </Button>
                     )}
                     {currentStep < stepTitles.length - 1 ? (
-                        <Button type="button" onClick={continueStep}>
-                            Continue
-                        </Button>
+                        currentStep === 2 ? (
+                            <div className="match-wizard-final-actions">
+                                <Button
+                                    type="button"
+                                    variant="secondary"
+                                    onClick={() => handleStart(true)}
+                                    disabled={startingMatch || (setupMode === 'saved' && teams.length < 2)}
+                                >
+                                    {startingMatch ? 'Saving Match...' : 'Schedule Match'}
+                                </Button>
+                                <Button type="button" onClick={continueStep}>
+                                    Continue
+                                </Button>
+                            </div>
+                        ) : (
+                            <Button type="button" onClick={continueStep}>
+                                Continue
+                            </Button>
+                        )
                     ) : (
                         <div className="match-wizard-final-actions">
-                            <Button
-                                type="button"
-                                variant="secondary"
-                                onClick={() => handleStart(true)}
-                                disabled={startingMatch || (setupMode === 'saved' && teams.length < 2)}
-                            >
-                                {startingMatch ? 'Saving Match...' : 'Schedule Match'}
-                            </Button>
                             <Button
                                 type="button"
                                 onClick={() => handleStart(false)}
