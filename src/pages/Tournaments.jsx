@@ -157,6 +157,11 @@ export const Tournaments = ({ onSelectTournament, user, userProfile, initialCrea
             setNewTournament({ name: '', description: '', bannerUrl: '', selectedTeamIds: [], format: 'LEAGUE', numGroups: 2, themeColor: '#4f46e5', matchFormat: 'T20', matchOvers: 20, ballType: 'TENNIS', organizerName: '', organizerContact: '', season: '', groundName: '', groundLocation: '', startDate: '', endDate: '' });
             setShowCreateForm(false);
             await loadTournaments();
+            if (initialCreate && onSelectTournament) {
+                onSelectTournament(tournament);
+            } else if (tournament.startDate && new Date(tournament.startDate).setHours(0, 0, 0, 0) > new Date().setHours(0, 0, 0, 0)) {
+                setActiveStatusTab('UPCOMING');
+            }
         } catch (error) {
             console.error('Tournament creation failed:', error);
             alert('Could not create the tournament. Please try again.');
@@ -178,7 +183,7 @@ export const Tournaments = ({ onSelectTournament, user, userProfile, initialCrea
         const fixtures = tournament.fixtures || [];
         const tournamentMatches = matches.filter(match => match.tournamentId === tournament.id);
         const areaMatches = (fixture, match) => {
-            if (!user) return true;
+            if (!user || (user?.uid && tournament.ownerUid === user.uid)) return true;
             const area = normalizeArea(areaCity);
             if (!area) return false;
             const venues = [fixture?.venue, match?.venue, tournament.groundLocation, tournament.venue]

@@ -611,6 +611,7 @@ export const TeamForm = ({ onSave, onCancel, teamToEdit = null }) => {
 
     const handleSubmit = async (e) => {
         e.preventDefault();
+        if (isSaving || success) return;
         setError(null);
 
         if (teamToEdit) {
@@ -753,12 +754,15 @@ export const TeamForm = ({ onSave, onCancel, teamToEdit = null }) => {
                 await teamsDB.update(team);
             }
 
+            if (onSave) {
+                await onSave(team);
+            }
             setSuccess(true);
-            setTimeout(() => onSave(), 1000);
 
         } catch (err) {
             console.error("Save error:", err);
-            setError("Failed to save team. Please check your data.");
+            setError(err?.message || "Failed to save team. Please check your data.");
+        } finally {
             setIsSaving(false);
         }
     };

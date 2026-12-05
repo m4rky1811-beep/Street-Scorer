@@ -842,17 +842,35 @@ export const TournamentDetail = ({ tournamentId, user, userProfile, onBack, onSt
     };
 
     const handleSaveTeamRoster = async (updatedTeam) => {
-        if (!isOrganizer) return;
+        if (!isOrganizer) {
+            throw new Error('Only the tournament organizer can update tournament teams.');
+        }
+        if (!updatedTeam?.id) {
+            throw new Error('Could not save team roster: missing team data.');
+        }
+
         // 1. Update global registry
-        await teamsDB.save(updatedTeam);
+        await teamsDB.update(updatedTeam);
         syncTeam(updatedTeam).catch(() => { });
 
-        // 2. Update tournament snapshot
-        const updatedTeams = tournament.teams.map(t => t.id === updatedTeam.id ? updatedTeam : t);
-        const updatedTournament = { ...tournament, teams: updatedTeams };
+        // 2. Update tournament snapshot (teams list and any group copies)
+        const updatedTeams = (tournament.teams || []).map(t => t.id === updatedTeam.id ? updatedTeam : t);
+        const updatedGroups = Array.isArray(tournament.groups)
+            ? tournament.groups.map(group => ({
+                ...group,
+                teams: (group.teams || []).map(t => t.id === updatedTeam.id ? updatedTeam : t)
+            }))
+            : tournament.groups;
+        const updatedTournament = {
+            ...tournament,
+            teams: updatedTeams,
+            ...(Array.isArray(updatedGroups) ? { groups: updatedGroups } : {})
+        };
 
         await tournamentsDB.save(updatedTournament);
         setTournament(updatedTournament);
+        setRegistryTeams(prev => prev.map(t => t.id === updatedTeam.id ? updatedTeam : t));
+        setSelectedTeamForPlayers(prev => (prev?.id === updatedTeam.id ? updatedTeam : prev));
 
         // 3. Refresh leaderboards (stats use snapshots in memory usually)
         if (refreshPlayerMap) await refreshPlayerMap();
