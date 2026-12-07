@@ -330,20 +330,19 @@ function App() {
           user ? playersDB.resolveForUser(user, userProfile) : Promise.resolve(null)
         ]);
         if (!mounted) return;
-        const playerId = player?.id;
+        const playerId = player?.id || userProfile?.linkedPlayerId || null;
         const completed = (allMatches || [])
           .filter(match => {
             if (match.status !== 'COMPLETED') return false;
-            if (!user && !match.ownerUid) return true;
-            if (user?.uid && match.ownerUid === user.uid) return true;
+            if (!user) return !match.ownerUid;
             if (!playerId) return false;
             return (match.innings || []).some(innings => {
               const batted = (innings.battingStats || []).some(stat =>
-                stat.id === playerId && (Number(stat.balls) > 0 || stat.dismissed)
-              );
+                stat.id === playerId && (Number(stat.balls) > 0 || Number(stat.runs) > 0 || stat.dismissed)
+              ) || innings.strikerId === playerId || innings.nonStrikerId === playerId;
               const bowled = (innings.bowlingStats || []).some(stat =>
                 stat.id === playerId && (Number(stat.overs) > 0 || Number(stat.totalBalls) > 0 || Number(stat.wickets) > 0)
-              );
+              ) || innings.currentBowlerId === playerId;
               const fielded = (innings.balls || []).some(ball =>
                 ball.strikerId === playerId || ball.bowlerId === playerId ||
                 ball.fielderId === playerId || ball.assistId === playerId
@@ -1061,17 +1060,23 @@ function App() {
           </h1>
         </div>
 
-        <div className="header-actions" style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
+        <div className="header-actions" style={{ display: 'flex', alignItems: 'center', gap: '8px', flexShrink: 0 }}>
           {!user && currentScreen !== 'scoring' && (
-            <button type="button" onClick={() => setCurrentScreen('sign-in')} style={{ padding: '8px 12px', border: '1px solid var(--secondary, #00c853)', borderRadius: 10, background: 'transparent', color: 'var(--secondary, #00c853)', fontWeight: 700, cursor: 'pointer' }}>
+            <button type="button" className="header-signin-btn" onClick={() => setCurrentScreen('sign-in')}>
               Sign in
             </button>
           )}
           <button type="button" className="home-hero-icon" aria-label="Search in header" onClick={handleSearchClick}>
-            🔍
+            <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+              <circle cx="11" cy="11" r="8"></circle>
+              <line x1="21" y1="21" x2="16.65" y2="16.65"></line>
+            </svg>
           </button>
           <button type="button" className="home-hero-icon" aria-label="Notifications in header" onClick={handleNotificationClick}>
-            🔔
+            <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+              <path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"></path>
+              <path d="M13.73 21a2 2 0 0 1-3.46 0"></path>
+            </svg>
           </button>
 
           {user && pendingCount > 0 && (

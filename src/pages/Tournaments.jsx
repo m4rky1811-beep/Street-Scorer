@@ -284,9 +284,9 @@ export const Tournaments = ({ onSelectTournament, user, userProfile, initialCrea
 
     return (
         <div className={`tournaments-page${initialCreate ? ' tournament-create-page' : ''}`}>
-            {!initialCreate && <div className="section-header" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1.5rem' }}>
+            {!initialCreate && <div className="section-header tournaments-header" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '12px', flexWrap: 'wrap', marginBottom: '1.5rem' }}>
                 <h2 style={{ margin: 0 }}>Tournaments</h2>
-                <Button onClick={() => setShowCreateForm(true)}>+ New Tournament</Button>
+                <Button onClick={() => setShowCreateForm(true)} style={{ whiteSpace: 'nowrap', flexShrink: 0, padding: '10px 16px', fontSize: '0.88rem' }}>+ New Tournament</Button>
             </div>}
 
             {(initialCreate || showCreateForm) && (
@@ -512,9 +512,9 @@ export const Tournaments = ({ onSelectTournament, user, userProfile, initialCrea
                             flex: 1,
                             padding: '11px 12px',
                             borderRadius: 12,
-                            border: activeStatusTab === tab ? '2px solid var(--secondary, #00c853)' : '1px solid var(--border, #d1d5db)',
-                            background: activeStatusTab === tab ? 'rgba(0, 200, 83, 0.12)' : 'var(--surface, white)',
-                            color: 'var(--text, #111827)',
+                            border: activeStatusTab === tab ? '2px solid var(--secondary, #00c853)' : '1px solid var(--card-gray, #d1d5db)',
+                            background: activeStatusTab === tab ? 'rgba(0, 200, 83, 0.14)' : 'var(--card-bg, #FFFFFF)',
+                            color: activeStatusTab === tab ? 'var(--primary-dark, #0a5c2d)' : 'var(--text-primary, #0F172A)',
                             fontWeight: 700,
                             cursor: 'pointer'
                         }}
