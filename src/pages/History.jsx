@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useCallback } from 'react';
 import { matchesDB, playersDB, teamsDB, tournamentsDB, groundsDB, getScopeEpoch } from '../utils/db';
-import { EmptyState } from '../components/Common';
+import { EmptyState, ConfirmDialog } from '../components/Common';
+import { useToast } from '../components/Feedback';
 
 const normalizeArea = (value) => String(value || '').trim().toLocaleLowerCase();
 
@@ -112,7 +113,10 @@ export const History = ({ onSelectMatch, user, userProfile, viewMode = 'area' })
     const [activeTab, setActiveTab] = useState('LIVE');
     const [areaCity, setAreaCity] = useState(userProfile?.city || '');
     const [loading, setLoading] = useState(true);
-    const [shareLinkInfo, setShareLinkInfo] = useState({ matchId: null, link: '' });
+    const [shareLinkInfo, setShareLinkInfo] = useState({ matchId: null, link: '', copyFailed: false });
+    const [matchIdPendingDelete, setMatchIdPendingDelete] = useState(null);
+    const [isDeletingMatch, setIsDeletingMatch] = useState(false);
+    const { showToast } = useToast();
     const [tournamentMap, setTournamentMap] = useState({});
 
     const fetchMatches = useCallback(async () => {
@@ -173,6 +177,7 @@ export const History = ({ onSelectMatch, user, userProfile, viewMode = 'area' })
             if (viewMode === 'played') {
                 visibleMatches = visibleMatches.filter(match =>
                     match.status === 'COMPLETED' && (
+                        (!user?.uid && !match.ownerUid) ||
                         (user?.uid && match.ownerUid === user.uid) ||
                         (player?.id && playerParticipatedInMatch(match, player.id) && isOwnedOrUnowned(match))
                     )
@@ -239,32 +244,40 @@ export const History = ({ onSelectMatch, user, userProfile, viewMode = 'area' })
         };
     }, []);
 
-    const handleDeleteMatch = async (e, matchId) => {
+    const handleDeleteMatch = (e, matchId) => {
         e.stopPropagation();
-        if (window.confirm("Are you sure you want to permanently delete this match and its scorecard?")) {
-            try {
-                await matchesDB.delete(matchId);
-                await fetchMatches();
-            } catch (error) {
-                console.error("Failed to delete match:", error);
-                alert("Failed to delete the match. Please try again.");
-            }
+        setMatchIdPendingDelete(matchId);
+    };
+
+    const confirmDeleteMatch = async () => {
+        if (!matchIdPendingDelete) return;
+        setIsDeletingMatch(true);
+        try {
+            await matchesDB.delete(matchIdPendingDelete);
+            setMatchIdPendingDelete(null);
+            await fetchMatches();
+        } catch (error) {
+            console.error("Failed to delete match:", error);
+            showToast("Failed to delete the match. Please try again.", 'error');
+        } finally {
+            setIsDeletingMatch(false);
         }
     };
 
-    const copyShareLinkToClipboard = useCallback(async (link) => {
+    const copyShareLinkToClipboard = useCallback(async (link, matchId = null) => {
         if (!link) return;
         if (typeof navigator !== 'undefined' && navigator.clipboard) {
             try {
                 await navigator.clipboard.writeText(link);
-                window.alert("Share link copied to clipboard.");
+                setShareLinkInfo(prev => ({ matchId: matchId ?? prev.matchId, link, copyFailed: false }));
+                showToast("Share link copied to clipboard.", 'success');
                 return;
             } catch (err) {
                 console.warn("Clipboard write failed", err);
             }
         }
-        window.prompt("Copy match link", link);
-    }, []);
+        setShareLinkInfo(prev => ({ matchId: matchId ?? prev.matchId, link, copyFailed: true }));
+    }, [showToast]);
 
     const handleShareMatch = useCallback(async (e, match) => {
         e.stopPropagation();
@@ -276,11 +289,11 @@ export const History = ({ onSelectMatch, user, userProfile, viewMode = 'area' })
             if (navigator.share) {
                 try {
                     await navigator.share({ title: 'Street Scorer Match', text: shareText, url: shareLink });
-                    setShareLinkInfo({ matchId: match.id, link: shareLink });
+                    setShareLinkInfo({ matchId: match.id, link: shareLink, copyFailed: false });
                     return;
                 } catch (err) {
                     if (err && err.name === 'AbortError') {
-                        setShareLinkInfo({ matchId: match.id, link: shareLink });
+                        setShareLinkInfo({ matchId: match.id, link: shareLink, copyFailed: false });
                         return;
                     }
                     console.warn("Share aborted", err);
@@ -290,8 +303,8 @@ export const History = ({ onSelectMatch, user, userProfile, viewMode = 'area' })
             if (navigator.clipboard) {
                 try {
                     await navigator.clipboard.writeText(shareText);
-                    window.alert("Match scorecard link copied to clipboard.");
-                    setShareLinkInfo({ matchId: match.id, link: shareLink });
+                    showToast("Match scorecard link copied to clipboard.", 'success');
+                    setShareLinkInfo({ matchId: match.id, link: shareLink, copyFailed: false });
                     return;
                 } catch (err) {
                     console.warn("Clipboard write failed", err);
@@ -299,9 +312,8 @@ export const History = ({ onSelectMatch, user, userProfile, viewMode = 'area' })
             }
         }
 
-        window.prompt("Copy match link", shareLink);
-        setShareLinkInfo({ matchId: match.id, link: shareLink });
-    }, []);
+        setShareLinkInfo({ matchId: match.id, link: shareLink, copyFailed: true });
+    }, [showToast]);
 
     if (loading) {
         return <div style={{ textAlign: 'center', padding: '2rem' }}>Loading Match History...</div>;
@@ -505,24 +517,42 @@ export const History = ({ onSelectMatch, user, userProfile, viewMode = 'area' })
                                     className="history-card-share-link"
                                     onClick={(e) => e.stopPropagation()}
                                 >
-                                    <a
-                                        href={shareLinkInfo.link}
-                                        target="_blank"
-                                        rel="noopener noreferrer"
-                                        onClick={(e) => e.stopPropagation()}
-                                    >
-                                        Share link
-                                    </a>
+                                    <input
+                                        type="text"
+                                        readOnly
+                                        value={shareLinkInfo.link}
+                                        aria-label="Match share link"
+                                        onClick={(e) => {
+                                            e.stopPropagation();
+                                            e.target.select();
+                                        }}
+                                        onFocus={(e) => e.target.select()}
+                                        style={{
+                                            flex: '1 1 160px',
+                                            minWidth: 0,
+                                            padding: '6px 8px',
+                                            borderRadius: '8px',
+                                            border: '1px solid var(--glass-border)',
+                                            background: 'var(--light)',
+                                            color: 'var(--text-primary)',
+                                            fontSize: '0.75rem'
+                                        }}
+                                    />
                                     <button
                                         type="button"
                                         className="history-card-copy-link"
                                         onClick={(e) => {
                                             e.stopPropagation();
-                                            copyShareLinkToClipboard(shareLinkInfo.link);
+                                            copyShareLinkToClipboard(shareLinkInfo.link, match.id);
                                         }}
                                     >
                                         Copy link
                                     </button>
+                                    {shareLinkInfo.copyFailed && (
+                                        <span style={{ width: '100%', fontSize: '0.72rem', color: 'var(--text-secondary)' }}>
+                                            Clipboard unavailable. Select and copy the link above.
+                                        </span>
+                                    )}
                                 </div>
                             )}
                         </div>
@@ -530,6 +560,17 @@ export const History = ({ onSelectMatch, user, userProfile, viewMode = 'area' })
                 })}
             </div>
             )}
+
+            <ConfirmDialog
+                isOpen={Boolean(matchIdPendingDelete)}
+                title="Delete Match"
+                message="Are you sure you want to permanently delete this match and its scorecard?"
+                confirmLabel="Delete Match"
+                variant="destructive"
+                isProcessing={isDeletingMatch}
+                onCancel={() => setMatchIdPendingDelete(null)}
+                onConfirm={confirmDeleteMatch}
+            />
         </div>
     );
 };

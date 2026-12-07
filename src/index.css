@@ -3868,7 +3868,22 @@ button:disabled {
 }
 
 /* Live Scoring UI Refinement */
+.scoring-layout-active {
+  padding: 0 !important;
+  height: 100dvh;
+  max-height: 100dvh;
+  overflow: hidden;
+}
+
+.scoring-container-active {
+  height: 100%;
+  max-width: none !important;
+  padding: 0 !important;
+  margin: 0 !important;
+}
+
 .neo-scoreboard {
+  height: 100%;
   min-height: 0;
   max-width: none;
   margin: 0;
@@ -3884,21 +3899,24 @@ button:disabled {
 .neo-scoreboard > .neo-scroll-area {
   flex: 1 1 auto;
   min-height: 0;
-  padding: clamp(5px, 1vh, 10px) clamp(8px, 2vw, 14px) 4px;
-  gap: clamp(4px, 0.8vh, 8px);
-  overflow-y: auto;
+  padding: clamp(6px, 1dvh, 10px) clamp(8px, 2vw, 14px);
+  gap: clamp(6px, 1dvh, 10px);
+  display: flex;
+  flex-direction: column;
+  justify-content: space-evenly;
+  overflow: hidden;
   background: var(--light);
 }
 
 .neo-scoreboard .neo-hero {
   flex: 0 0 auto;
-  min-height: clamp(200px, 26vh, 245px);
-  padding: 10px 14px;
+  min-height: 0;
+  padding: clamp(7px, 1.1dvh, 11px) 12px;
   border: 1px solid var(--glass-border);
   border-radius: 14px;
   display: flex;
   flex-direction: column;
-  justify-content: space-between;
+  gap: clamp(3px, 0.6dvh, 6px);
   background: var(--card-bg);
   box-shadow: 0 3px 12px rgba(15, 23, 42, 0.06);
 }
@@ -4018,7 +4036,14 @@ button:disabled {
 .neo-scoreboard .neo-over-readout .neo-metric-value {
   color: var(--primary);
   font-size: clamp(1.45rem, 5vw, 1.9rem);
+  font-variant-numeric: tabular-nums;
   line-height: 1;
+}
+
+.neo-over-max {
+  color: var(--text-muted);
+  font-size: 0.72em;
+  font-weight: 500;
 }
 
 .neo-scoreboard .neo-over-readout .neo-metric-label {
@@ -4031,35 +4056,37 @@ button:disabled {
 .neo-score-stats {
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  gap: 6px;
+  justify-content: flex-start;
+  flex-wrap: wrap;
+  gap: 8px 16px;
   padding-top: 6px;
   border-top: 1px solid var(--glass-border);
 }
 
 .neo-score-stat {
   min-width: 0;
-  justify-content: space-between;
+  justify-content: flex-start;
   gap: 5px;
 }
 
 .neo-score-stat .neo-metric-label {
   color: var(--text-secondary);
-  font-size: 0.6rem;
-  letter-spacing: 0.04em;
+  font-size: 0.62rem;
+  letter-spacing: 0.05em;
   white-space: nowrap;
 }
 
 .neo-score-stat .neo-metric-value {
-  color: var(--primary);
+  color: var(--text-primary);
   font-family: var(--neo-font-ui);
-  font-size: 0.82rem;
-  font-weight: 700;
+  font-size: 0.78rem;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }
 
 .neo-win-projection {
-  margin-top: 6px;
+  margin-top: 2px;
   padding-top: 6px;
   border-top: 1px solid var(--glass-border);
 }
@@ -4099,9 +4126,9 @@ button:disabled {
 .neo-win-bar-b { background: var(--secondary); transition: width 0.25s ease; }
 
 .neo-scoreboard .neo-balls-wrap {
-  flex: 0 0 40px;
+  flex: 0 0 42px;
   width: 100%;
-  min-height: 40px;
+  min-height: 42px;
   margin: 0;
   overflow: hidden;
   border: 1px solid var(--glass-border);
@@ -4110,13 +4137,29 @@ button:disabled {
 }
 
 .neo-scoreboard .neo-balls-strip {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
   height: 100%;
   min-height: 0;
+  gap: 6px;
+  padding: 4px 10px;
+  overflow: hidden;
+}
+
+.neo-over-group {
+  display: inline-flex;
+  align-items: center;
   gap: 5px;
-  padding: 3px 6px;
-  overflow-x: auto;
-  overflow-y: hidden;
-  touch-action: pan-x;
+  flex: 0 0 auto;
+}
+
+.neo-over-divider {
+  flex: 0 0 1px;
+  width: 1px;
+  height: 20px;
+  margin: 0 3px;
+  background: #cbd5e1;
 }
 
 .neo-scoreboard .neo-ball {
@@ -4128,17 +4171,20 @@ button:disabled {
   color: var(--text-primary);
   background: var(--light);
   font-size: 0.72rem;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
 }
 
-.neo-scoreboard .neo-ball-4 { color: var(--primary-dark); border-color: #86efac; background: #dcfce7; }
-.neo-scoreboard .neo-ball-6 { color: #14532d; border-color: #4ade80; background: #bbf7d0; }
-.neo-scoreboard .neo-ball-w { color: #991b1b; border-color: #fca5a5; background: #fee2e2; }
-.neo-scoreboard .neo-empty { padding: 0 6px; color: var(--text-secondary); font-size: 0.7rem; opacity: 1; }
+.neo-scoreboard .neo-ball-extra { color: #475569; border-color: #cbd5e1; background: #f1f5f9; font-size: 0.68rem; }
+.neo-scoreboard .neo-ball-4 { color: var(--primary-dark); border-color: #86efac; background: #dcfce7; font-weight: 700; }
+.neo-scoreboard .neo-ball-6 { color: #14532d; border-color: #4ade80; background: #bbf7d0; font-weight: 700; }
+.neo-scoreboard .neo-ball-w { color: #991b1b; border-color: #fca5a5; background: #fee2e2; font-weight: 700; }
+.neo-scoreboard .neo-empty { padding: 0 4px; color: var(--text-secondary); font-size: 0.72rem; opacity: 1; }
 
 .neo-scoreboard .neo-player-rows {
   display: grid;
   flex: 0 0 auto;
-  margin-top: auto;
+  margin-top: 0;
   grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
   gap: 6px;
   min-height: 0;
@@ -4148,17 +4194,56 @@ button:disabled {
   min-width: 0;
   min-height: 50px;
   margin: 0;
-  padding: 7px 10px;
-  gap: 5px;
+  padding: 8px 10px;
+  gap: 4px;
   border: 1px solid var(--glass-border);
-  border-radius: 9px;
+  border-radius: 10px;
   color: var(--text-primary);
   background: var(--card-bg);
 }
 
+.neo-scoreboard .neo-batter-card {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  justify-content: space-between;
+  min-height: 58px;
+}
+
+.neo-batter-top,
+.neo-batter-bottom {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  min-width: 0;
+}
+
+.neo-strike-badge {
+  flex: 0 0 auto;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: #dcfce7;
+  color: var(--primary-dark);
+  font-size: 0.56rem;
+  font-weight: 700;
+  letter-spacing: 0.05em;
+}
+
+.neo-batter-meta {
+  color: var(--text-muted);
+  font-size: 0.66rem;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.neo-scoreboard .neo-batter-inactive {
+  background: #f8fafc;
+}
+
 .neo-scoreboard .neo-player-row.active {
   border-color: #86efac;
-  border-left: 3px solid var(--primary);
+  border-left: 3px solid var(--secondary);
   background: #f0fdf4;
 }
 
@@ -4167,7 +4252,8 @@ button:disabled {
   min-width: 0;
   overflow: hidden;
   color: var(--text-primary);
-  font-size: clamp(0.74rem, 2.8vw, 0.88rem);
+  font-size: clamp(0.76rem, 2.8vw, 0.88rem);
+  font-weight: 600;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
@@ -4175,7 +4261,9 @@ button:disabled {
 .neo-scoreboard .neo-row-stats {
   flex: 0 0 auto;
   color: var(--primary);
-  font-size: 0.8rem;
+  font-size: 0.84rem;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }
 
@@ -4189,7 +4277,11 @@ button:disabled {
 
 .neo-scoreboard .neo-bowler-row {
   grid-column: 1 / -1;
-  min-height: 52px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  min-height: 48px;
+  padding: 7px 10px;
   background: var(--card-bg);
 }
 
@@ -4200,16 +4292,35 @@ button:disabled {
   gap: 6px;
 }
 
+.neo-bowler-tag {
+  flex: 0 0 auto;
+  padding: 2px 6px;
+  border-radius: 6px;
+  background: var(--surface-subtle);
+  color: var(--text-secondary);
+  font-size: 0.56rem;
+  font-weight: 700;
+  letter-spacing: 0.05em;
+}
+
+.neo-bowler-right {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex: 0 0 auto;
+}
+
 .neo-scoreboard .neo-change-btn {
   flex: 0 0 auto;
-  min-width: 64px;
-  min-height: 34px;
-  padding: 3px 8px !important;
-  border: 1px solid var(--glass-border);
+  min-width: 56px;
+  min-height: 30px;
+  padding: 2px 8px !important;
+  border: 1px solid #cbd5e1;
   border-radius: 7px;
-  color: var(--primary-dark) !important;
+  color: var(--text-secondary) !important;
   background: var(--light) !important;
-  font-size: 0.64rem;
+  font-size: 0.66rem;
+  font-weight: 600;
 }
 
 .neo-scoreboard .neo-fixed-bottom {
@@ -4230,8 +4341,8 @@ button:disabled {
 
 .neo-scoreboard .neo-key-btn {
   width: 100%;
-  height: clamp(52px, 7.6vh, 66px);
-  min-height: 48px;
+  height: clamp(46px, 6.8dvh, 62px);
+  min-height: 44px;
   padding: 0;
   border: 1px solid #cbd5e1;
   border-radius: 12px;
@@ -4239,17 +4350,18 @@ button:disabled {
   background: var(--card-bg) !important;
   box-shadow: 0 2px 4px rgba(15, 23, 42, 0.08);
   font-family: var(--neo-font-ui);
-  font-size: clamp(1.15rem, 5vw, 1.55rem);
+  font-size: clamp(1.1rem, 4.6vw, 1.5rem);
   font-weight: 700;
   touch-action: manipulation;
 }
 
 .neo-scoreboard .neo-key-btn:active { transform: scale(0.97); background: #f1f5f9 !important; }
 .neo-scoreboard .neo-key-boundary { border-color: #86efac; color: var(--primary-dark) !important; background: #f0fdf4 !important; }
+.neo-scoreboard .neo-key-extra-trigger { border-color: #cbd5e1; color: #334155 !important; background: #f1f5f9 !important; font-size: clamp(0.92rem, 3.6vw, 1.1rem); }
 .neo-scoreboard .neo-key-by,
 .neo-scoreboard .neo-key-lb,
 .neo-scoreboard .neo-key-extra { border-color: #86efac; color: var(--primary-dark) !important; }
-.neo-scoreboard .neo-key-out { border-color: #fca5a5; color: #b91c1c !important; background: #fef2f2 !important; }
+.neo-scoreboard .neo-key-out { grid-column: span 2; border-color: #fca5a5; color: #b91c1c !important; background: #fef2f2 !important; font-size: clamp(1rem, 4vw, 1.2rem); letter-spacing: 0.04em; }
 .neo-scoreboard .neo-key-action { color: var(--text-secondary) !important; background: #f1f5f9 !important; font-size: 0.82rem; }
 
 .neo-scoreboard .neo-overlay-blocker {
@@ -4260,23 +4372,34 @@ button:disabled {
 
 .neo-scoreboard .neo-bottom-actions {
   display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
+  grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 6px;
 }
 
 .neo-scoreboard .neo-bottom-btn {
   display: flex;
-  min-height: 42px;
+  min-height: 40px;
   align-items: center;
   justify-content: center;
-  gap: 7px;
-  padding: 5px 10px !important;
+  gap: 6px;
+  padding: 5px 8px !important;
   border: 1px solid var(--glass-border);
   border-radius: 9px;
   color: var(--text-primary) !important;
   background: var(--card-bg) !important;
   font-size: 0.72rem;
   font-weight: 700;
+}
+
+.neo-scoreboard .neo-bottom-undo {
+  border-color: #cbd5e1;
+  color: var(--text-secondary) !important;
+  background: #f8fafc !important;
+}
+
+.neo-scoreboard .neo-bottom-undo .neo-bottom-icon {
+  color: var(--text-secondary);
+  background: #e2e8f0;
 }
 
 .neo-scoreboard .neo-bottom-icon {
@@ -4330,17 +4453,23 @@ button:disabled {
   .neo-scoreboard .neo-keypad { gap: 5px; }
 }
 
-@media (max-height: 820px) {
-  .neo-scoreboard > .neo-scroll-area { gap: 4px; padding-top: 4px; }
-  .neo-scoreboard .neo-hero { padding-block: 7px; }
-  .neo-scoreboard .neo-score-line { min-height: 56px; }
-  .neo-scoreboard .neo-win-projection { margin-top: 3px; padding-top: 3px; }
-  .neo-scoreboard .neo-balls-wrap { flex-basis: 37px; min-height: 37px; }
-  .neo-scoreboard .neo-player-row { min-height: 48px; padding-block: 5px; }
-  .neo-scoreboard .neo-bowler-row { min-height: 50px; }
-  .neo-scoreboard .neo-fixed-bottom { gap: 5px; padding-top: 5px; }
-  .neo-scoreboard .neo-key-btn { height: clamp(49px, 7.2vh, 58px); }
-  .neo-scoreboard .neo-bottom-btn { min-height: 38px; }
+@media (max-height: 780px) {
+  .neo-scoreboard > .neo-scroll-area { gap: 4px; padding-block: 5px; }
+  .neo-scoreboard .neo-hero { padding-block: 6px; gap: 3px; }
+  .neo-scoreboard .neo-score-line { min-height: 48px; }
+  .neo-scoreboard .neo-score-line .score-runs { font-size: clamp(2.8rem, 11vw, 3.6rem); }
+  .neo-scoreboard .neo-score-line .score-sep { font-size: clamp(1.8rem, 7vw, 2.3rem); }
+  .neo-scoreboard .neo-score-line .score-wickets { font-size: clamp(2.1rem, 8vw, 2.7rem); }
+  .neo-scoreboard .neo-score-stats { padding-top: 4px; }
+  .neo-scoreboard .neo-win-projection { margin-top: 1px; padding-top: 4px; }
+  .neo-scoreboard .neo-balls-wrap { flex-basis: 36px; min-height: 36px; }
+  .neo-scoreboard .neo-ball { flex-basis: 25px; width: 25px; height: 25px; font-size: 0.68rem; }
+  .neo-scoreboard .neo-player-rows { gap: 4px; }
+  .neo-scoreboard .neo-batter-card { min-height: 48px; padding: 5px 8px; }
+  .neo-scoreboard .neo-bowler-row { min-height: 42px; padding: 5px 8px; }
+  .neo-scoreboard .neo-fixed-bottom { gap: 5px; padding-top: 6px; }
+  .neo-scoreboard .neo-key-btn { height: clamp(44px, 6.2dvh, 54px); min-height: 44px; }
+  .neo-scoreboard .neo-bottom-btn { min-height: 36px; }
 }
 
 @media (min-width: 901px) {
@@ -4397,12 +4526,139 @@ button:disabled {
   .neo-scoreboard .neo-bottom-btn { min-height: 50px; font-size: 0.82rem; }
 }
 
-@media (max-height: 700px) {
-  .neo-scoreboard > .neo-scroll-area { gap: 3px; }
-  .neo-scoreboard .neo-score-line { min-height: 48px; }
-  .neo-scoreboard .neo-score-line .score-runs { font-size: 2.8rem; }
-  .neo-scoreboard .neo-score-line .score-sep { font-size: 1.8rem; }
-  .neo-scoreboard .neo-score-line .score-wickets { font-size: 2.2rem; }
-  .neo-scoreboard .neo-key-btn { height: 46px; min-height: 46px; }
+@media (max-width: 900px) and (max-height: 670px) {
+  .neo-scoreboard .neo-win-projection { display: none; }
+  .neo-scoreboard .neo-score-line { min-height: 42px; }
+  .neo-scoreboard .neo-score-line .score-runs { font-size: 2.55rem; }
+  .neo-scoreboard .neo-score-line .score-sep { font-size: 1.65rem; }
+  .neo-scoreboard .neo-score-line .score-wickets { font-size: 1.95rem; }
+  .neo-scoreboard .neo-key-btn { height: 44px; min-height: 44px; }
   .neo-scoreboard .neo-bottom-btn { min-height: 34px; }
+}
+
+/* Shared Toast & ConfirmDialog */
+.ss-toast {
+  position: fixed;
+  bottom: max(84px, calc(16px + env(safe-area-inset-bottom, 0)));
+  left: 50%;
+  transform: translateX(-50%);
+  width: max-content;
+  max-width: min(440px, calc(100vw - 24px));
+  padding: 10px 14px;
+  border-radius: 14px;
+  background: var(--dark);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  color: var(--text-light);
+  font-size: 0.85rem;
+  font-weight: 500;
+  z-index: 7500;
+  box-shadow: 0 12px 28px rgba(15, 23, 42, 0.35);
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  animation: ssToastPop 0.25s cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+@keyframes ssToastPop {
+  from {
+    transform: translate(-50%, 14px);
+    opacity: 0;
+  }
+  to {
+    transform: translate(-50%, 0);
+    opacity: 1;
+  }
+}
+
+.ss-toast-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  flex-shrink: 0;
+  background: #38bdf8;
+}
+
+.ss-toast-success { border-color: rgba(0, 200, 83, 0.45); }
+.ss-toast-success .ss-toast-dot { background: var(--secondary); }
+.ss-toast-error { border-color: rgba(239, 68, 68, 0.5); }
+.ss-toast-error .ss-toast-dot { background: var(--error); }
+.ss-toast-warning { border-color: rgba(250, 204, 21, 0.5); }
+.ss-toast-warning .ss-toast-dot { background: var(--warning); }
+.ss-toast-info { border-color: rgba(56, 189, 248, 0.45); }
+
+.ss-toast-message {
+  flex: 1 1 auto;
+  min-width: 0;
+  line-height: 1.35;
+}
+
+.ss-toast-close {
+  flex: 0 0 auto;
+  width: 24px;
+  height: 24px;
+  border: 0;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.1);
+  color: var(--text-light);
+  font-size: 1rem;
+  line-height: 1;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.ss-toast-close:hover {
+  background: rgba(255, 255, 255, 0.2);
+}
+
+.ss-confirm-overlay {
+  z-index: 7000;
+  padding: 16px;
+}
+
+.ss-confirm-dialog {
+  width: min(400px, calc(100vw - 32px));
+  max-height: calc(100dvh - 32px);
+  overflow-y: auto;
+  padding: 22px !important;
+  border-radius: 16px !important;
+  background: var(--card-bg) !important;
+  color: var(--text-primary);
+}
+
+.ss-confirm-dialog:hover {
+  transform: none;
+  border-color: var(--glass-border);
+  box-shadow: 0 2px 8px rgba(15, 23, 42, 0.04);
+}
+
+.ss-confirm-title {
+  margin: 0 0 8px;
+  font-size: 1.1rem;
+  font-weight: 700;
+  color: var(--text-primary);
+}
+
+.ss-confirm-message {
+  margin: 0 0 16px;
+  font-size: 0.9rem;
+  line-height: 1.5;
+  color: var(--text-secondary);
+}
+
+.ss-confirm-input-wrap {
+  margin-bottom: 12px;
+}
+
+.ss-confirm-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 10px;
+  margin-top: 8px;
+}
+
+.ss-confirm-btn {
+  flex: 1 1 0;
+  min-height: 44px;
 }

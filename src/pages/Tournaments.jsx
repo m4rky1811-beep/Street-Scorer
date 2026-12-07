@@ -2,7 +2,8 @@ import React, { useState, useEffect, useRef } from 'react';
 import { tournamentsDB, teamsDB, matchesDB, groundsDB, playersDB } from '../utils/db';
 import { fetchPublicTournaments, fetchPublicMatches } from '../utils/syncService';
 import { splitTeamsIntoGroups } from '../utils/tournamentUtils';
-import { Button, Card, Input, EmptyState, TeamAvatar } from '../components/Common';
+import { Button, Card, Input, EmptyState, TeamAvatar, ConfirmDialog } from '../components/Common';
+import { useToast } from '../components/Feedback';
 import { generateId } from '../utils/utils';
 import { uploadImage } from '../utils/uploadImage';
 import './Tournaments.css';
@@ -21,6 +22,10 @@ export const Tournaments = ({ onSelectTournament, user, userProfile, initialCrea
     const [isAddingQuickTeam, setIsAddingQuickTeam] = useState(false);
     const [isUploadingBanner, setIsUploadingBanner] = useState(false);
     const [isCreatingTournament, setIsCreatingTournament] = useState(false);
+    const [tournamentIdPendingDelete, setTournamentIdPendingDelete] = useState(null);
+    const [isDeletingTournament, setIsDeletingTournament] = useState(false);
+    const [formError, setFormError] = useState('');
+    const { showToast } = useToast();
     const bannerUploadVersion = useRef(0);
     const [newTournament, setNewTournament] = useState({
         name: '',
@@ -91,25 +96,26 @@ export const Tournaments = ({ onSelectTournament, user, userProfile, initialCrea
 
     const handleCreate = async (e) => {
         e.preventDefault();
+        setFormError('');
         const isGroupLeague = newTournament.format === 'LEAGUE_KNOCKOUT';
         const minTeams = isGroupLeague ? (newTournament.numGroups * 2) : 2;
 
         if (!newTournament.name.trim()) {
-            alert('Please enter a tournament name.');
+            setFormError('Please enter a tournament name.');
             return;
         }
         if (newTournament.selectedTeamIds.length < minTeams) {
-            alert(`Please select at least ${minTeams} teams for this format.`);
+            setFormError(`Please select at least ${minTeams} teams for this format.`);
             return;
         }
         if (newTournament.startDate && newTournament.endDate && new Date(newTournament.endDate) < new Date(newTournament.startDate)) {
-            alert('Tournament end date must be on or after the start date.');
+            setFormError('Tournament end date must be on or after the start date.');
             return;
         }
 
         const selectedTeams = availableTeams.filter(t => newTournament.selectedTeamIds.includes(t.id));
         if (selectedTeams.length < minTeams) {
-            alert('Some selected teams are no longer available. Refresh the team list and try again.');
+            setFormError('Some selected teams are no longer available. Refresh the team list and try again.');
             return;
         }
 
@@ -183,7 +189,7 @@ export const Tournaments = ({ onSelectTournament, user, userProfile, initialCrea
             }
         } catch (error) {
             console.error('Tournament creation failed:', error);
-            alert('Could not create the tournament. Please try again.');
+            showToast('Could not create the tournament. Please try again.', 'error');
         } finally {
             setIsCreatingTournament(false);
         }
@@ -232,15 +238,16 @@ export const Tournaments = ({ onSelectTournament, user, userProfile, initialCrea
     };
 
     const handleQuickAddTeam = async () => {
+        setFormError('');
         const name = quickTeamName.trim();
         if (!name) {
-            alert("Enter a team name first.");
+            setFormError("Enter a team name first.");
             return;
         }
 
         const exists = availableTeams.some(t => t.name?.toLowerCase() === name.toLowerCase());
         if (exists) {
-            alert("A team with this name already exists.");
+            setFormError("A team with this name already exists.");
             return;
         }
 
@@ -269,7 +276,7 @@ export const Tournaments = ({ onSelectTournament, user, userProfile, initialCrea
             setQuickTeamName('');
         } catch (err) {
             console.error("Quick add team failed:", err);
-            alert("Failed to add team.");
+            showToast("Failed to add team.", 'error');
         } finally {
             setIsAddingQuickTeam(false);
         }
@@ -344,10 +351,11 @@ export const Tournaments = ({ onSelectTournament, user, userProfile, initialCrea
                                     const file = event.target.files?.[0];
                                     if (!file) return;
                                     if (file.size > 5 * 1024 * 1024) {
-                                        alert('Image must be under 5MB.');
+                                        setFormError('Image must be under 5MB.');
                                         event.target.value = '';
                                         return;
                                     }
+                                    setFormError('');
                                     const uploadVersion = ++bannerUploadVersion.current;
                                     setIsUploadingBanner(true);
                                     try {
@@ -355,7 +363,7 @@ export const Tournaments = ({ onSelectTournament, user, userProfile, initialCrea
                                         if (bannerUploadVersion.current === uploadVersion) setNewTournament(current => ({ ...current, bannerUrl }));
                                     } catch (error) {
                                         console.error('Tournament banner upload failed:', error);
-                                        if (bannerUploadVersion.current === uploadVersion) alert('Could not upload the tournament image. You can still create the tournament without it.');
+                                        if (bannerUploadVersion.current === uploadVersion) showToast('Could not upload the tournament image. You can still create the tournament without it.', 'warning');
                                     } finally {
                                         if (bannerUploadVersion.current === uploadVersion) setIsUploadingBanner(false);
                                     }
@@ -471,6 +479,12 @@ export const Tournaments = ({ onSelectTournament, user, userProfile, initialCrea
                                 )}
                             </div>
 
+                            {formError && (
+                                <div className="error-banner" role="alert" style={{ background: 'rgba(239, 68, 68, 0.1)', color: 'var(--error)', padding: '10px 12px', borderRadius: '8px', marginTop: '1rem', border: '1px solid var(--error)', fontSize: '0.85rem' }}>
+                                    {formError}
+                                </div>
+                            )}
+
                             <div className="form-actions" style={{ display: 'flex', gap: '12px', marginTop: '2rem' }}>
                                 <Button type="button" variant="secondary" style={{ flex: 1 }} onClick={() => initialCreate ? onBack?.() : setShowCreateForm(false)}>Cancel</Button>
                                 <Button type="submit" style={{ flex: 1 }} disabled={isCreatingTournament}>
@@ -531,16 +545,32 @@ export const Tournaments = ({ onSelectTournament, user, userProfile, initialCrea
                             tournament={tournament}
                             canManage={Boolean(user?.uid && tournament.ownerUid === user.uid)}
                             onClick={() => onSelectTournament(tournament)}
-                            onDelete={async (id) => {
-                                if (window.confirm("Delete this tournament?")) {
-                                    await tournamentsDB.delete(id);
-                                    loadTournaments();
-                                }
-                            }}
+                            onDelete={(id) => setTournamentIdPendingDelete(id)}
                         />
                     ))
                 )}
             </div></>}
+
+            <ConfirmDialog
+                isOpen={Boolean(tournamentIdPendingDelete)}
+                title="Delete Tournament"
+                message="Are you sure you want to delete this tournament? This action cannot be undone."
+                confirmLabel="Delete Tournament"
+                variant="destructive"
+                isProcessing={isDeletingTournament}
+                onCancel={() => setTournamentIdPendingDelete(null)}
+                onConfirm={async () => {
+                    if (!tournamentIdPendingDelete) return;
+                    setIsDeletingTournament(true);
+                    try {
+                        await tournamentsDB.delete(tournamentIdPendingDelete);
+                        setTournamentIdPendingDelete(null);
+                        await loadTournaments();
+                    } finally {
+                        setIsDeletingTournament(false);
+                    }
+                }}
+            />
         </div>
     );
 };

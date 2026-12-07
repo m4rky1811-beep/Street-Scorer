@@ -2,7 +2,8 @@ import React, { useState, useEffect } from 'react';
 import { matchesDB, tournamentsDB, teamsDB, groundsDB, playersDB } from '../utils/db';
 import { syncTournament, syncMatch, syncTeam, fetchTournamentById, fetchPublicMatches } from '../utils/syncService';
 import { calculatePointsTable, generateKnockoutFixtures, generateRoundRobinFixtures, calculateTournamentLeaderboards } from '../utils/tournamentUtils';
-import { Button, Card, EmptyState, TeamAvatar } from '../components/Common';
+import { Button, Card, EmptyState, TeamAvatar, ConfirmDialog } from '../components/Common';
+import { useToast } from '../components/Feedback';
 import { TeamForm } from './Teams';
 import { usePlayerMap } from '../hooks/usePlayers';
 import './Tournaments.css';
@@ -22,6 +23,11 @@ export const TournamentDetail = ({ tournamentId, user, userProfile, onBack, onSt
     const [selectedFixtureForTie, setSelectedFixtureForTie] = useState(null);
     const [showAddFixture, setShowAddFixture] = useState(false);
     const [manualFixture, setManualFixture] = useState({ team1Id: '', team2Id: '', stage: 'GROUP_STAGE', groupName: '', date: '', time: '', venue: '' });
+    const [fixtureIdPendingDelete, setFixtureIdPendingDelete] = useState(null);
+    const [isDeletingFixture, setIsDeletingFixture] = useState(false);
+    const [deleteTournamentOpen, setDeleteTournamentOpen] = useState(false);
+    const [isDeletingTournament, setIsDeletingTournament] = useState(false);
+    const { showToast } = useToast();
     const [leaderboards, setLeaderboards] = useState({ topScorers: [], topWicketTakers: [], mvp: [], fielders: [] });
     const [leaderboardScope, setLeaderboardScope] = useState('bat');
     const [loading, setLoading] = useState(true);
@@ -247,13 +253,13 @@ export const TournamentDetail = ({ tournamentId, user, userProfile, onBack, onSt
         const completedInitialMatches = matches.filter(m => m.stage === initialStage && m.status === 'COMPLETED');
 
         if (completedInitialMatches.length < initialFixtures.length || initialFixtures.length === 0) {
-            alert(`Please complete all ${initialStage === 'LEAGUE' ? 'league' : 'group'} matches before generating ${targetStage.replace('_', ' ')}s.`);
+            showToast(`Please complete all ${initialStage === 'LEAGUE' ? 'league' : 'group'} matches before generating ${targetStage.replace('_', ' ')}s.`, 'warning');
             return;
         }
 
         const knockouts = generateKnockoutFixtures(groupStandings, tournament.format, targetStage);
         if (knockouts.length === 0) {
-            alert(`Error generating ${targetStage.replace('_', ' ')}s. Check if you have enough teams/data for this format.`);
+            showToast(`Error generating ${targetStage.replace('_', ' ')}s. Check if you have enough teams/data for this format.`, 'error');
             return;
         }
 
@@ -272,7 +278,7 @@ export const TournamentDetail = ({ tournamentId, user, userProfile, onBack, onSt
         if (!isOrganizer) return;
         const knockoutMatches = matches.filter(m => m.stage === 'SEMI_FINAL' && m.status === 'COMPLETED');
         if (knockoutMatches.length < 2) {
-            alert("Wait for both Semi-Finals to complete!");
+            showToast("Wait for both Semi-Finals to complete!", 'warning');
             return;
         }
 
@@ -288,7 +294,7 @@ export const TournamentDetail = ({ tournamentId, user, userProfile, onBack, onSt
         });
 
         if (finalists.some(f => !f)) {
-            alert("One or more Semi-Finals resulted in a Tie. Please 'Resolve Tie' before generating the Grand Final.");
+            showToast("One or more Semi-Finals resulted in a Tie. Please 'Resolve Tie' before generating the Grand Final.", 'warning');
             return;
         }
 
@@ -498,13 +504,17 @@ export const TournamentDetail = ({ tournamentId, user, userProfile, onBack, onSt
 
     const isCompleted = tournament.fixtures.length > 0 && matches.length === tournament.fixtures.length && matches.every(m => m.status === 'COMPLETED');
 
-    const handleDeleteFixture = async (fixtureId) => {
+    const handleDeleteFixture = (fixtureId) => {
         if (!isOrganizer) return;
-        if (!window.confirm("Are you sure you want to remove this fixture? Any started (but incomplete) match data for this fixture will also be deleted.")) return;
+        setFixtureIdPendingDelete(fixtureId);
+    };
 
+    const confirmDeleteFixture = async () => {
+        if (!isOrganizer || !fixtureIdPendingDelete) return;
+        setIsDeletingFixture(true);
         try {
             // 1. Remove fixture from tournament
-            const updatedFixtures = tournament.fixtures.filter(f => f.id !== fixtureId);
+            const updatedFixtures = tournament.fixtures.filter(f => f.id !== fixtureIdPendingDelete);
             const updatedTournament = {
                 ...tournament,
                 fixtures: updatedFixtures
@@ -515,16 +525,20 @@ export const TournamentDetail = ({ tournamentId, user, userProfile, onBack, onSt
             // 2. Delete any associated incomplete match records
             // (Completed matches are usually not deletable from here as they have 'completed' class and different UI,
             // but we filter just in case or for started matches)
-            const matchesToDelete = matches.filter(m => m.fixtureId === fixtureId && m.status !== 'COMPLETED');
+            const matchesToDelete = matches.filter(m => m.fixtureId === fixtureIdPendingDelete && m.status !== 'COMPLETED');
             for (const m of matchesToDelete) {
                 await matchesDB.delete(m.id);
             }
+
+            setFixtureIdPendingDelete(null);
 
             // 3. Refresh UI
             await loadData();
         } catch (err) {
             console.error("[TournamentDetail] Delete fixture failed:", err);
-            alert("Failed to delete fixture. Please try again.");
+            showToast("Failed to delete fixture. Please try again.", 'error');
+        } finally {
+            setIsDeletingFixture(false);
         }
     };
 
@@ -796,15 +810,15 @@ export const TournamentDetail = ({ tournamentId, user, userProfile, onBack, onSt
     const handleAddManualFixture = async () => {
         if (!isOrganizer) return;
         if (!manualFixture.team1Id || !manualFixture.team2Id || manualFixture.team1Id === manualFixture.team2Id) {
-            alert("Select two different teams.");
+            showToast("Select two different teams.", 'warning');
             return;
         }
         if (!manualFixture.date) {
-            alert('Choose a date for this match.');
+            showToast('Choose a date for this match.', 'warning');
             return;
         }
         if ((tournament.startDate && manualFixture.date < tournament.startDate) || (tournament.endDate && manualFixture.date > tournament.endDate)) {
-            alert('Choose a match date within the tournament dates.');
+            showToast('Choose a match date within the tournament dates.', 'warning');
             return;
         }
 
@@ -861,7 +875,7 @@ export const TournamentDetail = ({ tournamentId, user, userProfile, onBack, onSt
 
     const handleShare = async () => {
         if (!user && !tournament.ownerUid) {
-            alert("⚠️ Sign In Required: Live sharing requires you to be signed in so the dashboard can be mirrored to the cloud. Please sign in from Settings first!");
+            showToast("Sign In Required: Live sharing requires you to be signed in so the dashboard can be mirrored to the cloud. Please sign in from Settings first.", 'warning');
             return;
         }
 
@@ -889,11 +903,20 @@ export const TournamentDetail = ({ tournamentId, user, userProfile, onBack, onSt
         window.open(`https://wa.me/?text=${encodeURIComponent(message)}`, '_blank');
     };
 
-    const handleDeleteTournament = async () => {
+    const handleDeleteTournament = () => {
         if (!isOrganizer) return;
-        if (window.confirm("Are you sure you want to delete this tournament? All fixtures and stats for this tournament will be lost.")) {
+        setDeleteTournamentOpen(true);
+    };
+
+    const confirmDeleteTournament = async () => {
+        if (!isOrganizer) return;
+        setIsDeletingTournament(true);
+        try {
             await tournamentsDB.delete(tournament.id);
+            setDeleteTournamentOpen(false);
             onBack();
+        } finally {
+            setIsDeletingTournament(false);
         }
     };
 
@@ -1549,6 +1572,28 @@ export const TournamentDetail = ({ tournamentId, user, userProfile, onBack, onSt
                     </Card>
                 </div>
             )}
+
+            <ConfirmDialog
+                isOpen={Boolean(fixtureIdPendingDelete)}
+                title="Remove Fixture"
+                message="Are you sure you want to remove this fixture? Any started (but incomplete) match data for this fixture will also be deleted."
+                confirmLabel="Remove Fixture"
+                variant="destructive"
+                isProcessing={isDeletingFixture}
+                onCancel={() => setFixtureIdPendingDelete(null)}
+                onConfirm={confirmDeleteFixture}
+            />
+
+            <ConfirmDialog
+                isOpen={deleteTournamentOpen}
+                title="Delete Tournament"
+                message="Are you sure you want to delete this tournament? All fixtures and stats for this tournament will be lost."
+                confirmLabel="Delete Tournament"
+                variant="destructive"
+                isProcessing={isDeletingTournament}
+                onCancel={() => setDeleteTournamentOpen(false)}
+                onConfirm={confirmDeleteTournament}
+            />
         </div>
     );
 };

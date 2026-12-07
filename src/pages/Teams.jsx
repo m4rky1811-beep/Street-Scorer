@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { teamsDB, playersDB } from '../utils/db';
-import { Button, Card, Input, EmptyState, TeamAvatar } from '../components/Common';
+import { Button, Card, Input, EmptyState, TeamAvatar, ConfirmDialog } from '../components/Common';
+import { useToast } from '../components/Feedback';
 import { generateId } from '../utils/utils';
 import { usePlayerMap } from '../hooks/usePlayers';
 
@@ -12,6 +13,9 @@ import { lookupRegisteredPlayerByPhone, searchRegisteredPlayerByUsername, search
 export const TeamList = ({ onAddTeam, onEditTeam, onSelectPlayer, selectedTeamId, playerOnly = false, userProfile }) => {
     const [teams, setTeams] = useState([]);
     const [expandedTeamId, setExpandedTeamId] = useState(selectedTeamId || null);
+    const [teamPendingDelete, setTeamPendingDelete] = useState(null);
+    const [isDeletingTeam, setIsDeletingTeam] = useState(false);
+    const { showToast } = useToast();
     const { resolvePlayer, refreshPlayerMap, ensurePlayersLoaded } = usePlayerMap();
 
     const loadTeams = async () => {
@@ -77,27 +81,35 @@ export const TeamList = ({ onAddTeam, onEditTeam, onSelectPlayer, selectedTeamId
 
     const handleEditTeam = (team) => {
         if (!isTeamOwner(team)) {
-            alert("Only the team owner can edit this team.");
+            showToast("Only the team owner can edit this team.", 'error');
             return;
         }
         if (onEditTeam) onEditTeam(team);
     };
 
-    const handleDeleteTeam = async (team) => {
+    const handleDeleteTeam = (team) => {
         if (!isTeamOwner(team)) {
-            alert("Only the team owner can delete this team.");
+            showToast("Only the team owner can delete this team.", 'error');
             return;
         }
-        if (!window.confirm(`Delete "${team.name}"? This cannot be undone.`)) return;
+        setTeamPendingDelete(team);
+    };
+
+    const confirmDeleteTeam = async () => {
+        if (!teamPendingDelete) return;
+        setIsDeletingTeam(true);
         try {
-            await teamsDB.delete(team.id);
-            if (expandedTeamId === team.id) {
+            await teamsDB.delete(teamPendingDelete.id);
+            if (expandedTeamId === teamPendingDelete.id) {
                 setExpandedTeamId(null);
             }
+            setTeamPendingDelete(null);
             await loadTeams();
         } catch (err) {
             console.error("Failed to delete team:", err);
-            alert("Could not delete team: " + err.message);
+            showToast("Could not delete team: " + err.message, 'error');
+        } finally {
+            setIsDeletingTeam(false);
         }
     };
 
@@ -260,6 +272,17 @@ export const TeamList = ({ onAddTeam, onEditTeam, onSelectPlayer, selectedTeamId
                 </div>
             )
             }
+
+            <ConfirmDialog
+                isOpen={Boolean(teamPendingDelete)}
+                title="Delete Team"
+                message={teamPendingDelete ? `Delete "${teamPendingDelete.name}"? This cannot be undone.` : ''}
+                confirmLabel="Delete Team"
+                variant="destructive"
+                isProcessing={isDeletingTeam}
+                onCancel={() => setTeamPendingDelete(null)}
+                onConfirm={confirmDeleteTeam}
+            />
         </div >
     );
 };
@@ -278,6 +301,7 @@ export const TeamForm = ({ onSave, onCancel, teamToEdit = null }) => {
     const [isSaving, setIsSaving] = useState(false);
     const [dbReady, setDbReady] = useState(false);
     const [error, setError] = useState(null);
+    const { showToast } = useToast();
     const [success, setSuccess] = useState(false);
     const [inviteLink, setInviteLink] = useState('');
     const [isGeneratingInvite, setIsGeneratingInvite] = useState(false);
@@ -329,7 +353,7 @@ export const TeamForm = ({ onSave, onCancel, teamToEdit = null }) => {
             setInviteLink(joinUrl);
         } catch (err) {
             console.error("Invite link generation failed:", err);
-            alert(err.message || "Could not generate invite link.");
+            showToast(err.message || "Could not generate invite link.", 'error');
         } finally {
             setIsGeneratingInvite(false);
         }
@@ -343,7 +367,7 @@ export const TeamForm = ({ onSave, onCancel, teamToEdit = null }) => {
             setTimeout(() => setInviteCopied(false), 2000);
         } catch (err) {
             console.error("Copy failed:", err);
-            alert("Could not copy invite link.");
+            showToast("Could not copy invite link.", 'error');
         }
     };
 
@@ -362,7 +386,7 @@ export const TeamForm = ({ onSave, onCancel, teamToEdit = null }) => {
         } catch (err) {
             if (err?.name !== 'AbortError') {
                 console.error("Share failed:", err);
-                alert(err.message || "Could not share invite link.");
+                showToast(err.message || "Could not share invite link.", 'error');
             }
         }
     };
@@ -420,21 +444,22 @@ export const TeamForm = ({ onSave, onCancel, teamToEdit = null }) => {
         if (!file) return;
 
         if (!file.type.startsWith('image/')) {
-            alert('Please select a valid image file.');
+            setError('Please select a valid image file.');
             return;
         }
         if (file.size > 5 * 1024 * 1024) {
-            alert("File is too large. Please select an image under 5MB.");
+            setError("File is too large. Please select an image under 5MB.");
             return;
         }
 
         setIsProcessingImage(true);
+        setError(null);
         try {
             const url = await uploadImage(file, 'teamLogos');
             setLogoUrl(url);
         } catch (error) {
             console.error('Failed to upload image:', error);
-            alert('Failed to upload image. Please try again.');
+            setError('Failed to upload image. Please try again.');
         } finally {
             setIsProcessingImage(false);
         }

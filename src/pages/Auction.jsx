@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { auctionsDB } from '../utils/db';
-import { Button, Card } from '../components/Common';
+import { Button, Card, ConfirmDialog } from '../components/Common';
+import { useToast } from '../components/Feedback';
 import { AuctionSetup } from '../components/Auction/AuctionSetup';
 import { AuctionLive } from '../components/Auction/AuctionLive';
 import { AuctionResults } from '../components/Auction/AuctionResults';
@@ -8,6 +9,9 @@ import { AuctionResults } from '../components/Auction/AuctionResults';
 export const Auction = ({ onHome }) => {
     const [auction, setAuction] = useState(null);
     const [loading, setLoading] = useState(true);
+    const [resetConfirmOpen, setResetConfirmOpen] = useState(false);
+    const [isResetting, setIsResetting] = useState(false);
+    const { showToast } = useToast();
 
     useEffect(() => {
         const loadAuction = async () => {
@@ -92,7 +96,7 @@ export const Auction = ({ onHome }) => {
     const handleReAuction = () => {
         const unsoldPlayers = auction.players.filter(p => p.status === 'UNSOLD');
         if (unsoldPlayers.length === 0) {
-            alert("No unsold players to re-auction!");
+            showToast("No unsold players to re-auction!", 'info');
             return;
         }
 
@@ -112,10 +116,18 @@ export const Auction = ({ onHome }) => {
         });
     };
 
-    const handleReset = async () => {
-        if (window.confirm("Are you sure you want to reset the auction? All progress will be lost.")) {
+    const handleReset = () => {
+        setResetConfirmOpen(true);
+    };
+
+    const confirmResetAuction = async () => {
+        setIsResetting(true);
+        try {
             await auctionsDB.delete();
             setAuction(null);
+            setResetConfirmOpen(false);
+        } finally {
+            setIsResetting(false);
         }
     };
 
@@ -166,6 +178,17 @@ export const Auction = ({ onHome }) => {
                     onReAuction={handleReAuction}
                 />
             )}
+
+            <ConfirmDialog
+                isOpen={resetConfirmOpen}
+                title="Reset Auction"
+                message="Are you sure you want to reset the auction? All progress will be lost."
+                confirmLabel="Reset Auction"
+                variant="destructive"
+                isProcessing={isResetting}
+                onCancel={() => setResetConfirmOpen(false)}
+                onConfirm={confirmResetAuction}
+            />
         </div>
     );
 };

@@ -4,6 +4,8 @@ import { groundsDB, matchesDB, playersDB, teamsDB, tournamentsDB, getScopeEpoch 
 import { fetchPublicGrounds } from '../utils/syncService';
 import { calculateMVPScore } from '../utils/mvpCalculator';
 import { calculatePlayerAchievements } from '../utils/achievementUtils';
+import { ConfirmDialog } from './Common';
+import { useToast } from './Feedback';
 
 const getPlayerIdsFromTeam = (team) => (team?.players || [])
   .map(player => typeof player === 'string' ? player : player?.id)
@@ -51,6 +53,7 @@ export const SideMenu = ({
   user,
   userProfile,
   onStartMatch,
+  onRequireAuth,
   onNavigate,
   activeMatch,
   isPro,
@@ -58,6 +61,7 @@ export const SideMenu = ({
   searchAction,
   onSearchActionHandled
 }) => {
+  const { showToast: showGlobalToast } = useToast();
   const [activeModal, setActiveModal] = useState(null); // 'pro', 'schedule', 'leaderboards', 'achievements', 'grounds', 'records', 'store', 'contact', 'rate'
   const [isMoreExpanded, setIsMoreExpanded] = useState(false);
   const [toastMessage, setToastMessage] = useState(null);
@@ -73,6 +77,7 @@ export const SideMenu = ({
   const [achievementData, setAchievementData] = useState({ loading: false, groups: [] });
   const [openedAchievementId, setOpenedAchievementId] = useState(null);
   const [groundsData, setGroundsData] = useState({ loading: false, items: [] });
+  const [linkedPlayerName, setLinkedPlayerName] = useState('');
   const [openedGroundId, setOpenedGroundId] = useState(null);
   const [editingGroundId, setEditingGroundId] = useState(null);
   const [groundCity, setGroundCity] = useState(userProfile?.city || 'all');
@@ -80,6 +85,8 @@ export const SideMenu = ({
   const [groundForm, setGroundForm] = useState({ name: '', village: '', city: userProfile?.city || '', groundType: '', pitchType: '' });
   const [groundImage, setGroundImage] = useState('');
   const [groundError, setGroundError] = useState('');
+  const [groundPendingDelete, setGroundPendingDelete] = useState(null);
+  const [isDeletingGround, setIsDeletingGround] = useState(false);
 
   const openGrounds = () => {
     setGroundCity('all');
@@ -113,7 +120,7 @@ export const SideMenu = ({
       const teamAPlayers = normalizeRoster(match.teamA);
       const teamBPlayers = normalizeRoster(match.teamB);
       if (teamAPlayers.length < 2 || teamBPlayers.length < 2) {
-        window.alert('Both teams need at least two players before this match can start.');
+        showGlobalToast('Both teams need at least two players before this match can start.', 'warning');
         return;
       }
       setScheduledMatchError('');
@@ -132,7 +139,7 @@ export const SideMenu = ({
       });
     } catch (error) {
       console.error('Failed to prepare scheduled match:', error);
-      window.alert('Could not load this match roster. Please try again.');
+      showGlobalToast('Could not load this match roster. Please try again.', 'error');
     }
   };
 
@@ -473,23 +480,31 @@ export const SideMenu = ({
     setShowAddGround(true);
   };
 
-  const handleDeleteGround = async (ground) => {
+  const handleDeleteGround = (ground) => {
     if (!canManageGround(ground) || !ground.id) return;
-    if (!window.confirm(`Delete "${ground.name}"?`)) return;
+    setGroundPendingDelete(ground);
+  };
+
+  const confirmDeleteGround = async () => {
+    if (!groundPendingDelete || !canManageGround(groundPendingDelete) || !groundPendingDelete.id) return;
+    setIsDeletingGround(true);
     try {
-      await groundsDB.delete(ground.id);
+      await groundsDB.delete(groundPendingDelete.id);
       setGroundsData(current => ({
         ...current,
-        items: current.items.filter(item => item.id !== ground.id)
+        items: current.items.filter(item => item.id !== groundPendingDelete.id)
       }));
-      setOpenedGroundId(current => (current === ground.id ? null : current));
-      if (editingGroundId === ground.id) {
+      setOpenedGroundId(current => (current === groundPendingDelete.id ? null : current));
+      if (editingGroundId === groundPendingDelete.id) {
         resetGroundEditor(userProfile?.city || '');
       }
+      setGroundPendingDelete(null);
       showToast('Ground deleted.');
     } catch (error) {
       console.error('Failed to delete ground:', error);
       setGroundError('Could not delete this ground. Please try again.');
+    } finally {
+      setIsDeletingGround(false);
     }
   };
 
@@ -565,27 +580,46 @@ export const SideMenu = ({
     }
   };
 
-  const copyShareLink = () => {
-    try {
-      navigator.clipboard.writeText(window.location.origin);
-      showToast('App link copied to clipboard! 📋');
-    } catch {
-      showToast('Share link: ' + window.location.origin);
+  const copyShareLink = async () => {
+    if (navigator.clipboard?.writeText) {
+      try {
+        await navigator.clipboard.writeText(window.location.origin);
+        showToast('App link copied to clipboard!');
+        return;
+      } catch {
+        // Fall through to link display
+      }
     }
+    showToast('Share link: ' + window.location.origin);
   };
 
   const handleItemClick = (action) => {
+    const runProtected = (featureName, callback) => {
+      if (user) {
+        callback();
+        return;
+      }
+      onClose();
+      onRequireAuth?.(featureName, callback);
+    };
+
     switch (action) {
       case 'profile':
-        onClose();
-        onNavigate('my-profile');
+        runProtected('Player Profiles & Stats', () => {
+          onClose();
+          onNavigate('my-profile');
+        });
         break;
       case 'upgrade':
-        setActiveModal('pro');
+        runProtected('Pro Upgrade', () => {
+          setActiveModal('pro');
+        });
         break;
       case 'tournament':
-        onClose();
-        onNavigate('tournament-create');
+        runProtected('Tournaments', () => {
+          onClose();
+          onNavigate('tournament-create');
+        });
         break;
       case 'start-match':
         onClose();
@@ -602,31 +636,47 @@ export const SideMenu = ({
         }
         break;
       case 'my-matches':
-        onClose();
-        onNavigate('history');
+        runProtected('My Matches', () => {
+          onClose();
+          onNavigate('history');
+        });
         break;
       case 'my-performance':
-        onClose();
-        onNavigate('my-profile');
+        runProtected('Player Profiles & Stats', () => {
+          onClose();
+          onNavigate('my-profile');
+        });
         break;
       case 'my-teams':
-        onClose();
-        onNavigate('teams');
+        runProtected('Team Management', () => {
+          onClose();
+          onNavigate('teams');
+        });
         break;
       case 'schedule':
-        setActiveModal('schedule');
+        runProtected('Match Schedule', () => {
+          setActiveModal('schedule');
+        });
         break;
       case 'leaderboards':
-        setActiveModal('leaderboards');
+        runProtected('Leaderboards', () => {
+          setActiveModal('leaderboards');
+        });
         break;
       case 'achievements':
-        setActiveModal('achievements');
+        runProtected('Achievements', () => {
+          setActiveModal('achievements');
+        });
         break;
       case 'grounds':
-        openGrounds();
+        runProtected('Grounds Management', () => {
+          openGrounds();
+        });
         break;
       case 'records':
-        setActiveModal('records');
+        runProtected('Statistics & Records', () => {
+          setActiveModal('records');
+        });
         break;
       case 'store':
         setActiveModal('store');
@@ -683,9 +733,22 @@ export const SideMenu = ({
     return () => clearTimeout(timer);
   }, [searchAction, isOpen, onSearchActionHandled]);
 
+  useEffect(() => {
+    let cancelled = false;
+    if (!userProfile?.linkedPlayerId || userProfile?.fullName || user?.displayName) {
+      return undefined;
+    }
+    playersDB.getById(userProfile.linkedPlayerId).then(player => {
+      if (!cancelled && player) {
+        setLinkedPlayerName(player.fullName || player.name || '');
+      }
+    }).catch(() => { });
+    return () => { cancelled = true; };
+  }, [userProfile?.linkedPlayerId, userProfile?.fullName, user?.displayName]);
+
   // Determine user display data
-  const userName = userProfile?.fullName || user?.displayName || 'Dhruv Patel';
-  const userEmail = user?.email || userProfile?.email || 'dhruvpatel@gmail.com';
+  const userName = userProfile?.fullName || userProfile?.name || user?.displayName || linkedPlayerName || (user ? 'Player' : 'Guest');
+  const userEmail = user?.email || userProfile?.email || (userProfile?.username ? `@${userProfile.username}` : '') || (user ? 'Signed in' : 'Guest mode');
   const avatarSrc = userProfile?.profilePhotoUrl || user?.photoURL || '/player-avatar.jpg';
 
   return (
@@ -1786,6 +1849,17 @@ export const SideMenu = ({
           </div>
         </div>
       )}
+
+      <ConfirmDialog
+        isOpen={Boolean(groundPendingDelete)}
+        title="Delete Ground"
+        message={groundPendingDelete ? `Delete "${groundPendingDelete.name}"?` : ''}
+        confirmLabel="Delete Ground"
+        variant="destructive"
+        isProcessing={isDeletingGround}
+        onCancel={() => setGroundPendingDelete(null)}
+        onConfirm={confirmDeleteGround}
+      />
     </>
   );
 };

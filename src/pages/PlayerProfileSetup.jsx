@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { db } from '../firebase';
 import { doc, setDoc, serverTimestamp } from 'firebase/firestore';
 import { Button } from '../components/Common';
+import { useToast } from '../components/Feedback';
 import { uploadImage } from '../utils/uploadImage';
 import { playersDB } from '../utils/db';
 import { generateId } from '../utils/utils';
@@ -12,6 +13,8 @@ export const PlayerProfileSetup = ({ user, initialData, onComplete, onSkip }) =>
     const [step, setStep] = useState(1);
     const [loading, setLoading] = useState(false);
     const [uploadingImage, setUploadingImage] = useState(false);
+    const [formError, setFormError] = useState('');
+    const { showToast } = useToast();
     const [usernameStatus, setUsernameStatus] = useState({ checking: false, message: '', error: '' });
     const [formData, setFormData] = useState({
         fullName: initialData?.fullName || user?.displayName || '',
@@ -63,21 +66,22 @@ export const PlayerProfileSetup = ({ user, initialData, onComplete, onSkip }) =>
     };
 
     const handleSave = async () => {
+        setFormError('');
         if (!formData.fullName || !formData.playerType) {
-            alert("Name and Player Type are required!");
+            setFormError("Name and Player Type are required!");
             return;
         }
 
         const usernameCheck = validateUsername(formData.username);
         if (!usernameCheck.valid) {
-            alert(usernameCheck.error);
+            setFormError(usernameCheck.error);
             setStep(1);
             return;
         }
 
         const normalizedMobile = formData.mobileNumber.replace(/\D/g, '').slice(-10);
         if (formData.mobileNumber && normalizedMobile.length !== 10) {
-            alert("Please enter a valid 10-digit mobile number.");
+            setFormError("Please enter a valid 10-digit mobile number.");
             return;
         }
 
@@ -106,7 +110,7 @@ export const PlayerProfileSetup = ({ user, initialData, onComplete, onSkip }) =>
                 const byPhone = await playersDB.getByPhoneNumber(normalizedMobile);
                 if (byPhone) {
                     if (byPhone.userUid && byPhone.userUid !== user.uid) {
-                        alert("This mobile number is already linked to another player account.");
+                        setFormError("This mobile number is already linked to another player account.");
                         setLoading(false);
                         return;
                     }
@@ -146,7 +150,7 @@ export const PlayerProfileSetup = ({ user, initialData, onComplete, onSkip }) =>
             await playersDB.save({ ...basePlayer, isDirty: 0 }, true);
             const synced = await syncPlayer(basePlayer);
             if (!synced) {
-                alert("Could not sync your player profile to the cloud. Please verify your account and try again.");
+                showToast("Could not sync your player profile to the cloud. Please verify your account and try again.", 'error');
                 setLoading(false);
                 return;
             }
@@ -198,10 +202,10 @@ export const PlayerProfileSetup = ({ user, initialData, onComplete, onSkip }) =>
             console.error("Error saving profile:", error);
             if (error?.message === 'USERNAME_TAKEN') {
                 setUsernameStatus({ checking: false, message: '', error: 'This username is already taken.' });
+                setFormError("That username is already taken. Please choose another.");
                 setStep(1);
-                alert("That username is already taken. Please choose another.");
             } else {
-                alert("Failed to save profile. Please try again.");
+                showToast("Failed to save profile. Please try again.", 'error');
             }
         } finally {
             setLoading(false);
@@ -234,21 +238,22 @@ export const PlayerProfileSetup = ({ user, initialData, onComplete, onSkip }) =>
         if (!file) return;
 
         if (!file.type.startsWith('image/')) {
-            alert('Please select a valid image file.');
+            setFormError('Please select a valid image file.');
             return;
         }
         if (file.size > 5 * 1024 * 1024) {
-            alert('Image must be under 5MB.');
+            setFormError('Image must be under 5MB.');
             return;
         }
 
         setUploadingImage(true);
+        setFormError('');
         try {
             const url = await uploadImage(file, 'profiles');
             setFormData(prev => ({ ...prev, profilePhotoUrl: url }));
         } catch (error) {
             console.error('Failed to save profile:', error);
-            alert('Failed to upload image. Please try again.');
+            showToast('Failed to upload image. Please try again.', 'error');
         } finally {
             setUploadingImage(false);
         }
@@ -362,16 +367,18 @@ export const PlayerProfileSetup = ({ user, initialData, onComplete, onSkip }) =>
                                     rows="4"
                                 />
                             </div>
+                            {formError && <p role="alert" style={{ color: 'var(--error)', fontSize: '0.85rem', marginBottom: '0.75rem' }}>{formError}</p>}
                             <div className="setup-actions">
                                 <Button className="btn-block" onClick={async () => {
+                                    setFormError('');
                                     if (!formData.fullName.trim()) {
-                                        alert("Name is required");
+                                        setFormError("Name is required");
                                         return;
                                     }
                                     const usernameCheck = validateUsername(formData.username);
                                     if (!usernameCheck.valid) {
                                         setUsernameStatus({ checking: false, message: '', error: usernameCheck.error });
-                                        alert(usernameCheck.error);
+                                        setFormError(usernameCheck.error);
                                         return;
                                     }
                                     const available = await handleCheckUsername(usernameCheck.username);
@@ -437,6 +444,7 @@ export const PlayerProfileSetup = ({ user, initialData, onComplete, onSkip }) =>
                                 </div>
                             </div>
 
+                            {formError && <p role="alert" style={{ color: 'var(--error)', fontSize: '0.85rem', marginBottom: '0.75rem' }}>{formError}</p>}
                             <div className="setup-actions">
                                 <Button className="btn-block" onClick={handleSave} disabled={loading}>
                                     {loading ? 'Saving...' : 'Finish & Continue'}

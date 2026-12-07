@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useEffect, useId, useState } from 'react';
 
 export const Button = ({ children, onClick, variant = 'primary', className = '', ...props }) => {
     const baseClass = variant === 'primary' ? 'btn-primary' : 'btn-secondary';
@@ -76,6 +76,110 @@ export const TeamAvatar = ({ name, logoUrl, color, size = '40px', fontSize = '1r
             ) : (
                 <span>{firstWord.charAt(0).toUpperCase()}</span>
             )}
+        </div>
+    );
+};
+
+export const ConfirmDialog = ({
+    isOpen,
+    title = 'Confirm Action',
+    message,
+    confirmLabel = 'Confirm',
+    cancelLabel = 'Cancel',
+    variant = 'default',
+    requiredText = '',
+    inputLabel = '',
+    inputPlaceholder = '',
+    isProcessing = false,
+    onConfirm,
+    onCancel
+}) => {
+    const [typedValue, setTypedValue] = useState('');
+    const titleId = useId();
+    const descId = useId();
+
+    useEffect(() => {
+        setTypedValue('');
+    }, [isOpen, requiredText]);
+
+    useEffect(() => {
+        if (!isOpen) return undefined;
+        const handleKeyDown = (event) => {
+            if (event.key === 'Escape' && !isProcessing) {
+                onCancel?.();
+            }
+        };
+        window.addEventListener('keydown', handleKeyDown);
+        return () => window.removeEventListener('keydown', handleKeyDown);
+    }, [isOpen, isProcessing, onCancel]);
+
+    if (!isOpen) return null;
+
+    const needsTypedMatch = Boolean(requiredText);
+    const canConfirm = !isProcessing && (!needsTypedMatch || typedValue.trim() === requiredText);
+
+    const handleSubmit = (event) => {
+        event.preventDefault();
+        if (!canConfirm) return;
+        onConfirm?.();
+    };
+
+    return (
+        <div
+            className="modal-overlay ss-confirm-overlay"
+            onMouseDown={(event) => {
+                if (event.target === event.currentTarget && !isProcessing) {
+                    onCancel?.();
+                }
+            }}
+        >
+            <Card
+                className="modal-content ss-confirm-dialog"
+                role="dialog"
+                aria-modal="true"
+                aria-labelledby={titleId}
+                aria-describedby={message ? descId : undefined}
+                onClick={(event) => event.stopPropagation()}
+            >
+                <form onSubmit={handleSubmit}>
+                    <h3 id={titleId} className="ss-confirm-title">{title}</h3>
+                    {message && (
+                        <p id={descId} className="ss-confirm-message">{message}</p>
+                    )}
+
+                    {needsTypedMatch && (
+                        <div className="ss-confirm-input-wrap">
+                            <Input
+                                label={inputLabel || `Type ${requiredText} to confirm`}
+                                value={typedValue}
+                                onChange={(event) => setTypedValue(event.target.value)}
+                                placeholder={inputPlaceholder || requiredText}
+                                disabled={isProcessing}
+                                autoFocus
+                            />
+                        </div>
+                    )}
+
+                    <div className="ss-confirm-actions">
+                        <Button
+                            type="button"
+                            variant="secondary"
+                            onClick={() => !isProcessing && onCancel?.()}
+                            disabled={isProcessing}
+                            className="ss-confirm-btn"
+                        >
+                            {cancelLabel}
+                        </Button>
+                        <Button
+                            type="submit"
+                            disabled={!canConfirm}
+                            className={`ss-confirm-btn ${variant === 'destructive' ? 'destructive-btn' : ''}`.trim()}
+                        >
+                            {isProcessing ? 'Processing...' : confirmLabel}
+                        </Button>
+                    </div>
+                </form>
+            </Card>
         </div>
     );
 };

@@ -1,5 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { Card, Button } from './Common';
+import { useToast } from './Feedback';
 import { playersDB, getGuestUnlinkedData, migrateGuestDataToAccount } from '../utils/db';
 import { processSyncQueue } from '../utils/syncQueue';
 import { doc, setDoc, serverTimestamp } from 'firebase/firestore';
@@ -14,6 +15,7 @@ export const MigrationPrompt = ({ user, userProfile, onComplete }) => {
     const [isMigrating, setIsMigrating] = useState(false);
     const [guestPlayers, setGuestPlayers] = useState([]);
     const [selectedPlayerId, setSelectedPlayerId] = useState('');
+    const { showToast } = useToast();
 
     useEffect(() => {
         let mounted = true;
@@ -40,7 +42,7 @@ export const MigrationPrompt = ({ user, userProfile, onComplete }) => {
         try {
             const result = await migrateGuestDataToAccount(user.uid, selectedPlayerId || null);
             if (!result?.ok) {
-                alert("Migration was interrupted because the active account changed. Please try again.");
+                showToast("Migration was interrupted because the active account changed. Please try again.", 'warning');
                 onComplete(null, 'interrupted');
                 return;
             }
@@ -54,11 +56,11 @@ export const MigrationPrompt = ({ user, userProfile, onComplete }) => {
             }
 
             processSyncQueue();
-            alert("Data linked and mirrored to cloud successfully!");
+            showToast("Data linked and mirrored to cloud successfully!", 'success');
             onComplete(result.claimedPlayerId, 'migrated');
         } catch (error) {
             console.error("Local migration error:", error);
-            alert("An error occurred while linking data. Some records might not have been updated.");
+            showToast("An error occurred while linking data. Some records might not have been updated.", 'error');
             onComplete(null, 'interrupted');
         }
     };

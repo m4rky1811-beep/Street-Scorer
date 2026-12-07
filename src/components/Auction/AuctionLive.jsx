@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import { Button, Card } from '../Common';
+import { useToast } from '../Feedback';
 
 const defaultBatting = { innings: 0, runs: 0, balls: 0, fours: 0, sixes: 0, notOuts: 0, highestScore: 0 };
 const defaultBowling = { innings: 0, ballsBowled: 0, wickets: 0 };
@@ -12,13 +13,14 @@ export const AuctionLive = ({ auction, onUpdate, onUndo, onFinish }) => {
     const [highestBidderIndex, setHighestBidderIndex] = useState(null);
     const [bidStack, setBidStack] = useState([]); // Array of { bidderIndex, bidAmount }
     const [showConfetti, setShowConfetti] = useState(false);
+    const { showToast } = useToast();
 
     const handleBid = (teamIndex, amount) => {
         const team = teams[teamIndex];
         const newBid = currentBid + amount;
 
         if (newBid > team.purse) {
-            alert(`${team.name} doesn't have enough purse!`);
+            showToast(`${team.name} doesn't have enough purse!`, 'warning');
             return;
         }
 
@@ -42,7 +44,7 @@ export const AuctionLive = ({ auction, onUpdate, onUndo, onFinish }) => {
 
     const handleSold = () => {
         if (highestBidderIndex === null) {
-            alert("No bids yet! Use 'Unsold' if no one wants to buy.");
+            showToast("No bids yet! Use 'Unsold' if no one wants to buy.", 'warning');
             return;
         }
 

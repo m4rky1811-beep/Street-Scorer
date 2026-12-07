@@ -3,6 +3,7 @@ import { teamsDB, matchesDB, playersDB, initDB, getScopeEpoch } from '../utils/d
 import { Button, Input } from '../components/Common';
 import { generateId } from '../utils/utils';
 import { usePlayerMap } from '../hooks/usePlayers';
+import { useToast } from '../components/Feedback';
 
 const getManualPlayerNames = (value) =>
     value
@@ -33,8 +34,9 @@ const toDateInputValue = (value) => {
 };
 
 export const MatchSetup = ({ onStartMatch, onNavigate, initialData, user, userProfile }) => {
+    const isGuest = !user;
     const [teams, setTeams] = useState([]);
-    const [setupMode, setSetupMode] = useState(initialData?.team1?.id && initialData?.team2?.id ? 'saved' : 'quick');
+    const [setupMode, setSetupMode] = useState(!user ? 'quick' : (initialData?.team1?.id && initialData?.team2?.id ? 'saved' : 'quick'));
     const [selectedTeamA, setSelectedTeamA] = useState(initialData?.team1?.id || '');
     const [selectedTeamB, setSelectedTeamB] = useState(initialData?.team2?.id || '');
     const [quickTeamA, setQuickTeamA] = useState(() => ({
@@ -65,9 +67,20 @@ export const MatchSetup = ({ onStartMatch, onNavigate, initialData, user, userPr
     const [startingMatch, setStartingMatch] = useState(false);
     const [currentStep, setCurrentStep] = useState(0);
     const [stepError, setStepError] = useState('');
+    const { showToast } = useToast();
     const { resolvePlayers, ensurePlayersLoaded } = usePlayerMap();
 
     useEffect(() => {
+        if (!user && setupMode !== 'quick') {
+            setSetupMode('quick');
+        }
+    }, [user, setupMode]);
+
+    useEffect(() => {
+        if (!user) {
+            setTeams([]);
+            return;
+        }
         teamsDB.getAll().then(allTeams => {
             const loadedTeams = allTeams || [];
             const tournamentTeams = [initialData?.team1, initialData?.team2].filter(Boolean);
@@ -80,7 +93,7 @@ export const MatchSetup = ({ onStartMatch, onNavigate, initialData, user, userPr
                 ensurePlayersLoaded(mergedTeams.flatMap(t => t.players || [])).catch(() => { });
             }
         });
-    }, [ensurePlayersLoaded]);
+    }, [user, ensurePlayersLoaded]);
 
     useEffect(() => {
         if (!isTournamentSetup || tournamentXIInitializedRef.current || !savedTeamA || !savedTeamB) return;
@@ -159,15 +172,15 @@ export const MatchSetup = ({ onStartMatch, onNavigate, initialData, user, userPr
         const nameB = quickTeamB.name.trim();
 
         if (!nameA || !nameB) {
-            alert("Please enter both team names.");
+            setStepError("Please enter both team names.");
             return false;
         }
         if (nameA.toLowerCase() === nameB.toLowerCase()) {
-            alert("Please enter two different team names.");
+            setStepError("Please enter two different team names.");
             return false;
         }
         if (quickPlayersA.length < 2 || quickPlayersB.length < 2) {
-            alert("Each quick team needs at least 2 players.");
+            setStepError("Each quick team needs at least 2 players.");
             return false;
         }
         return true;
@@ -222,7 +235,7 @@ export const MatchSetup = ({ onStartMatch, onNavigate, initialData, user, userPr
 
         if (setupMode === 'saved') {
             if (!selectedTeamA || !selectedTeamB || selectedTeamA === selectedTeamB) {
-                alert("Please select two different teams.");
+                setStepError("Please select two different teams.");
                 return;
             }
         } else if (!validateQuickTeams()) {
@@ -231,33 +244,34 @@ export const MatchSetup = ({ onStartMatch, onNavigate, initialData, user, userPr
 
         const numericOvers = Number(overs);
         if (!Number.isSafeInteger(numericOvers) || numericOvers < 1) {
-            alert("Please enter a valid whole number of overs (at least 1).");
+            setStepError("Please enter a valid whole number of overs (at least 1).");
             return;
         }
 
         if (!isTournamentSetup && (!matchDate || !startTime || !venue.trim() || !ballType)) {
-            alert('Please enter the match date, start time, ground / venue, and ball type.');
+            setStepError('Please enter the match date, start time, ground / venue, and ball type.');
             return;
         }
 
         if (isTournamentSetup && (selectedXI.A.length < 2 || selectedXI.B.length < 2)) {
-            alert('Select at least two players for each team.');
+            setStepError('Select at least two players for each team.');
             return;
         }
 
         if (!isTournamentSetup && !scheduleOnly && (!selectedStriker || !selectedNonStriker || selectedStriker === selectedNonStriker)) {
-            alert("Please select two different opening batsmen.");
+            setStepError("Please select two different opening batsmen.");
             return;
         }
 
         if (!teamA || (teamA.players || []).length < 2) {
-            alert(`Validation Failure: ${teamA?.name || 'Team A'} must have at least 2 players.`);
+            setStepError(`Validation Failure: ${teamA?.name || 'Team A'} must have at least 2 players.`);
             return;
         }
         if (!teamB || (teamB.players || []).length < 2) {
-            alert(`Validation Failure: ${teamB?.name || 'Team B'} must have at least 2 players.`);
+            setStepError(`Validation Failure: ${teamB?.name || 'Team B'} must have at least 2 players.`);
             return;
         }
+        setStepError('');
 
         const startEpoch = getScopeEpoch();
         isSubmittingRef.current = true;
@@ -315,7 +329,7 @@ export const MatchSetup = ({ onStartMatch, onNavigate, initialData, user, userPr
                 quickPlayerIdMap = quickTeams.quickPlayerIdMap;
             }
 
-            const scheduledByPlayer = await playersDB.resolveForUser(user, userProfile);
+            const scheduledByPlayer = user ? await playersDB.resolveForUser(user, userProfile) : null;
             if (getScopeEpoch() !== startEpoch) {
                 isSubmittingRef.current = false;
                 setStartingMatch(false);
@@ -413,7 +427,7 @@ export const MatchSetup = ({ onStartMatch, onNavigate, initialData, user, userPr
             }
 
             if (scheduleOnly) {
-                window.alert('Match scheduled. Find it under Matches > Upcoming.');
+                showToast('Match scheduled. Find it under Matches > Upcoming.', 'success');
                 if (onNavigate) onNavigate('history');
             } else {
                 const { trackEvent, ANALYTICS_EVENTS } = await import('../utils/analytics');
@@ -427,7 +441,7 @@ export const MatchSetup = ({ onStartMatch, onNavigate, initialData, user, userPr
             }
         } catch (error) {
             console.error('Failed to save match:', error);
-            window.alert('Could not save match. Please try again.');
+            showToast('Could not save match. Please try again.', 'error');
             isSubmittingRef.current = false;
             setStartingMatch(false);
         }
@@ -702,7 +716,7 @@ export const MatchSetup = ({ onStartMatch, onNavigate, initialData, user, userPr
 
                 {currentStep < 2 && (
                     <>
-                        {currentStep === 0 && (
+                        {currentStep === 0 && !isGuest && (
                             <div className="match-setup-mode-switch" role="group" aria-label="Team setup mode">
                                 <button
                                     type="button"

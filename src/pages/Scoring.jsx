@@ -1,6 +1,6 @@
 import React from 'react';
 import { useScoreboard } from '../hooks/useScoreboard';
-import { Button } from '../components/Common';
+import { Button, ConfirmDialog } from '../components/Common';
 import { usePlayerMap } from '../hooks/usePlayers';
 import { calculateWinProbability } from '../utils/matchInsights';
 
@@ -30,6 +30,8 @@ export const ScoringDashboard = ({ initialMatch, onUpdateMatch }) => {
     const [wicketPickerOpen, setWicketPickerOpen] = React.useState(false);
     const [wicketTrigger, setWicketTrigger] = React.useState(null);
     const [wicketExtraPrompt, setWicketExtraPrompt] = React.useState(null);
+    const [abandonConfirmOpen, setAbandonConfirmOpen] = React.useState(false);
+    const [isAbandoning, setIsAbandoning] = React.useState(false);
 
     const { resolvePlayer, resolvePlayers, ensurePlayersLoaded } = usePlayerMap();
     const lastActionTime = React.useRef(0);
@@ -118,6 +120,27 @@ export const ScoringDashboard = ({ initialMatch, onUpdateMatch }) => {
     const winProbability = calculateWinProbability(match);
     const bowlingTeam = innings.bowlingTeamId === match.teamA?.id ? match.teamA : match.teamB;
     const fieldingPlayers = bowlingTeam ? getResolvedPlayers(bowlingTeam) : [];
+
+    // Group deliveries into overs (6 legal balls each; WD and NB do not count as legal deliveries)
+    const recentOverGroups = (() => {
+        const groups = [];
+        let current = [];
+        let legalInOver = 0;
+        (innings.balls || []).forEach((ball, index) => {
+            current.push({ ball, index });
+            const isLegal = ball.extraType !== 'WD' && ball.extraType !== 'NB';
+            if (isLegal) {
+                legalInOver += 1;
+                if (legalInOver === 6) {
+                    groups.push(current);
+                    current = [];
+                    legalInOver = 0;
+                }
+            }
+        });
+        if (current.length > 0) groups.push(current);
+        return groups.slice(-4);
+    })();
 
     const triggerAnimation = (type) => {
         setActiveAnimation({ type, id: Date.now() });
@@ -286,14 +309,17 @@ export const ScoringDashboard = ({ initialMatch, onUpdateMatch }) => {
                             <span className="score-wickets">{innings.totalWickets}</span>
                         </div>
                         <div className="neo-over-readout">
-                            <p className="neo-metric-value">{overStr}</p>
+                            <p className="neo-metric-value">
+                                {overStr}
+                                {match.oversPerInnings ? <span className="neo-over-max"> / {match.oversPerInnings}</span> : null}
+                            </p>
                             <p className="neo-metric-label">OVERS</p>
                         </div>
                     </div>
 
                     <div className="neo-score-stats">
                         <div className="neo-score-stat"><span className="neo-metric-label">CRR</span><span className="neo-metric-value">{crr}</span></div>
-                        <div className="neo-score-stat"><span className="neo-metric-label">PARTNERSHIP</span><span className="neo-metric-value">{partnershipRuns}</span></div>
+                        {isSecondInnings && <div className="neo-score-stat"><span className="neo-metric-label">TARGET</span><span className="neo-metric-value">{targetScore}</span></div>}
                         {isSecondInnings && <div className="neo-score-stat"><span className="neo-metric-label">NEED</span><span className="neo-metric-value">{runsNeeded}</span></div>}
                         {isSecondInnings && ballsRemaining > 0 && <div className="neo-score-stat"><span className="neo-metric-label">RRR</span><span className="neo-metric-value">{reqRate}</span></div>}
                     </div>
@@ -315,45 +341,67 @@ export const ScoringDashboard = ({ initialMatch, onUpdateMatch }) => {
 
                 <div className="recent-balls-parent neo-balls-wrap">
                     <div className="recent-balls-strip neo-balls-strip" ref={ballsStripRef}>
-                        {innings.balls.length === 0 ? (
+                        {recentOverGroups.length === 0 ? (
                             <p className="neo-empty">Waiting for first ball...</p>
                         ) : (
-                            innings.balls.slice(-24).map((ball, idx) => (
-                                <div
-                                    key={idx}
-                                    className={`ball-circle neo-ball ${ball.isWicket ? 'neo-ball-w' : ''} ${ball.runs === 4 ? 'neo-ball-4' : ''} ${ball.runs === 6 ? 'neo-ball-6' : ''}`}
-                                >
-                                    {ball.isWicket ? 'W' : (ball.extraType && ball.extraType !== 'NONE' ? `${ball.runs}${ball.extraType.toLowerCase().charAt(0)}` : ball.runs)}
-                                </div>
+                            recentOverGroups.map((overBalls, groupIdx) => (
+                                <React.Fragment key={groupIdx}>
+                                    {groupIdx > 0 && <span className="neo-over-divider" aria-hidden="true" />}
+                                    <div className="neo-over-group">
+                                        {overBalls.map(({ ball, index }) => {
+                                            const isExtra = ball.extraType && ball.extraType !== 'NONE';
+                                            const label = ball.isWicket ? 'W' : (isExtra ? `${ball.runs}${ball.extraType.toLowerCase().charAt(0)}` : ball.runs);
+                                            return (
+                                                <div
+                                                    key={index}
+                                                    className={`ball-circle neo-ball ${ball.isWicket ? 'neo-ball-w' : ''} ${!isExtra && ball.runs === 4 ? 'neo-ball-4' : ''} ${!isExtra && ball.runs === 6 ? 'neo-ball-6' : ''} ${isExtra && !ball.isWicket ? 'neo-ball-extra' : ''}`}
+                                                >
+                                                    {label}
+                                                </div>
+                                            );
+                                        })}
+                                    </div>
+                                </React.Fragment>
                             ))
                         )}
                     </div>
                 </div>
 
                 <div className="neo-player-rows">
-                    <div className={`neo-player-row ${innings.strikerId ? 'active' : ''}`} onClick={() => !innings.strikerId && setBatsmanSelector('striker')}>
-                        <div>
+                    <div className={`neo-player-row neo-batter-card ${innings.strikerId ? 'active' : ''}`} onClick={() => !innings.strikerId && setBatsmanSelector('striker')}>
+                        <div className="neo-batter-top">
                             <span className="neo-row-name">{striker ? getStatDisplayName(striker, currentBattingTeam) : 'Select Striker'}</span>
-                            {innings.strikerId && <span style={{ marginLeft: '4px', color: 'var(--primary)', fontSize: '0.75rem', fontWeight: 700 }}>*</span>}
+                            {innings.strikerId && <span className="neo-strike-badge">STRIKE</span>}
                         </div>
-                        <span className="neo-row-stats">{striker ? `${striker.runs} (${striker.balls})` : '-'}</span>
+                        <div className="neo-batter-bottom">
+                            <span className="neo-row-stats">{striker ? `${striker.runs} (${striker.balls})` : '-'}</span>
+                            {striker && <span className="neo-batter-meta">{striker.fours || 0}×4 · {striker.sixes || 0}×6</span>}
+                        </div>
                     </div>
 
-                    <div className="neo-player-row" onClick={() => !innings.nonStrikerId && setBatsmanSelector('nonStriker')}>
-                        <span className="neo-row-name">{nonStriker ? getStatDisplayName(nonStriker, currentBattingTeam) : 'Select Non-Striker'}</span>
-                        <span className="neo-row-stats">{nonStriker ? `${nonStriker.runs} (${nonStriker.balls})` : '-'}</span>
+                    <div className="neo-player-row neo-batter-card neo-batter-inactive" onClick={() => !innings.nonStrikerId && setBatsmanSelector('nonStriker')}>
+                        <div className="neo-batter-top">
+                            <span className="neo-row-name">{nonStriker ? getStatDisplayName(nonStriker, currentBattingTeam) : 'Select Non-Striker'}</span>
+                        </div>
+                        <div className="neo-batter-bottom">
+                            <span className="neo-row-stats">{nonStriker ? `${nonStriker.runs} (${nonStriker.balls})` : '-'}</span>
+                            {nonStriker && <span className="neo-batter-meta">{nonStriker.fours || 0}×4 · {nonStriker.sixes || 0}×6</span>}
+                        </div>
                     </div>
 
                     <div className="neo-partnership-line">
-                        Partnership {partnershipRuns} runs · {partnershipBalls} balls
+                        Partnership: <strong>{partnershipRuns}</strong> runs ({partnershipBalls} balls)
                     </div>
 
                     <div className="neo-player-row neo-bowler-row">
                         <div className="neo-bowler-name-group">
+                            <span className="neo-bowler-tag">BOWLER</span>
                             <span className="neo-row-name">{bowler ? getStatDisplayName(bowler, bowlingTeam) : 'No Bowler'}</span>
-                            <Button variant="secondary" onClick={() => setBowlerSelector(true)} className="neo-change-btn">CHANGE</Button>
                         </div>
-                        <span className="neo-row-stats">{bowler ? `${bowler.wickets}-${bowler.runs} (${bowler.overs})` : '-'}</span>
+                        <div className="neo-bowler-right">
+                            <span className="neo-row-stats">{bowler ? `${bowler.wickets}-${bowler.runs} (${bowler.overs})` : '-'}</span>
+                            <Button variant="secondary" onClick={() => setBowlerSelector(true)} className="neo-change-btn">Change</Button>
+                        </div>
                     </div>
                 </div>
             </div>
@@ -379,24 +427,22 @@ export const ScoringDashboard = ({ initialMatch, onUpdateMatch }) => {
                                 { label: 'NB', mode: 'NB' },
                                 { label: 'BY', mode: 'BY' },
                                 { label: 'LB', mode: 'LB' },
-                                { label: 'OUT', val: 'WICKET' },
-                                { label: 'UNDO', action: 'UNDO' }
+                                { label: 'OUT', val: 'WICKET' }
                             ].map((btn) => {
                                 const isWicket = btn.val === 'WICKET';
                                 const isBoundary = btn.val === 4 || btn.val === 6;
                                 const isMode = !!btn.mode;
-                                const isAction = !!btn.action;
 
                                 return (
                                     <button
                                         key={btn.label}
+                                        type="button"
                                         onClick={() => {
                                             if (isMode) setKeypadMode(btn.mode);
-                                            else if (isAction && btn.action === 'UNDO') undoLastBall();
                                             else if (isWicket) initiateWicketFlow();
                                             else handleAddBall(btn.val);
                                         }}
-                                        className={`neo-key-btn ${isBoundary ? 'neo-key-boundary' : ''} ${isWicket ? 'neo-key-out' : ''} ${isAction ? 'neo-key-action' : ''} ${btn.mode === 'BY' ? 'neo-key-by' : ''} ${btn.mode === 'LB' ? 'neo-key-lb' : ''}`}
+                                        className={`neo-key-btn ${isBoundary ? 'neo-key-boundary' : ''} ${isWicket ? 'neo-key-out' : ''} ${isMode ? 'neo-key-extra-trigger' : ''} ${btn.mode === 'BY' ? 'neo-key-by' : ''} ${btn.mode === 'LB' ? 'neo-key-lb' : ''}`}
                                         style={{ opacity: (!innings.currentBowlerId || match.status === 'COMPLETED') ? 0.4 : 1 }}
                                     >
                                         {btn.label}
@@ -411,6 +457,7 @@ export const ScoringDashboard = ({ initialMatch, onUpdateMatch }) => {
                             ].map((btn, i) => (
                                 <button
                                     key={i}
+                                    type="button"
                                     onClick={() => {
                                         if (btn.mode) setKeypadMode('STANDARD');
                                         else {
@@ -418,7 +465,7 @@ export const ScoringDashboard = ({ initialMatch, onUpdateMatch }) => {
                                             setKeypadMode('STANDARD');
                                         }
                                     }}
-                                    className={`neo-key-btn ${btn.mode ? '' : 'neo-key-extra'}`}
+                                    className={`neo-key-btn ${btn.mode ? 'neo-key-action' : 'neo-key-extra'}`}
                                 >
                                     {btn.label}
                                 </button>
@@ -428,18 +475,20 @@ export const ScoringDashboard = ({ initialMatch, onUpdateMatch }) => {
                 </div>
 
                 <div className="neo-bottom-actions">
+                    <Button
+                        variant="secondary"
+                        onClick={undoLastBall}
+                        disabled={match.status === 'COMPLETED'}
+                        className="neo-bottom-btn neo-bottom-undo"
+                    >
+                        <span className="neo-bottom-icon" aria-hidden="true">↩</span>
+                        <span>UNDO</span>
+                    </Button>
                     <Button variant="secondary" onClick={swapBatsmen} className="neo-bottom-btn">
                         <span className="neo-bottom-icon" aria-hidden="true">↔</span>
                         <span>SWAP</span>
                     </Button>
-                    <Button variant="secondary" onClick={async () => {
-                        if (window.confirm('Abandon match?')) {
-                            const { matchesDB } = await import('../utils/db');
-                            const updatedMatch = { ...match, status: 'COMPLETED', result: 'No Result (Abandoned)', winnerId: 'NO_RESULT', winnerName: 'No Result', completedAt: Date.now() };
-                            if (onUpdateMatch) onUpdateMatch(updatedMatch);
-                            await matchesDB.save(updatedMatch);
-                        }
-                    }} className="neo-bottom-btn neo-bottom-warning">
+                    <Button variant="secondary" onClick={() => setAbandonConfirmOpen(true)} className="neo-bottom-btn neo-bottom-warning">
                         <span className="neo-bottom-icon" aria-hidden="true">!</span>
                         <span>ABANDON</span>
                     </Button>
@@ -451,6 +500,28 @@ export const ScoringDashboard = ({ initialMatch, onUpdateMatch }) => {
                     Match is completed (Scoring locked)
                 </p>
             )}
+
+            <ConfirmDialog
+                isOpen={abandonConfirmOpen}
+                title="Abandon Match"
+                message="Are you sure you want to abandon this match? It will be marked as completed with No Result."
+                confirmLabel="Abandon Match"
+                variant="destructive"
+                isProcessing={isAbandoning}
+                onCancel={() => setAbandonConfirmOpen(false)}
+                onConfirm={async () => {
+                    setIsAbandoning(true);
+                    try {
+                        const { matchesDB } = await import('../utils/db');
+                        const updatedMatch = { ...match, status: 'COMPLETED', result: 'No Result (Abandoned)', winnerId: 'NO_RESULT', winnerName: 'No Result', completedAt: Date.now() };
+                        if (onUpdateMatch) onUpdateMatch(updatedMatch);
+                        await matchesDB.save(updatedMatch);
+                        setAbandonConfirmOpen(false);
+                    } finally {
+                        setIsAbandoning(false);
+                    }
+                }}
+            />
 
             {/* Custom Free Hit & No-Ball Prompts */}
             {pendingWicketPrompt && (

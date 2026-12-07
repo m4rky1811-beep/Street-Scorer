@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import { createEmailAccount, saveSignupDetails, sendPasswordReset, signInWithEmail, signInWithGoogle } from '../utils/authService';
 
-export const SignIn = ({ onComplete, onJoinWithCode, fullScreen = false }) => {
+export const SignIn = ({ onComplete, onJoinWithCode, onContinueAsGuest, fullScreen = false }) => {
     const [isCreatingAccount, setIsCreatingAccount] = useState(false);
     const [fullName, setFullName] = useState('');
     const [dob, setDob] = useState('');
@@ -94,9 +94,22 @@ export const SignIn = ({ onComplete, onJoinWithCode, fullScreen = false }) => {
 
             <section style={cardStyle} aria-labelledby="sign-in-title">
                 <h2 id="sign-in-title" style={{ margin: '0 0 .35rem', fontSize: '1.05rem', color: '#050505' }}>{isCreatingAccount ? 'Create your account' : 'Sign in'}</h2>
-                <p style={{ margin: '0 0 1rem', color: '#334155', fontSize: '.84rem', lineHeight: 1.5 }}>
+                <p style={{ margin: '0 0 12px', color: '#334155', fontSize: '.84rem', lineHeight: 1.5 }}>
                     {isCreatingAccount ? 'Start scoring matches and saving live stats.' : 'Save matches, sync live scorecards, and track stats.'}
                 </p>
+
+                {onContinueAsGuest && (
+                    <div style={{ marginBottom: 12 }}>
+                        <button
+                            type="button"
+                            onClick={onContinueAsGuest}
+                            disabled={busy}
+                            style={{ ...secondaryButtonStyle, border: '1px solid #d5dbd2', color: '#00542d' }}
+                        >
+                            Continue as Guest (Quick Match)
+                        </button>
+                    </div>
+                )}
 
                 <form onSubmit={handleSubmit} style={{ display: 'grid', gap: 10 }}>
                     {isCreatingAccount && <>

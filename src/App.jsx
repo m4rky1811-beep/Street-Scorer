@@ -18,6 +18,8 @@ import { JoinTeam } from './pages/JoinTeam';
 import { SignIn } from './pages/SignIn';
 import { AppTour } from './components/AppTour';
 import { MigrationPrompt } from './components/MigrationPrompt';
+import { ConfirmDialog } from './components/Common';
+import { useToast } from './components/Feedback';
 import { SideMenu } from './components/SideMenu';
 import { matchesDB, playersDB, teamsDB, tournamentsDB, mergeUserData, initDB, setDatabaseScope, recoverLegacyAccountData, getGuestUnlinkedData } from './utils/db';
 import { subscribeToAuthChanges } from './utils/authService';
@@ -81,6 +83,7 @@ function App() {
   };
 
   const [isSearchOpen, setIsSearchOpen] = useState(false);
+  const { showToast } = useToast();
   const [searchQuery, setSearchQuery] = useState('');
   const [searchItems, setSearchItems] = useState([]);
   const [searchLoading, setSearchLoading] = useState(false);
@@ -133,15 +136,21 @@ function App() {
       setSideMenuSearchAction(result.action);
       setIsSideMenuOpen(true);
     } else if (result.type === 'Player') {
-      setViewedPlayerId(result.item.id);
-      setCurrentScreen('player-profile');
+      requireAuth('Player Profiles & Stats', () => {
+        setViewedPlayerId(result.item.id);
+        setCurrentScreen('player-profile');
+      });
     } else if (result.type === 'Team') {
-      setSearchTeamId(result.item.id);
-      setTeamsForCurrentPlayer(false);
-      setCurrentScreen('teams');
+      requireAuth('Team Management', () => {
+        setSearchTeamId(result.item.id);
+        setTeamsForCurrentPlayer(false);
+        setCurrentScreen('teams');
+      });
     } else if (result.type === 'Tournament') {
-      setSelectedTournament(result.item);
-      setCurrentScreen('tournament-detail');
+      requireAuth('Tournaments', () => {
+        setSelectedTournament(result.item);
+        setCurrentScreen('tournament-detail');
+      });
     } else {
       setViewedMatch(result.item);
       setSelectedTeamId(null);
@@ -150,6 +159,10 @@ function App() {
   };
 
   const handleNotificationClick = async () => {
+    if (!user) {
+      requireAuth('Scheduled Matches');
+      return;
+    }
     try {
       await initDB();
       const [matches, tournaments, teams] = await Promise.all([matchesDB.getAll(), tournamentsDB.getAll(), teamsDB.getAll()]);
@@ -199,14 +212,14 @@ function App() {
         }))
         .sort((a, b) => new Date(a.date || 0) - new Date(b.date || 0));
       if (!upcoming.length) {
-        window.alert(player ? `No upcoming matches are scheduled for ${player.name}.` : 'Link your player profile to see your scheduled matches.');
+        showToast(player ? `No upcoming matches are scheduled for ${player.name}.` : 'Link your player profile to see your scheduled matches.', 'info');
         return;
       }
       setScheduledNotifications(upcoming);
       setShowScheduledNotifications(true);
     } catch (error) {
       console.error('Could not load scheduled match notifications:', error);
-      window.alert('Could not load scheduled matches. Please try again.');
+      showToast('Could not load scheduled matches. Please try again.', 'error');
     }
   };
   const [joinData, setJoinData] = useState(initialJoinData);
@@ -220,8 +233,17 @@ function App() {
   const [editingTeam, setEditingTeam] = useState(null);
   const [selectedTeamId, setSelectedTeamId] = useState(null);
   const [tournamentMatchData, setTournamentMatchData] = useState(null);
+  const GUEST_MODE_STORAGE_KEY = 'streetscorer_guest_mode';
   const [user, setUser] = useState(null);
+  const [isGuestMode, setIsGuestMode] = useState(() => {
+    try {
+      return localStorage.getItem('streetscorer_guest_mode') === 'true';
+    } catch {
+      return false;
+    }
+  });
   const [authInitialized, setAuthInitialized] = useState(false);
+  const [authPromptFeature, setAuthPromptFeature] = useState(null);
   const [pendingMigration, setPendingMigration] = useState(false);
   const [recentMatches, setRecentMatches] = useState([]);
   const [historyViewMode, setHistoryViewMode] = useState('area');
@@ -312,6 +334,7 @@ function App() {
         const completed = (allMatches || [])
           .filter(match => {
             if (match.status !== 'COMPLETED') return false;
+            if (!user && !match.ownerUid) return true;
             if (user?.uid && match.ownerUid === user.uid) return true;
             if (!playerId) return false;
             return (match.innings || []).some(innings => {
@@ -357,7 +380,7 @@ function App() {
             setSelectedTeamId(sharedMatch.teamA?.id || sharedMatch.teamB?.id || null);
             setCurrentScreen(['LIVE', 'SCHEDULED', 'UPCOMING'].includes(sharedMatch.status) ? 'scorecard' : 'match-summary');
           } else {
-            window.alert("Shared match could not be loaded.");
+            showToast("Shared match could not be loaded.", 'error');
           }
         }
       } catch (error) {
@@ -443,6 +466,12 @@ function App() {
 
       if (authUser) {
         try {
+          localStorage.removeItem(GUEST_MODE_STORAGE_KEY);
+        } catch {
+          // Ignore storage errors
+        }
+        setIsGuestMode(false);
+        try {
           const userRef = doc(db, 'users', authUser.uid);
           const userSnap = await getDoc(userRef);
           if (seq !== authSeqRef.current) return;
@@ -506,6 +535,14 @@ function App() {
           }
         }
       } else {
+        if (isAccountChange) {
+          try {
+            localStorage.removeItem(GUEST_MODE_STORAGE_KEY);
+          } catch {
+            // Ignore storage errors
+          }
+          setIsGuestMode(false);
+        }
         setProfileStatus('complete'); // Reset for non-logged in users
         setUserProfile(null);
       }
@@ -555,23 +592,64 @@ function App() {
     }} />
   );
 
+  const RESTRICTED_SCREEN_LABELS = {
+    tournaments: 'Tournaments',
+    'tournament-create': 'Tournaments',
+    'tournament-detail': 'Tournaments',
+    teams: 'Team Management',
+    'team-form': 'Team Management',
+    'my-profile': 'Player Profiles & Stats',
+    'player-profile-setup': 'Player Profiles & Stats',
+    'player-profile': 'Player Profiles & Stats',
+    'my-matches': 'My Matches',
+    auction: 'Auction'
+  };
+
+  const requireAuth = (featureName, action) => {
+    if (user) {
+      action?.();
+      return true;
+    }
+    setAuthPromptFeature(featureName);
+    return false;
+  };
+
+  const navigateScreen = (screen) => {
+    if (!user && RESTRICTED_SCREEN_LABELS[screen]) {
+      setAuthPromptFeature(RESTRICTED_SCREEN_LABELS[screen]);
+      return;
+    }
+    setCurrentScreen(screen);
+  };
+
+  const enterGuestMode = () => {
+    try {
+      localStorage.setItem(GUEST_MODE_STORAGE_KEY, 'true');
+    } catch (error) {
+      console.warn('Could not persist guest mode:', error);
+    }
+    setIsGuestMode(true);
+    setCurrentScreen(joinData ? 'join-team' : 'welcome');
+  };
+
   const renderScreen = () => {
-    switch (currentScreen) {
+    const effectiveScreen = (!user && RESTRICTED_SCREEN_LABELS[currentScreen]) ? 'welcome' : currentScreen;
+    switch (effectiveScreen) {
     case 'sign-in':
       return <SignIn onComplete={() => {
         setCurrentScreen(joinData ? 'join-team' : 'welcome');
       }} onJoinWithCode={invite => {
         setJoinData(invite);
         setCurrentScreen('join-team');
-      }} />;
+      }} onContinueAsGuest={enterGuestMode} />;
     case 'welcome': {
         const isEntryMode = !activeMatch || activeMatch.status !== 'LIVE';
         const actionItems = [
-          { title: 'Tournaments', subtitle: 'Local Leagues', icon: '🏆', color: '#00C853', onClick: () => setCurrentScreen('tournaments') },
-          { title: 'My Matches', subtitle: 'History & Logs', icon: '📅', color: '#FF7043', onClick: () => setCurrentScreen('my-matches') },
-          { title: 'My Teams', subtitle: 'Roster & Stats', icon: '👥', color: '#8B5CF6', onClick: () => setCurrentScreen('teams') },
-          { title: 'Stats & Performance', subtitle: 'Player Analytics', icon: '📊', color: '#3B82F6', onClick: () => setCurrentScreen('my-profile') },
-          { title: 'Grounds', subtitle: 'Venues & Turfs', icon: '📍', color: '#0E7A3D', onClick: () => setSideMenuSearchAction('grounds') }
+          { title: 'Tournaments', subtitle: 'Local Leagues', icon: '🏆', color: '#00C853', onClick: () => navigateScreen('tournaments') },
+          { title: 'My Matches', subtitle: 'History & Logs', icon: '📅', color: '#FF7043', onClick: () => navigateScreen('my-matches') },
+          { title: 'My Teams', subtitle: 'Roster & Stats', icon: '👥', color: '#8B5CF6', onClick: () => requireAuth('Team Management', () => { setTeamsForCurrentPlayer(true); setCurrentScreen('teams'); }) },
+          { title: 'Stats & Performance', subtitle: 'Player Analytics', icon: '📊', color: '#3B82F6', onClick: () => navigateScreen('my-profile') },
+          { title: 'Grounds', subtitle: 'Venues & Turfs', icon: '📍', color: '#0E7A3D', onClick: () => requireAuth('Grounds Management', () => setSideMenuSearchAction('grounds')) }
         ];
 
         return (
@@ -674,7 +752,7 @@ function App() {
             setEditingTeam(team);
             setCurrentScreen('team-form');
           }}
-          onSelectPlayer={(id) => { setViewedPlayerId(id); setCurrentScreen('player-profile'); }}
+          onSelectPlayer={(id) => requireAuth('Player Profiles & Stats', () => { setViewedPlayerId(id); setCurrentScreen('player-profile'); })}
         />;
       case 'team-form':
         return <TeamForm
@@ -741,7 +819,7 @@ function App() {
           selectedTeamId={selectedTeamId}
           downloadOnMount={shouldDownloadScorecard}
           onDownloadComplete={() => setShouldDownloadScorecard(false)}
-          onSelectPlayer={(id) => { setViewedPlayerId(id); setCurrentScreen('player-profile'); }}
+          onSelectPlayer={(id) => requireAuth('Player Profiles & Stats', () => { setViewedPlayerId(id); setCurrentScreen('player-profile'); })}
           onBack={() => {
             setShouldDownloadScorecard(false);
             if (matchesReturnScreen === 'my-matches') {
@@ -809,7 +887,7 @@ function App() {
           <Settings
             user={user}
             userProfile={userProfile}
-            onEditProfile={() => setCurrentScreen('my-profile')}
+            onEditProfile={() => navigateScreen('my-profile')}
             animationsEnabled={animationsEnabled}
             onToggleAnimations={setAnimationsEnabled}
             onSignedOut={() => {
@@ -908,13 +986,13 @@ function App() {
 
   return (
     <div className={`app-container ${!animationsEnabled ? 'animations-disabled' : ''} ${(currentScreen === 'scoring' && activeMatch?.status === 'LIVE') ? 'scoring-active' : ''}`}>
-      {authInitialized && !user && (
+      {authInitialized && !user && !isGuestMode && (
         <SignIn fullScreen onComplete={() => {
           setCurrentScreen(joinData ? 'join-team' : 'welcome');
         }} onJoinWithCode={invite => {
           setJoinData(invite);
           setCurrentScreen('join-team');
-        }} />
+        }} onContinueAsGuest={enterGuestMode} />
       )}
 
       {user && !localStorage.getItem('appTourCompleted') && currentScreen === 'welcome' && (
@@ -942,14 +1020,15 @@ function App() {
         user={user}
         userProfile={userProfile}
         onStartMatch={handleStartMatch}
+        onRequireAuth={requireAuth}
         onNavigate={(screen) => {
           if (screen === 'history') {
             setHistoryViewMode('player');
-            setCurrentScreen('my-matches');
+            navigateScreen('my-matches');
             return;
           }
           if (screen === 'teams') setTeamsForCurrentPlayer(false);
-          setCurrentScreen(screen);
+          navigateScreen(screen);
         }}
         activeMatch={activeMatch}
         isPro={isPro}
@@ -958,8 +1037,10 @@ function App() {
         onSearchActionHandled={() => setSideMenuSearchAction(null)}
       />
 
-      <div style={{ background: 'var(--accent)', color: 'black', textAlign: 'center', fontSize: '0.6rem', fontWeight: 'bold' }}>VERSION 1.3.0 - INVITE SYSTEM RELEASE</div>
-      <header className="main-header">
+      {!(currentScreen === 'scoring' && activeMatch?.status === 'LIVE') && (
+        <>
+          <div style={{ background: 'var(--accent)', color: 'black', textAlign: 'center', fontSize: '0.6rem', fontWeight: 'bold' }}>VERSION 1.3.0 - INVITE SYSTEM RELEASE</div>
+          <header className="main-header">
         <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
           <button
             type="button"
@@ -993,7 +1074,7 @@ function App() {
             🔔
           </button>
 
-          {pendingCount > 0 && (
+          {user && pendingCount > 0 && (
             <div className="sync-indicator" title={`${pendingCount} items pending sync`} onClick={processSyncQueue}>
               <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round" className="spinning"><path d="M21 12a9 9 0 1 1-6.21-8.58"></path><path d="M22 2v6h-6"></path></svg>
               <span style={{ fontSize: '0.65rem', fontWeight: 'bold' }}>{pendingCount}</span>
@@ -1001,6 +1082,8 @@ function App() {
           )}
         </div>
       </header>
+        </>
+      )}
 
       {showScheduledNotifications && (
         <div
@@ -1140,13 +1223,13 @@ function App() {
             <svg className="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><circle cx="12" cy="12" r="10"></circle><polyline points="12 6 12 12 16 14"></polyline></svg>
             <span>Matches</span>
           </button>
-          <button className={`nav-item ${currentScreen === 'tournaments' || currentScreen === 'tournament-detail' ? 'active' : ''}`} onClick={() => { setTournamentMatchData(null); setCurrentScreen('tournaments'); }}>
+          <button className={`nav-item ${currentScreen === 'tournaments' || currentScreen === 'tournament-detail' ? 'active' : ''}`} onClick={() => requireAuth('Tournaments', () => { setTournamentMatchData(null); setCurrentScreen('tournaments'); })}>
             <svg className="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M8 21h8"></path><path d="M12 17v4"></path><path d="M7 4h10v5a5 5 0 0 1-10 0V4Z"></path><path d="M7 6H4v2a4 4 0 0 0 4 4"></path><path d="M17 6h3v2a4 4 0 0 1-4 4"></path></svg>
             <span>Tournaments</span>
           </button>
-          <button className={`nav-item ${currentScreen === 'my-profile' ? 'active' : ''}`} onClick={() => { setTournamentMatchData(null); setCurrentScreen('my-profile'); }}>
-            <svg className="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><line x1="18" y1="20" x2="18" y2="10"></line><line x1="12" y1="20" x2="12" y2="4"></line><line x1="6" y1="20" x2="6" y2="14"></line></svg>
-            <span>Stats</span>
+          <button className={`nav-item ${currentScreen === 'my-profile' ? 'active' : ''}`} onClick={() => requireAuth('Player Profiles & Stats', () => { setTournamentMatchData(null); setCurrentScreen('my-profile'); })}>
+            <svg className="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"></path><circle cx="12" cy="7" r="4"></circle></svg>
+            <span>Profile</span>
           </button>
           <button className={`nav-item ${currentScreen === 'more' ? 'active' : ''}`} onClick={() => { setTournamentMatchData(null); setCurrentScreen('more'); }}>
             <svg className="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
@@ -1157,6 +1240,18 @@ function App() {
           </button>
         </nav>
       )}
+      <ConfirmDialog
+        isOpen={Boolean(authPromptFeature)}
+        title="Sign In Required"
+        message={authPromptFeature ? `${authPromptFeature} requires a StreetScorer account. Sign in to continue, or cancel to stay in Guest Mode.` : ''}
+        confirmLabel="Sign In"
+        cancelLabel="Cancel"
+        onCancel={() => setAuthPromptFeature(null)}
+        onConfirm={() => {
+          setAuthPromptFeature(null);
+          setCurrentScreen('sign-in');
+        }}
+      />
     </div>
   );
 }

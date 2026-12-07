@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
-import { Card, Button } from '../components/Common';
+import { Card, Button, ConfirmDialog } from '../components/Common';
+import { useToast } from '../components/Feedback';
 import { PhoneLoginModal } from '../components/PhoneLoginModal';
 import { resetAllData, mergeUserData } from '../utils/db';
 import { signInWithGoogle, logOut } from '../utils/authService';
@@ -10,6 +11,11 @@ export const Settings = ({ user, userProfile, onEditProfile, animationsEnabled, 
     const [isSyncing, setIsSyncing] = useState(false);
     const [lastSynced, setLastSynced] = useState(() => localStorage.getItem('lastSyncedTime') || 'Never');
     const [phoneLoginOpen, setPhoneLoginOpen] = useState(false);
+    const [logoutConfirmOpen, setLogoutConfirmOpen] = useState(false);
+    const [isLoggingOut, setIsLoggingOut] = useState(false);
+    const [resetStage, setResetStage] = useState(null);
+    const [isResetting, setIsResetting] = useState(false);
+    const { showToast } = useToast();
 
     const handleLogin = async () => {
         try {
@@ -17,7 +23,7 @@ export const Settings = ({ user, userProfile, onEditProfile, animationsEnabled, 
             trackEvent(ANALYTICS_EVENTS.LOGIN_SUCCESS);
         } catch (error) {
             console.error(error);
-            alert("Sign-in failed. Please try again.");
+            showToast("Sign-in failed. Please try again.", 'error');
         }
     };
 
@@ -32,54 +38,56 @@ export const Settings = ({ user, userProfile, onEditProfile, animationsEnabled, 
                 const time = new Date().toLocaleString();
                 setLastSynced(time);
                 localStorage.setItem('lastSyncedTime', time);
-                alert("Data synced successfully!");
+                showToast("Data synced successfully!", 'success');
             }
         } catch (error) {
             console.error("Manual sync error:", error);
-            alert("Sync failed. Check your connection.");
+            showToast("Sync failed. Check your connection.", 'error');
         } finally {
             setIsSyncing(false);
         }
     };
 
-    const handleLogout = async () => {
-        if (window.confirm("Are you sure you want to sign out? Your records will remain on this device.")) {
-            try {
-                await logOut();
-                trackEvent(ANALYTICS_EVENTS.LOGOUT);
-                onSignedOut?.();
-            } catch (error) {
-                console.error(error);
-                alert("Logout failed.");
-            }
+    const handleLogout = () => {
+        setLogoutConfirmOpen(true);
+    };
+
+    const confirmLogout = async () => {
+        setIsLoggingOut(true);
+        try {
+            await logOut();
+            trackEvent(ANALYTICS_EVENTS.LOGOUT);
+            setLogoutConfirmOpen(false);
+            onSignedOut?.();
+        } catch (error) {
+            console.error(error);
+            showToast("Logout failed.", 'error');
+        } finally {
+            setIsLoggingOut(false);
         }
     };
 
-    const handleReset = async () => {
-        const confirmReset = window.confirm(
-            "CRITICAL: This will delete ALL teams, matches, and history. This action cannot be undone. Are you absolutely sure?"
-        );
+    const handleReset = () => {
+        setResetStage('confirm');
+    };
 
-        if (confirmReset) {
-            const doubleConfirm = window.prompt("To proceed, please type 'RESET' in all caps:");
-            if (doubleConfirm !== 'RESET') {
-                if (doubleConfirm !== null) alert("Invalid confirmation. Reset cancelled.");
-                return;
-            }
-
+    const confirmResetData = async () => {
+        setIsResetting(true);
+        try {
+            await resetAllData();
             try {
-                await resetAllData();
-                try {
-                    localStorage.clear();
-                } catch (e) {
-                    console.warn("Could not clear localStorage:", e);
-                }
-                alert("All data has been cleared.");
-                if (onResetComplete) onResetComplete();
-            } catch (error) {
-                alert("Failed to reset data. Please try again.");
-                console.error(error);
+                localStorage.clear();
+            } catch (e) {
+                console.warn("Could not clear localStorage:", e);
             }
+            setResetStage(null);
+            showToast("All data has been cleared.", 'success');
+            if (onResetComplete) onResetComplete();
+        } catch (error) {
+            showToast("Failed to reset data. Please try again.", 'error');
+            console.error(error);
+        } finally {
+            setIsResetting(false);
         }
     };
 
@@ -297,6 +305,41 @@ export const Settings = ({ user, userProfile, onEditProfile, animationsEnabled, 
                 setPhoneLoginOpen(false);
                 trackEvent(ANALYTICS_EVENTS.LOGIN_SUCCESS, { method: 'phone' });
             }} />}
+
+            <ConfirmDialog
+                isOpen={logoutConfirmOpen}
+                title="Sign Out"
+                message="Are you sure you want to sign out? Your records will remain on this device."
+                confirmLabel="Sign Out"
+                variant="destructive"
+                isProcessing={isLoggingOut}
+                onCancel={() => setLogoutConfirmOpen(false)}
+                onConfirm={confirmLogout}
+            />
+
+            <ConfirmDialog
+                isOpen={resetStage === 'confirm'}
+                title="Reset All Data"
+                message="CRITICAL: This will delete ALL teams, matches, and history. This action cannot be undone. Are you absolutely sure?"
+                confirmLabel="Continue"
+                variant="destructive"
+                onCancel={() => setResetStage(null)}
+                onConfirm={() => setResetStage('typed')}
+            />
+
+            <ConfirmDialog
+                isOpen={resetStage === 'typed'}
+                title="Final Reset Confirmation"
+                message="This will permanently erase all local data on this device. Type RESET in all caps to proceed."
+                confirmLabel="Reset All Data"
+                variant="destructive"
+                requiredText="RESET"
+                inputLabel="Type RESET to confirm"
+                inputPlaceholder="RESET"
+                isProcessing={isResetting}
+                onCancel={() => setResetStage(null)}
+                onConfirm={confirmResetData}
+            />
 
             <div style={{ marginTop: '3rem', textAlign: 'center', opacity: 0.4 }}>
                 <p style={{ margin: 0, fontSize: '0.7rem', fontWeight: 600 }}>StreetScorer v1.3.0</p>

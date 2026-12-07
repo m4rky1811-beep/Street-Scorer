@@ -68,6 +68,7 @@ export const PlayerProfile = ({ playerId, onBack }) => {
     const [player, setPlayer] = useState(null);
     const [loading, setLoading] = useState(true);
     const [recentMatches, setRecentMatches] = useState([]);
+    const [actionNotice, setActionNotice] = useState('');
 
     useEffect(() => {
         let mounted = true;
@@ -169,10 +170,42 @@ export const PlayerProfile = ({ playerId, onBack }) => {
     const bowlingStyle = player.bowlingStyle || player.style?.bowling || 'Right-arm Medium';
     const fullName = player.fullName || player.name;
 
+    const handleShareProfile = async () => {
+        const shareUrl = window.location.origin;
+        const summaryText = `${fullName} (${heroRole}) — ${matchesPlayed} Matches, ${batting.runs} Runs, ${bowling.wickets} Wickets on StreetScorer`;
+        const shareText = `${summaryText}\n${shareUrl}`;
+
+        if (navigator.share) {
+            try {
+                await navigator.share({
+                    title: `${fullName} — StreetScorer`,
+                    text: summaryText,
+                    url: shareUrl
+                });
+                setActionNotice('Profile shared.');
+                return;
+            } catch (err) {
+                if (err?.name === 'AbortError') return;
+            }
+        }
+
+        if (navigator.clipboard?.writeText) {
+            try {
+                await navigator.clipboard.writeText(shareText);
+                setActionNotice('Profile summary copied to clipboard.');
+                return;
+            } catch {
+                // Fall through to unsupported notice
+            }
+        }
+
+        setActionNotice('Sharing is not supported on this browser.');
+    };
+
     const heroActions = (
         <div className="player-profile-hero-actions">
-            <Button onClick={() => alert('Follow feature coming soon!')} style={{ borderRadius: '999px' }}>Follow</Button>
-            <Button variant="secondary" onClick={() => alert('Compare panel coming soon!')} style={{ borderRadius: '999px' }}>Compare</Button>
+            <Button onClick={() => setActionNotice('Following players is not supported yet.')} style={{ borderRadius: '999px' }}>Follow</Button>
+            <Button variant="secondary" onClick={() => setActionNotice('Player comparison is not supported yet.')} style={{ borderRadius: '999px' }}>Compare</Button>
         </div>
     );
 
@@ -190,7 +223,7 @@ export const PlayerProfile = ({ playerId, onBack }) => {
                 <div className="player-profile-top-bar">
                     <button onClick={onBack} className="player-profile-icon-btn" aria-label="Back to teams">←</button>
                     <div>
-                        <button className="player-profile-icon-btn" aria-label="Share profile">↗</button>
+                        <button type="button" onClick={handleShareProfile} className="player-profile-icon-btn" aria-label="Share profile">↗</button>
                     </div>
                 </div>
                 <div className="player-profile-hero-body">
@@ -208,6 +241,11 @@ export const PlayerProfile = ({ playerId, onBack }) => {
                     </div>
                     {heroActions}
                 </div>
+                {actionNotice && (
+                    <p role="status" style={{ marginTop: '0.75rem', marginBottom: 0, fontSize: '0.84rem', color: 'rgba(255, 255, 255, 0.9)', textAlign: 'center' }}>
+                        {actionNotice}
+                    </p>
+                )}
             </div>
 
             <div className="player-profile-stats-grid">

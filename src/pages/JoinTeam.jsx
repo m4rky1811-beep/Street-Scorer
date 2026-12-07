@@ -14,6 +14,7 @@ export const JoinTeam = ({ teamId, token, user = null, userProfile = null, onPro
     const [myPlayer, setMyPlayer] = useState(null);
     const [resolvedProfile, setResolvedProfile] = useState(userProfile);
     const [newPlayerName, setNewPlayerName] = useState('');
+    const [joinError, setJoinError] = useState('');
     const [joinedSuccess, setJoinedSuccess] = useState(false);
 
     useEffect(() => {
@@ -72,8 +73,9 @@ export const JoinTeam = ({ teamId, token, user = null, userProfile = null, onPro
 
     const handleJoin = async () => {
         const currentUser = user || auth.currentUser;
+        setJoinError('');
         if (!currentUser?.uid) {
-            alert("Please sign in first to join this team.");
+            setJoinError("Please sign in first to join this team.");
             return;
         }
 
@@ -104,7 +106,7 @@ export const JoinTeam = ({ teamId, token, user = null, userProfile = null, onPro
                 }
             } else {
                 if (!trimmedNewName) {
-                    alert("Please enter your player name to create your profile.");
+                    setJoinError("Please enter your player name to create your profile.");
                     setJoining(false);
                     return;
                 }
@@ -203,7 +205,7 @@ export const JoinTeam = ({ teamId, token, user = null, userProfile = null, onPro
             const msg = err?.code === 'permission-denied' || String(err?.message || '').includes('insufficient permissions')
                 ? "Unable to join this team. The invite link may be expired, deactivated, or invalid."
                 : (err?.message || "Could not join team.");
-            alert("Failed to join team: " + msg);
+            setJoinError("Failed to join team: " + msg);
         } finally {
             setJoining(false);
         }
@@ -270,9 +272,18 @@ export const JoinTeam = ({ teamId, token, user = null, userProfile = null, onPro
                         <Input
                             placeholder="Enter Your Name"
                             value={newPlayerName}
-                            onChange={(e) => setNewPlayerName(e.target.value)}
+                            onChange={(e) => {
+                                setNewPlayerName(e.target.value);
+                                if (joinError) setJoinError('');
+                            }}
                             disabled={joining}
                         />
+                    </div>
+                )}
+
+                {joinError && (
+                    <div className="error-banner" role="alert" style={{ background: 'rgba(239, 68, 68, 0.1)', color: 'var(--error)', padding: '10px 12px', borderRadius: '8px', marginBottom: '1rem', border: '1px solid var(--error)', fontSize: '0.85rem', textAlign: 'left' }}>
+                        {joinError}
                     </div>
                 )}
 
