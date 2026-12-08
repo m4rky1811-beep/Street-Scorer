@@ -1,71 +1,237 @@
-import React, { useState } from 'react';
+import React, { useState, useMemo } from 'react';
 
-const CollapsibleSection = ({ title, children, defaultOpen = false, isLive = false }) => {
+const formatOvers = (totalBalls = 0) => {
+    const balls = Number(totalBalls) || 0;
+    return `${Math.floor(balls / 6)}.${balls % 6}`;
+};
+
+const parseCricketOversToDecimal = (oversVal, totalBalls) => {
+    if (Number(totalBalls) > 0) return Number(totalBalls) / 6;
+    const raw = Number(oversVal) || 0;
+    if (raw <= 0) return 0;
+    const whole = Math.floor(raw);
+    const partialBalls = Math.round((raw - whole) * 10);
+    return whole + partialBalls / 6;
+};
+
+const buildPlayerLookup = (inn, teamA, teamB) => {
+    const map = new Map();
+    const register = (id, name) => {
+        if (id && name && !/^unknown/i.test(String(name).trim())) {
+            map.set(id, String(name).trim());
+        }
+    };
+    [teamA, teamB].forEach(team => {
+        if (!team) return;
+        if (team.playerNames && typeof team.playerNames === 'object') {
+            Object.entries(team.playerNames).forEach(([id, name]) => register(id, name));
+        }
+        (team.players || []).forEach(p => {
+            if (p && typeof p === 'object') {
+                register(p.id || p.resolvedPlayer?.id, p.name || p.fullName || p.resolvedPlayer?.name);
+            }
+        });
+    });
+    (inn?.battingStats || []).forEach(p => register(p.id, p.name));
+    (inn?.bowlingStats || []).forEach(p => register(p.id, p.name));
+    return map;
+};
+
+const formatDismissalDescription = (player, inn, playerNames) => {
+    if (player.outType) return player.outType;
+    if (player.outDesc) return player.outDesc;
+    if (player.dismissalText) return player.dismissalText;
+
+    const wicketBall = (inn?.balls || []).find(
+        b => b?.isWicket && (b.outBatsmanId === player.id || (!b.outBatsmanId && b.strikerId === player.id))
+    );
+
+    if (!wicketBall) return 'Out';
+
+    const bowlerName = (wicketBall.bowlerId && playerNames.get(wicketBall.bowlerId)) || 'Bowler';
+    const fielderName = (wicketBall.fielderId && playerNames.get(wicketBall.fielderId)) || '';
+    const assistName = (wicketBall.assistId && playerNames.get(wicketBall.assistId)) || '';
+    const wType = String(wicketBall.wicketType || '').toUpperCase().replace(/\s+/g, '_');
+
+    switch (wType) {
+        case 'BOWLED':
+            return `b ${bowlerName}`;
+        case 'CAUGHT':
+            if (wicketBall.fielderId && wicketBall.fielderId === wicketBall.bowlerId) {
+                return `c & b ${bowlerName}`;
+            }
+            return fielderName ? `c ${fielderName} b ${bowlerName}` : `c & b ${bowlerName}`;
+        case 'LBW':
+            return `lbw b ${bowlerName}`;
+        case 'STUMPED':
+            return fielderName ? `st ${fielderName} b ${bowlerName}` : `st b ${bowlerName}`;
+        case 'RUN_OUT': {
+            const fielders = [fielderName, assistName && assistName !== fielderName ? assistName : ''].filter(Boolean);
+            return fielders.length ? `run out (${fielders.join(' / ')})` : 'run out';
+        }
+        case 'HIT_WICKET':
+            return `hit wicket b ${bowlerName}`;
+        case 'RETIRED_HURT':
+        case 'RETIRED_OUT':
+            return wType.toLowerCase().replace('_', ' ');
+        default:
+            return bowlerName ? `b ${bowlerName}` : 'Out';
+    }
+};
+
+const getBatterStatus = (player, inn, isLiveInnings, playerNames) => {
+    const wicketBall = (inn?.balls || []).find(
+        b => b?.isWicket && (b.outBatsmanId === player.id || (!b.outBatsmanId && b.strikerId === player.id))
+    );
+    const isDismissed = Boolean(player.dismissed || player.outType || player.outDesc || player.dismissalText || wicketBall);
+    const isAtCrease = player.id === inn?.strikerId || player.id === inn?.nonStrikerId;
+    const hasBatted = Number(player.balls) > 0 || Number(player.runs) > 0;
+
+    if (isDismissed) {
+        return {
+            state: 'dismissed',
+            label: formatDismissalDescription(player, inn, playerNames)
+        };
+    }
+    if (isLiveInnings && isAtCrease) {
+        return { state: 'batting', label: 'batting' };
+    }
+    if (hasBatted || isAtCrease) {
+        return { state: 'not_out', label: 'not out' };
+    }
+    return { state: 'yet_to_bat', label: 'yet to bat' };
+};
+
+const CollapsibleSection = ({ title, subtitle, children, defaultOpen = false, isLive = false }) => {
     const [isOpen, setIsOpen] = useState(defaultOpen);
     return (
-        <div className="collapsible-section">
+        <div className={`lv2-accordion ${isOpen ? 'open' : ''} ${isLive ? 'is-live' : ''}`}>
             <button
-                className={`collapsible-header ${isOpen ? 'active' : ''}`}
+                type="button"
+                className="lv2-accordion-trigger"
                 onClick={() => setIsOpen(!isOpen)}
-                style={isLive ? { borderColor: 'var(--viewer-neon-teal)', boxShadow: '0 0 10px rgba(27, 252, 194, 0.2)' } : {}}
+                aria-expanded={isOpen}
             >
-                <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-                    <span>{title}</span>
-                    {isLive && <span className="live-badge" style={{ fontSize: '0.6rem', background: 'var(--viewer-neon-teal)', color: '#000', padding: '2px 6px', borderRadius: '4px', fontWeight: '900' }}>LIVE INNINGS</span>}
+                <div className="lv2-accordion-title-wrap">
+                    <span className="lv2-accordion-title">{title}</span>
+                    {subtitle && <span className="lv2-accordion-score">{subtitle}</span>}
+                    {isLive && <span className="lv2-pill-live">LIVE</span>}
                 </div>
-                <span className="collapsible-icon">▼</span>
+                <span className="lv2-accordion-chevron" aria-hidden="true">▾</span>
             </button>
-            {isOpen && (
-                <div className="collapsible-content">
-                    {children}
-                </div>
-            )}
+            {isOpen && <div className="lv2-accordion-body">{children}</div>}
         </div>
     );
 };
 
 export const MatchScorecard = ({ activeMatch, getTeamName, tournament }) => {
+    const [matchTab, setMatchTab] = useState('overview'); // overview | scorecard | commentary
+
+    const teamA = useMemo(() => (Array.isArray(activeMatch?.teamA) ? activeMatch.teamA[0] : activeMatch?.teamA) || {}, [activeMatch]);
+    const teamB = useMemo(() => (Array.isArray(activeMatch?.teamB) ? activeMatch.teamB[0] : activeMatch?.teamB) || {}, [activeMatch]);
+
     if (!activeMatch) return null;
 
-    const getTeam = (teamObj) => {
-        if (Array.isArray(teamObj)) return teamObj[0] || {};
-        return teamObj || {};
+    const resolveTeamName = (teamObj, fallback) => {
+        if (teamObj?.name) return teamObj.name;
+        if (teamObj?.id && typeof getTeamName === 'function') {
+            const resolved = getTeamName(teamObj.id);
+            if (resolved && resolved !== 'Unknown Team') return resolved;
+        }
+        return fallback;
     };
 
-    const teamA = getTeam(activeMatch.teamA);
-    const teamB = getTeam(activeMatch.teamB);
-
     const isCompleted = activeMatch.status === 'COMPLETED';
-    const currentInnIndex = activeMatch.currentInningsIndex ?? (isCompleted ? 1 : 0);
+    const currentInnIndex = activeMatch.currentInningsIndex ?? (isCompleted ? Math.max(0, (activeMatch.innings?.length || 1) - 1) : 0);
+    const currentInn = activeMatch.innings?.[currentInnIndex] || { totalRuns: 0, totalWickets: 0, totalBalls: 0, balls: [] };
+    const totalOvers = activeMatch.oversPerInnings || tournament?.matchOvers || tournament?.oversPerInnings || 20;
 
-    const renderInnings = (innIndex) => {
+    const currentInnTeam = currentInn.battingTeamId === teamB.id ? teamB : teamA;
+    const otherTeam = currentInnTeam.id === teamA.id ? teamB : teamA;
+    const currentTeamName = resolveTeamName(currentInnTeam, 'Team A');
+    const otherTeamName = resolveTeamName(otherTeam, 'Team B');
+
+    const overStr = formatOvers(currentInn.totalBalls);
+    const oversDecimal = (Number(currentInn.totalBalls) || 0) / 6;
+    const crr = oversDecimal > 0 ? ((Number(currentInn.totalRuns) || 0) / oversDecimal).toFixed(2) : '0.00';
+
+    let target = null;
+    let rrr = null;
+    let runsNeeded = null;
+    let ballsRemaining = null;
+    if (currentInnIndex === 1 && activeMatch.innings?.[0]) {
+        target = (Number(activeMatch.innings[0].totalRuns) || 0) + 1;
+        runsNeeded = target - (Number(currentInn.totalRuns) || 0);
+        ballsRemaining = Math.max(0, (totalOvers * 6) - (Number(currentInn.totalBalls) || 0));
+        if (runsNeeded > 0 && ballsRemaining > 0) {
+            rrr = (runsNeeded / (ballsRemaining / 6)).toFixed(2);
+        }
+    }
+
+    const currentPlayerNames = buildPlayerLookup(currentInn, teamA, teamB);
+    const isCurrentInnLive = !isCompleted;
+
+    const striker = (currentInn.battingStats || []).find(p => p.id === currentInn.strikerId);
+    const nonStriker = (currentInn.battingStats || []).find(p => p.id === currentInn.nonStrikerId);
+    const activeBatters = [striker, nonStriker].filter(Boolean);
+    const currentBowler = (currentInn.bowlingStats || []).find(p => p.id === currentInn.currentBowlerId);
+
+    const renderBallPill = (ball, idx) => {
+        let cls = 'lv2-ball';
+        let label = String(ball.runs ?? 0);
+        if (ball.isWicket) {
+            cls += ' is-wicket';
+            label = 'W';
+        } else if (ball.extraType && ball.extraType !== 'NONE') {
+            cls += ' is-extra';
+            const extraShort = ball.extraType === 'WD' ? 'wd' : ball.extraType === 'NB' ? 'nb' : ball.extraType.toLowerCase();
+            label = Number(ball.runs) > 0 ? `${ball.runs}${extraShort}` : extraShort;
+        } else if (Number(ball.runs) === 6) {
+            cls += ' is-six';
+        } else if (Number(ball.runs) === 4) {
+            cls += ' is-four';
+        } else if (Number(ball.runs) === 0) {
+            cls += ' is-dot';
+            label = '•';
+        }
+        return <span key={idx} className={cls}>{label}</span>;
+    };
+
+    const renderInningsScorecard = (innIndex) => {
         const inn = activeMatch.innings?.[innIndex];
         const isLiveInnings = !isCompleted && currentInnIndex === innIndex;
-        const teamName = innIndex === 0 ? getTeamName(teamA.id) : getTeamName(teamB.id);
+        const innTeam = inn?.battingTeamId === teamB.id ? teamB : inn?.battingTeamId === teamA.id ? teamA : (innIndex === 0 ? teamA : teamB);
+        const innTeamName = resolveTeamName(innTeam, innIndex === 0 ? 'Team A' : 'Team B');
 
         if (!inn) {
-            if (innIndex === 1) {
+            if (innIndex === 1 && !isCompleted) {
                 return (
-                    <div className="viewer-card" style={{ textAlign: 'center', padding: '30px', opacity: 0.6, borderStyle: 'dashed' }}>
-                        <div style={{ fontSize: '1.5rem', marginBottom: '8px' }}>⏳</div>
-                        <div style={{ fontWeight: '700', fontSize: '0.9rem', color: 'var(--viewer-text-muted)' }}>
-                            Second innings yet to begin
-                        </div>
+                    <div key={innIndex} className="lv2-card lv2-empty-innings">
+                        <span>Second innings yet to begin</span>
                     </div>
                 );
             }
             return null;
         }
 
-        const overStr = `${Math.floor(inn.totalBalls / 6)}.${inn.totalBalls % 6}`;
+        const innOvers = formatOvers(inn.totalBalls);
+        const playerNames = buildPlayerLookup(inn, teamA, teamB);
+        const extrasObj = inn.extras || {};
+        const extrasTotal = Number(extrasObj.total) || ((Number(extrasObj.wd) || 0) + (Number(extrasObj.nb) || 0) + (Number(extrasObj.lb) || 0) + (Number(extrasObj.b) || 0));
 
         return (
-            <CollapsibleSection title={`${teamName.toUpperCase()} INNINGS - ${inn.totalRuns}/${inn.totalWickets} (${overStr})`} defaultOpen={isLiveInnings || (isCompleted && innIndex === 1)} isLive={isLiveInnings}>
-                <div className="scorecard-scroll">
-                    <table className="scorecard-table">
+            <CollapsibleSection
+                key={innIndex}
+                title={`${innTeamName} Innings`}
+                subtitle={`${inn.totalRuns ?? 0}/${inn.totalWickets ?? 0} (${innOvers})`}
+                defaultOpen={isLiveInnings || (isCompleted && innIndex === currentInnIndex)}
+                isLive={isLiveInnings}
+            >
+                <div className="lv2-table-wrap">
+                    <table className="lv2-table">
                         <thead>
                             <tr>
-                                <th>BATSMAN</th>
+                                <th>Batter</th>
                                 <th className="num">R</th>
                                 <th className="num">B</th>
                                 <th className="num">4s</th>
@@ -74,32 +240,52 @@ export const MatchScorecard = ({ activeMatch, getTeamName, tournament }) => {
                             </tr>
                         </thead>
                         <tbody>
-                            {(inn.battingStats || []).map(p => (
-                                <tr key={p.id}>
-                                    <td>
-                                        <div style={{ fontWeight: '700' }}>{p.name} {(isLiveInnings && (p.id === inn.strikerId || p.id === inn.nonStrikerId)) && '*'}</div>
-                                        <div className="status-text">{p.outType || ((isLiveInnings && (p.id === inn.strikerId || p.id === inn.nonStrikerId)) ? 'batting' : 'yet to bat')}</div>
-                                    </td>
-                                    <td className="num highlight">{p.runs}</td>
-                                    <td className="num muted">{p.balls}</td>
-                                    <td className="num">{p.fours}</td>
-                                    <td className="num">{p.sixes}</td>
-                                    <td className="num muted">{(p.runs / (p.balls / 100 || 1)).toFixed(1)}</td>
-                                </tr>
-                            ))}
-                            <tr className="total-row">
-                                <td colSpan="5" style={{ textAlign: 'right', fontWeight: '700', color: 'var(--viewer-text-muted)' }}>EXTRAS</td>
-                                <td className="num highlight">{inn.extras?.total || 0}</td>
+                            {(inn.battingStats || []).map(p => {
+                                const status = getBatterStatus(p, inn, isLiveInnings, playerNames);
+                                const balls = Number(p.balls) || 0;
+                                const runs = Number(p.runs) || 0;
+                                const sr = balls > 0 ? ((runs / balls) * 100).toFixed(1) : '0.0';
+                                const isStriker = isLiveInnings && p.id === inn.strikerId;
+                                const isActive = status.state === 'batting';
+                                return (
+                                    <tr key={p.id} className={isActive ? 'lv2-row-active' : ''}>
+                                        <td>
+                                            <div className="lv2-player-name">
+                                                {p.name || playerNames.get(p.id) || 'Player'}
+                                                {isActive && <span className="lv2-crease-star">{isStriker ? '*' : ''}</span>}
+                                            </div>
+                                            <div className={`lv2-dismissal status-${status.state}`}>{status.label}</div>
+                                        </td>
+                                        <td className="num lv2-runs-cell">{runs}</td>
+                                        <td className="num muted">{balls}</td>
+                                        <td className="num">{Number(p.fours) || 0}</td>
+                                        <td className="num">{Number(p.sixes) || 0}</td>
+                                        <td className="num muted">{sr}</td>
+                                    </tr>
+                                );
+                            })}
+                            <tr className="lv2-extras-row">
+                                <td>
+                                    <span className="lv2-extras-label">Extras</span>
+                                    {(extrasObj.wd || extrasObj.nb || extrasObj.lb || extrasObj.b) ? (
+                                        <span className="lv2-extras-breakdown">
+                                            (wd {extrasObj.wd || 0}, nb {extrasObj.nb || 0}, lb {extrasObj.lb || 0}, b {extrasObj.b || 0})
+                                        </span>
+                                    ) : null}
+                                </td>
+                                <td className="num lv2-runs-cell" colSpan="5">{extrasTotal}</td>
                             </tr>
                         </tbody>
                     </table>
                 </div>
 
-                <div className="scorecard-scroll" style={{ marginTop: '20px' }}>
-                    <table className="scorecard-table">
+                <div className="lv2-section-divider" />
+
+                <div className="lv2-table-wrap">
+                    <table className="lv2-table">
                         <thead>
                             <tr>
-                                <th>BOWLER</th>
+                                <th>Bowler</th>
                                 <th className="num">O</th>
                                 <th className="num">M</th>
                                 <th className="num">R</th>
@@ -108,51 +294,41 @@ export const MatchScorecard = ({ activeMatch, getTeamName, tournament }) => {
                             </tr>
                         </thead>
                         <tbody>
-                            {(inn.bowlingStats || []).map(p => (
-                                <tr key={p.id}>
-                                    <td style={{ fontWeight: '700' }}>{p.name} {(isLiveInnings && p.id === inn.currentBowlerId) && '●'}</td>
-                                    <td className="num">{p.overs}</td>
-                                    <td className="num">{p.maidens || 0}</td>
-                                    <td className="num highlight">{p.runs}</td>
-                                    <td className="num highlight" style={{ color: 'var(--viewer-neon-red)' }}>{p.wickets}</td>
-                                    <td className="num muted">{(p.runs / (p.overs || 1)).toFixed(2)}</td>
-                                </tr>
-                            ))}
+                            {(inn.bowlingStats || [])
+                                .filter(p => Number(p.overs) > 0 || Number(p.totalBalls) > 0 || Number(p.runs) > 0 || Number(p.wickets) > 0 || (isLiveInnings && p.id === inn.currentBowlerId))
+                                .map(p => {
+                                    const oversDecimalVal = parseCricketOversToDecimal(p.overs, p.totalBalls);
+                                    const eco = oversDecimalVal > 0 ? ((Number(p.runs) || 0) / oversDecimalVal).toFixed(2) : '0.00';
+                                    const isCurrentBowler = isLiveInnings && p.id === inn.currentBowlerId;
+                                    const oversDisplay = Number(p.totalBalls) > 0 ? formatOvers(p.totalBalls) : (p.overs ?? 0);
+                                    return (
+                                        <tr key={p.id} className={isCurrentBowler ? 'lv2-row-active' : ''}>
+                                            <td>
+                                                <div className="lv2-player-name">
+                                                    {p.name || playerNames.get(p.id) || 'Bowler'}
+                                                    {isCurrentBowler && <span className="lv2-bowler-dot" aria-label="Current bowler">●</span>}
+                                                </div>
+                                            </td>
+                                            <td className="num">{oversDisplay}</td>
+                                            <td className="num muted">{Number(p.maidens) || 0}</td>
+                                            <td className="num">{Number(p.runs) || 0}</td>
+                                            <td className="num lv2-wickets-cell">{Number(p.wickets) || 0}</td>
+                                            <td className="num muted">{eco}</td>
+                                        </tr>
+                                    );
+                                })}
                         </tbody>
                     </table>
                 </div>
 
-                {isLiveInnings && (
-                    <>
-                        <div className="partnership-container" style={{ marginTop: '20px' }}>
-                            <div className="partnership-label">Current Partnership: <span>{inn.currentPartnership?.runs ?? 0} ({inn.currentPartnership?.balls ?? 0})</span></div>
-                            <div className="progress-track" style={{ marginBottom: '10px' }}>
-                                <div className="progress-fill" style={{ width: `${Math.min(100, ((inn.currentPartnership?.runs ?? 0) / 100) * 100)}%` }}></div>
-                            </div>
-                        </div>
-                        <div className="scorecard-title" style={{ fontSize: '0.7rem', opacity: 0.6, marginTop: '20px' }}>RECENT BALLS</div>
-                        <div className="ball-timeline">
-                            {inn.balls?.slice(-12).map((ball, idx) => {
-                                let ballClass = "ball-item";
-                                let label = ball.runs;
-                                if (ball.isWicket) { ballClass += " ball-w"; label = "W"; }
-                                else if (ball.runs === 6) ballClass += " ball-6";
-                                else if (ball.runs === 4) ballClass += " ball-4";
-                                else if (ball.extraType && ball.extraType !== 'NONE') label = `${ball.runs}${ball.extraType.toLowerCase().charAt(0)}`;
-                                return <div key={idx} className={ballClass}>{label}</div>;
-                            })}
-                        </div>
-                    </>
-                )}
-
                 {inn.fallOfWickets?.length > 0 && (
-                    <div style={{ marginTop: '20px' }}>
-                        <div className="scorecard-title" style={{ fontSize: '0.7rem', opacity: 0.6 }}>FALL OF WICKETS</div>
-                        <div className="fow-container">
+                    <div className="lv2-fow-section">
+                        <div className="lv2-subheading">Fall of Wickets</div>
+                        <div className="lv2-fow-list">
                             {inn.fallOfWickets.map((fow, idx) => (
-                                <div key={idx} className="fow-item">
-                                    <span>{fow.score}/{fow.wicketNumber}</span>({fow.over}) - {fow.batsmanName}
-                                </div>
+                                <span key={idx} className="lv2-fow-chip">
+                                    <strong>{fow.score}/{fow.wicketNumber}</strong> ({fow.over}) {fow.batsmanName}
+                                </span>
                             ))}
                         </div>
                     </div>
@@ -161,71 +337,298 @@ export const MatchScorecard = ({ activeMatch, getTeamName, tournament }) => {
         );
     };
 
-    const currentInn = activeMatch.innings?.[currentInnIndex] || { totalRuns: 0, totalWickets: 0, totalBalls: 0 };
-    const overStr = `${Math.floor(currentInn.totalBalls / 6)}.${currentInn.totalBalls % 6}`;
-    const crr = (currentInn.totalRuns / (currentInn.totalBalls / 6 || 1)).toFixed(2);
+    const buildCommentaryFeed = () => {
+        const balls = currentInn.balls || [];
+        if (balls.length === 0) return [];
+        let legalBallCount = 0;
+        const entries = balls.map((ball, idx) => {
+            const isExtraLegal = ball.extraType !== 'WD' && ball.extraType !== 'NB';
+            if (isExtraLegal) legalBallCount += 1;
+            const overLabel = `${Math.floor(Math.max(0, legalBallCount - (isExtraLegal ? 1 : 0)) / 6)}.${(Math.max(0, legalBallCount - (isExtraLegal ? 1 : 0)) % 6) + (isExtraLegal ? 1 : 0)}`;
+            const bowler = (ball.bowlerId && currentPlayerNames.get(ball.bowlerId)) || 'Bowler';
+            const batter = (ball.strikerId && currentPlayerNames.get(ball.strikerId)) || 'Batter';
+            let summary = `${bowler} to ${batter}, `;
+            if (ball.isWicket) {
+                const wType = ball.wicketType ? String(ball.wicketType).replace(/_/g, ' ').toLowerCase() : 'out';
+                summary += `WICKET (${wType})!`;
+            } else if (ball.extraType === 'WD') {
+                summary += `wide${Number(ball.runs) > 0 ? ` + ${ball.runs} run${Number(ball.runs) > 1 ? 's' : ''}` : ''}.`;
+            } else if (ball.extraType === 'NB') {
+                summary += `no ball${Number(ball.runs) > 0 ? ` + ${ball.runs} run${Number(ball.runs) > 1 ? 's' : ''}` : ''}.`;
+            } else if (Number(ball.runs) === 6) {
+                summary += 'SIX! Maximum!';
+            } else if (Number(ball.runs) === 4) {
+                summary += 'FOUR! Boundary!';
+            } else if (Number(ball.runs) === 0) {
+                summary += 'no run.';
+            } else {
+                summary += `${ball.runs} run${Number(ball.runs) > 1 ? 's' : ''}.`;
+            }
+            return { idx, overLabel, ball, summary };
+        });
+        return entries.reverse();
+    };
 
-    let rrr = null;
-    let runsNeeded = null;
-    let ballsRemaining = null;
-    if (currentInnIndex === 1 && activeMatch.innings?.[0]) {
-        const target = activeMatch.innings[0].totalRuns + 1;
-        runsNeeded = target - currentInn.totalRuns;
-        const totalOvers = activeMatch.oversPerInnings || tournament?.oversPerInnings || 20;
-        ballsRemaining = (totalOvers * 6) - currentInn.totalBalls;
-        if (runsNeeded > 0 && ballsRemaining > 0) {
-            rrr = (runsNeeded / (ballsRemaining / 6)).toFixed(2);
-        }
-    }
+    const commentaryEntries = buildCommentaryFeed();
 
     return (
-        <div className="match-scorecard-container animate-in">
-            {/* Match Result Banner at Top */}
+        <div className="lv2-match-wrap">
             {isCompleted && (
-                <div className="result-banner" style={{ marginBottom: '16px', borderRadius: '12px' }}>
-                    <div className="result-text" style={{ fontSize: '1.1rem' }}>{activeMatch.result || activeMatch.matchResult || "Match Completed"}</div>
+                <div className="lv2-result-banner">
+                    {activeMatch.result || activeMatch.matchResult || 'Match Completed'}
                 </div>
             )}
 
-            {/* Score Overview */}
-            <div className="viewer-card viewer-card-glow" style={{ marginBottom: '20px' }}>
-                <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '16px' }}>
-                    <span style={{ fontSize: '0.75rem', fontWeight: '700', letterSpacing: '1px', opacity: 0.7 }}>
-                        {tournament?.name?.toUpperCase()} | {getTeamName(teamA.id)} vs {getTeamName(teamB.id)}
+            {/* Broadcast Hero Scoreboard */}
+            <section className="lv2-scoreboard-card">
+                <div className="lv2-scoreboard-top">
+                    <div className="lv2-match-context">
+                        <span className="lv2-context-primary">
+                            {tournament?.name || `${resolveTeamName(teamA, 'Team A')} vs ${resolveTeamName(teamB, 'Team B')}`}
+                        </span>
+                        {(activeMatch.venue || activeMatch.stage) && (
+                            <span className="lv2-context-secondary">
+                                {[activeMatch.stage && activeMatch.stage.replace(/_/g, ' '), activeMatch.venue].filter(Boolean).join(' • ')}
+                            </span>
+                        )}
+                    </div>
+                    <span className={`lv2-status-badge ${isCompleted ? 'is-completed' : 'is-live'}`}>
+                        {!isCompleted && <span className="lv2-live-dot" aria-hidden="true" />}
+                        {isCompleted ? 'COMPLETED' : 'LIVE'}
                     </span>
-                    {!isCompleted && <div className="live-indicator">● LIVE</div>}
                 </div>
 
-                <div className="score-header">
-                    <div className="main-score">
-                        {currentInn.totalRuns}<span className="wickets">/{currentInn.totalWickets}</span>
+                <div className="lv2-innings-summary-strip">
+                    <div className="lv2-team-pill is-batting">
+                        <span className="lv2-team-tag">{currentTeamName}</span>
+                        <span className="lv2-innings-tag">{currentInnIndex === 0 ? '1st Inn' : '2nd Inn'}</span>
                     </div>
-                    <div className="overs-display">
-                        <div className="overs-value">{overStr}</div>
-                        <div className="overs-label">Overs</div>
-                    </div>
-                </div>
-
-                <div className="stats-row" style={{ borderBottom: rrr ? '1px solid var(--viewer-glass-border)' : 'none', paddingBottom: rrr ? '10px' : '0' }}>
-                    <div className="stat-item">CRR: <span className="stat-value">{crr}</span></div>
-                    {currentInnIndex === 1 && activeMatch.innings?.[0] && !isCompleted && (
-                        <div className="stat-item">Target: <span className="stat-value">{activeMatch.innings[0].totalRuns + 1}</span></div>
+                    {activeMatch.innings?.[0] && currentInnIndex === 1 && (
+                        <div className="lv2-opponent-score">
+                            {otherTeamName}: <strong>{activeMatch.innings[0].totalRuns ?? 0}/{activeMatch.innings[0].totalWickets ?? 0}</strong> ({formatOvers(activeMatch.innings[0].totalBalls)})
+                        </div>
                     )}
                 </div>
 
-                {rrr && !isCompleted && (
-                    <div className="score-info-row">
-                        <div className="rrr-text">RRR: {rrr}</div>
-                        <div className="need-text">Need {runsNeeded} runs in {ballsRemaining} balls</div>
+                <div className="lv2-hero-score-row">
+                    <div className="lv2-hero-runs">
+                        {currentInn.totalRuns ?? 0}
+                        <span className="lv2-hero-wickets">/{currentInn.totalWickets ?? 0}</span>
+                    </div>
+                    <div className="lv2-hero-overs">
+                        <div className="lv2-overs-num">{overStr}</div>
+                        <div className="lv2-overs-cap">Overs / {totalOvers}</div>
+                    </div>
+                </div>
+
+                <div className="lv2-rates-bar">
+                    <div className="lv2-rate-chip">
+                        <span>CRR</span>
+                        <strong>{crr}</strong>
+                    </div>
+                    {target !== null && !isCompleted && (
+                        <div className="lv2-rate-chip">
+                            <span>Target</span>
+                            <strong>{target}</strong>
+                        </div>
+                    )}
+                    {rrr !== null && !isCompleted && (
+                        <div className="lv2-rate-chip is-accent">
+                            <span>RRR</span>
+                            <strong>{rrr}</strong>
+                        </div>
+                    )}
+                </div>
+
+                {runsNeeded !== null && ballsRemaining !== null && runsNeeded > 0 && !isCompleted && (
+                    <div className="lv2-chase-banner">
+                        {currentTeamName} need <strong>{runsNeeded}</strong> {runsNeeded === 1 ? 'run' : 'runs'} from <strong>{ballsRemaining}</strong> {ballsRemaining === 1 ? 'ball' : 'balls'}
                     </div>
                 )}
+            </section>
+
+            {/* Sub-Navigation: Overview | Scorecard | Commentary */}
+            <div className="lv2-subtabs" role="tablist" aria-label="Match views">
+                {[
+                    ['overview', 'Overview'],
+                    ['scorecard', 'Scorecard'],
+                    ['commentary', 'Commentary']
+                ].map(([key, label]) => (
+                    <button
+                        key={key}
+                        type="button"
+                        role="tab"
+                        aria-selected={matchTab === key}
+                        className={`lv2-subtab ${matchTab === key ? 'active' : ''}`}
+                        onClick={() => setMatchTab(key)}
+                    >
+                        {label}
+                    </button>
+                ))}
             </div>
 
-            {/* Innings Displays */}
-            <div style={{ display: 'grid', gap: '12px' }}>
-                {renderInnings(0)}
-                {renderInnings(1)}
-            </div>
+            {matchTab === 'overview' && (
+                <div className="lv2-overview-stack">
+                    {/* Recent Balls */}
+                    <section className="lv2-card">
+                        <div className="lv2-card-header-row">
+                            <span className="lv2-subheading">Recent Balls</span>
+                            <span className="lv2-muted-note">Last {Math.min(12, (currentInn.balls || []).length)} deliveries</span>
+                        </div>
+                        <div className="lv2-balls-strip">
+                            {(currentInn.balls || []).length === 0 ? (
+                                <span className="lv2-muted-note">No deliveries bowled yet</span>
+                            ) : (
+                                currentInn.balls.slice(-12).map((ball, idx) => renderBallPill(ball, idx))
+                            )}
+                        </div>
+                    </section>
+
+                    {/* Active Batting & Partnership */}
+                    {isCurrentInnLive && (
+                        <section className="lv2-card">
+                            <div className="lv2-card-header-row">
+                                <span className="lv2-subheading">Batters at Crease</span>
+                                <span className="lv2-partnership-badge">
+                                    Partnership: <strong>{currentInn.currentPartnership?.runs ?? 0}</strong> ({currentInn.currentPartnership?.balls ?? 0})
+                                </span>
+                            </div>
+                            {activeBatters.length === 0 ? (
+                                <p className="lv2-muted-note">Waiting for batters to take guard</p>
+                            ) : (
+                                <div className="lv2-table-wrap">
+                                    <table className="lv2-table">
+                                        <thead>
+                                            <tr>
+                                                <th>Batter</th>
+                                                <th className="num">R</th>
+                                                <th className="num">B</th>
+                                                <th className="num">4s</th>
+                                                <th className="num">6s</th>
+                                                <th className="num">SR</th>
+                                            </tr>
+                                        </thead>
+                                        <tbody>
+                                            {activeBatters.map(b => {
+                                                const isStriker = b.id === currentInn.strikerId;
+                                                const balls = Number(b.balls) || 0;
+                                                const runs = Number(b.runs) || 0;
+                                                const sr = balls > 0 ? ((runs / balls) * 100).toFixed(1) : '0.0';
+                                                return (
+                                                    <tr key={b.id} className={isStriker ? 'lv2-row-active' : ''}>
+                                                        <td>
+                                                            <div className="lv2-player-name">
+                                                                {b.name || currentPlayerNames.get(b.id) || 'Batter'}
+                                                                {isStriker && <span className="lv2-crease-star">*</span>}
+                                                            </div>
+                                                        </td>
+                                                        <td className="num lv2-runs-cell">{runs}</td>
+                                                        <td className="num muted">{balls}</td>
+                                                        <td className="num">{Number(b.fours) || 0}</td>
+                                                        <td className="num">{Number(b.sixes) || 0}</td>
+                                                        <td className="num muted">{sr}</td>
+                                                    </tr>
+                                                );
+                                            })}
+                                        </tbody>
+                                    </table>
+                                </div>
+                            )}
+                            <div className="lv2-partnership-bar">
+                                <div
+                                    className="lv2-partnership-fill"
+                                    style={{ width: `${Math.min(100, ((currentInn.currentPartnership?.runs ?? 0) / 100) * 100)}%` }}
+                                />
+                            </div>
+                        </section>
+                    )}
+
+                    {/* Current Bowler */}
+                    {isCurrentInnLive && currentBowler && (
+                        <section className="lv2-card">
+                            <div className="lv2-card-header-row">
+                                <span className="lv2-subheading">Current Bowler</span>
+                            </div>
+                            <div className="lv2-table-wrap">
+                                <table className="lv2-table">
+                                    <thead>
+                                        <tr>
+                                            <th>Bowler</th>
+                                            <th className="num">O</th>
+                                            <th className="num">M</th>
+                                            <th className="num">R</th>
+                                            <th className="num">W</th>
+                                            <th className="num">ECO</th>
+                                        </tr>
+                                    </thead>
+                                    <tbody>
+                                        <tr className="lv2-row-active">
+                                            <td>
+                                                <div className="lv2-player-name">
+                                                    {currentBowler.name || currentPlayerNames.get(currentBowler.id) || 'Bowler'}
+                                                    <span className="lv2-bowler-dot" aria-label="Bowling">●</span>
+                                                </div>
+                                            </td>
+                                            <td className="num">{Number(currentBowler.totalBalls) > 0 ? formatOvers(currentBowler.totalBalls) : (currentBowler.overs ?? 0)}</td>
+                                            <td className="num muted">{Number(currentBowler.maidens) || 0}</td>
+                                            <td className="num">{Number(currentBowler.runs) || 0}</td>
+                                            <td className="num lv2-wickets-cell">{Number(currentBowler.wickets) || 0}</td>
+                                            <td className="num muted">
+                                                {(() => {
+                                                    const dec = parseCricketOversToDecimal(currentBowler.overs, currentBowler.totalBalls);
+                                                    return dec > 0 ? ((Number(currentBowler.runs) || 0) / dec).toFixed(2) : '0.00';
+                                                })()}
+                                            </td>
+                                        </tr>
+                                    </tbody>
+                                </table>
+                            </div>
+                        </section>
+                    )}
+
+                    {currentInn.fallOfWickets?.length > 0 && (
+                        <section className="lv2-card">
+                            <div className="lv2-subheading">Fall of Wickets</div>
+                            <div className="lv2-fow-list">
+                                {currentInn.fallOfWickets.map((fow, idx) => (
+                                    <span key={idx} className="lv2-fow-chip">
+                                        <strong>{fow.score}/{fow.wicketNumber}</strong> ({fow.over}) {fow.batsmanName}
+                                    </span>
+                                ))}
+                            </div>
+                        </section>
+                    )}
+                </div>
+            )}
+
+            {matchTab === 'scorecard' && (
+                <div className="lv2-innings-stack">
+                    {renderInningsScorecard(0)}
+                    {renderInningsScorecard(1)}
+                </div>
+            )}
+
+            {matchTab === 'commentary' && (
+                <section className="lv2-card">
+                    <div className="lv2-card-header-row">
+                        <span className="lv2-subheading">Ball-by-Ball Commentary</span>
+                        <span className="lv2-muted-note">{commentaryEntries.length} deliveries</span>
+                    </div>
+                    {commentaryEntries.length === 0 ? (
+                        <p className="lv2-muted-note" style={{ padding: '12px 0' }}>Commentary will appear once play begins.</p>
+                    ) : (
+                        <div className="lv2-commentary-list">
+                            {commentaryEntries.map(item => (
+                                <div key={item.idx} className="lv2-commentary-item">
+                                    <span className="lv2-comm-over">{item.overLabel}</span>
+                                    {renderBallPill(item.ball, item.idx)}
+                                    <span className="lv2-comm-text">{item.summary}</span>
+                                </div>
+                            ))}
+                        </div>
+                    )}
+                </section>
+            )}
         </div>
     );
 };

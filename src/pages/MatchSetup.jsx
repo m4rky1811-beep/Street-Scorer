@@ -584,7 +584,7 @@ export const MatchSetup = ({ onStartMatch, onNavigate, initialData, user, userPr
             const selected = selectedXI[side];
             return (
                 <section className="match-setup-panel" key={side}>
-                    <h2 className="match-setup-panel-title">{team?.name || `Team ${side}`} <span style={{ color: '#64748b', fontSize: '0.85rem' }}>{selected.length}/11 selected</span></h2>
+                    <h2 className="match-setup-panel-title">{team?.name || `Team ${side}`} <span style={{ color: 'var(--text-secondary, #64748B)', fontSize: '0.85rem' }}>{selected.length}/11 selected</span></h2>
                     {roster.length === 0 ? (
                         <p className="match-setup-helper">No players are available on this team roster.</p>
                     ) : (
@@ -602,13 +602,13 @@ export const MatchSetup = ({ onStartMatch, onNavigate, initialData, user, userPr
                                         style={{
                                             display: 'flex', justifyContent: 'space-between', alignItems: 'center',
                                             padding: '11px 14px', borderRadius: 10,
-                                            border: `1px solid ${isSelected ? '#0e7a3d' : '#cbd5e1'}`,
-                                            background: isSelected ? '#e8f5ec' : '#fff', color: '#0f172a',
+                                            border: `1px solid ${isSelected ? '#15803D' : '#E5E7EB'}`,
+                                            background: isSelected ? '#EAFCE8' : '#FFFFFF', color: isSelected ? '#15803D' : '#111827',
                                             opacity: atLimit ? 0.5 : 1, textAlign: 'left', cursor: atLimit ? 'not-allowed' : 'pointer'
                                         }}
                                     >
                                         <span>{player.name || 'Unknown player'}</span>
-                                        <span style={{ color: isSelected ? '#0e7a3d' : '#64748b', fontWeight: 700 }}>{isSelected ? 'Selected' : 'Select'}</span>
+                                        <span style={{ color: isSelected ? '#15803D' : '#64748B', fontWeight: 700 }}>{isSelected ? 'Selected' : 'Select'}</span>
                                     </button>
                                 );
                             })}

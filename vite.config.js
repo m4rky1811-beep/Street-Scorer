@@ -6,14 +6,14 @@ export default defineConfig({
   plugins: [
     react(),
     VitePWA({
-      registerType: 'autoUpdate',
+      registerType: 'prompt',
       includeAssets: ['favicon.ico', 'apple-touch-icon.png', 'mask-icon.svg'],
       manifest: {
         name: 'StreetScorer',
         short_name: 'StScorer',
         description: 'Mobile-first Cricket Scoring App',
-        theme_color: '#1a1a1a',
-        background_color: '#1a1a1a',
+        theme_color: '#FFFFFF',
+        background_color: '#F8FAFC',
         display: 'standalone',
         orientation: 'portrait',
         icons: [
@@ -36,9 +36,7 @@ export default defineConfig({
         ]
       },
       workbox: {
-        skipWaiting: true,
-        clientsClaim: true,
-        cleanupOutdatedCaches: true,
+        cleanupOutdatedCaches: true
       }
     })
   ],

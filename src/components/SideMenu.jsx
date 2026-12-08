@@ -4,7 +4,7 @@ import { groundsDB, matchesDB, playersDB, teamsDB, tournamentsDB, getScopeEpoch 
 import { fetchPublicGrounds } from '../utils/syncService';
 import { calculateMVPScore } from '../utils/mvpCalculator';
 import { calculatePlayerAchievements } from '../utils/achievementUtils';
-import { ConfirmDialog } from './Common';
+import { ConfirmDialog, StreetScorerLogoMark } from './Common';
 import { useToast } from './Feedback';
 
 const getPlayerIdsFromTeam = (team) => (team?.players || [])
@@ -12,12 +12,12 @@ const getPlayerIdsFromTeam = (team) => (team?.players || [])
   .filter(Boolean);
 const ChevronRight = () => (
   <span className="side-menu-chevron">
-    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#9ca3af" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
+    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#64748B" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
       <polyline points="9 18 15 12 9 6"></polyline>
     </svg>
   </span>
 );
-const groundInputStyle = { width: '100%', boxSizing: 'border-box', padding: 10, borderRadius: 8, border: '1px solid #475569', background: '#101827', color: 'white' };
+const groundInputStyle = { width: '100%', boxSizing: 'border-box', padding: 10, borderRadius: 8, border: '1px solid #E5E7EB', background: '#FFFFFF', color: '#111827' };
 const compressGroundImage = file => new Promise((resolve, reject) => {
   if (!file?.type?.startsWith('image/')) return reject(new Error('Choose an image file.'));
   if (file.size > 8 * 1024 * 1024) return reject(new Error('Image must be smaller than 8 MB.'));
@@ -797,15 +797,18 @@ export const SideMenu = ({
             </div>
 
             <div className="side-menu-user-info">
-              {/* "Street Scorer" Branding with Neon Green Accent */}
+              {/* "Street Scorer" Branding with S Emblem & Cricket Green Accent */}
               <div className="side-menu-brand">
-                Street <span className="brand-highlight">Scorer</span>
+                <StreetScorerLogoMark size={20} />
+                <span>Street <span className="brand-highlight">Scorer</span></span>
               </div>
               <div className="side-menu-user-name">{userName}</div>
               <div className="side-menu-user-email">{userEmail}</div>
-              <div className={`side-menu-badge-pill ${isPro ? 'pro' : ''}`}>
-                {isPro ? '★ PRO User' : 'Free User'}
-              </div>
+              {isPro && (
+                <div className="side-menu-badge-pill pro">
+                  ★ PRO User
+                </div>
+              )}
             </div>
           </div>
 
@@ -841,7 +844,7 @@ export const SideMenu = ({
             className="side-menu-item"
             onClick={() => handleItemClick('tournament')}
           >
-            <div className="side-menu-icon" style={{ color: '#059669' }}>
+            <div className="side-menu-icon" style={{ color: '#111827' }}>
               <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
                 <path d="M6 9H4.5a2.5 2.5 0 0 1 0-5H6"></path>
                 <path d="M18 9h1.5a2.5 2.5 0 0 0 0-5H18"></path>
@@ -854,7 +857,6 @@ export const SideMenu = ({
             <div className="side-menu-content">
               <div className="side-menu-title">Create Tournament / Series</div>
             </div>
-            <span className="side-menu-free-pill">Free</span>
           </button>
 
           {/* 3. Start a Match - Red Cricket Ball with Seam */}
@@ -865,7 +867,7 @@ export const SideMenu = ({
           >
             <div className="side-menu-icon">
               <svg width="22" height="22" viewBox="0 0 24 24" fill="none">
-                <circle cx="12" cy="12" r="10" fill="#ef4444" />
+                <circle cx="12" cy="12" r="10" fill="#EF4444" />
                 <path d="M8 5C9.5 8 9.5 16 8 19" stroke="#ffffff" strokeWidth="1.5" strokeDasharray="2 1.5" />
                 <path d="M16 5C14.5 8 14.5 16 16 19" stroke="#ffffff" strokeWidth="1.5" strokeDasharray="2 1.5" />
                 <line x1="6" y1="12" x2="18" y2="12" stroke="#ffffff" strokeWidth="1.2" strokeOpacity="0.5" />
@@ -874,7 +876,6 @@ export const SideMenu = ({
             <div className="side-menu-content">
               <div className="side-menu-title">Start a Match</div>
             </div>
-            <span className="side-menu-free-pill">Free</span>
           </button>
 
           <div className="side-menu-divider" />
@@ -885,7 +886,7 @@ export const SideMenu = ({
             className="side-menu-item"
             onClick={() => handleItemClick('my-matches')}
           >
-            <div className="side-menu-icon" style={{ color: '#1e293b' }}>
+            <div className="side-menu-icon" style={{ color: '#111827' }}>
               <svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
                 <path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2"></path>
                 <rect x="8" y="2" width="8" height="4" rx="1" ry="1"></rect>
@@ -905,7 +906,7 @@ export const SideMenu = ({
             className="side-menu-item"
             onClick={() => handleItemClick('my-performance')}
           >
-            <div className="side-menu-icon" style={{ color: '#2563eb' }}>
+            <div className="side-menu-icon" style={{ color: '#111827' }}>
               <svg width="21" height="21" viewBox="0 0 24 24" fill="currentColor">
                 <rect x="2" y="13" width="5" height="9" rx="1.5" />
                 <rect x="9" y="4" width="5" height="18" rx="1.5" />
@@ -924,7 +925,7 @@ export const SideMenu = ({
             className="side-menu-item"
             onClick={() => handleItemClick('my-teams')}
           >
-            <div className="side-menu-icon" style={{ color: '#8b5cf6' }}>
+            <div className="side-menu-icon" style={{ color: '#111827' }}>
               <svg width="22" height="22" viewBox="0 0 24 24" fill="currentColor">
                 <path d="M16 11c1.66 0 2.99-1.34 2.99-3S17.66 5 16 5c-1.66 0-3 1.34-3 3s1.34 3 3 3zm-8 0c1.66 0 2.99-1.34 2.99-3S9.66 5 8 5C6.34 5 5 6.34 5 8s1.34 3 3 3zm0 2c-2.33 0-7 1.17-7 3.5V19h14v-2.5c0-2.33-4.67-3.5-7-3.5zm8 0c-.29 0-.62.02-.97.05 1.16.84 1.97 1.97 1.97 3.45V19h6v-2.5c0-2.33-4.67-3.5-7-3.5z" />
               </svg>
@@ -941,7 +942,7 @@ export const SideMenu = ({
             className="side-menu-item"
             onClick={() => handleItemClick('schedule')}
           >
-            <div className="side-menu-icon" style={{ color: '#f97316' }}>
+            <div className="side-menu-icon" style={{ color: '#111827' }}>
               <svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
                 <rect x="3" y="4" width="18" height="18" rx="2" ry="2"></rect>
                 <line x1="16" y1="2" x2="16" y2="6"></line>
@@ -963,7 +964,7 @@ export const SideMenu = ({
             className="side-menu-item"
             onClick={() => handleItemClick('leaderboards')}
           >
-            <div className="side-menu-icon" style={{ color: '#eab308' }}>
+            <div className="side-menu-icon" style={{ color: '#111827' }}>
               <svg width="22" height="22" viewBox="0 0 24 24" fill="currentColor">
                 <path d="M12 2C9.24 2 7 4.24 7 7c0 1.94 1.11 3.63 2.74 4.47L7.26 21.03l4.74-2.84 4.74 2.84-2.48-9.56C15.89 10.63 17 8.94 17 7c0-2.76-2.24-5-5-5zm0 8c-1.66 0-3-1.34-3-3s1.34-3 3-3 3 1.34 3 3-1.34 3-3 3z" />
               </svg>
@@ -980,7 +981,7 @@ export const SideMenu = ({
             className="side-menu-item"
             onClick={() => handleItemClick('achievements')}
           >
-            <div className="side-menu-icon" style={{ color: '#ec4899' }}>
+            <div className="side-menu-icon" style={{ color: '#111827' }}>
               <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
                 <path d="M8 21h8"></path>
                 <path d="M12 17v4"></path>
@@ -1001,7 +1002,7 @@ export const SideMenu = ({
             className="side-menu-item"
             onClick={openGrounds}
           >
-            <div className="side-menu-icon" style={{ color: '#059669' }}>
+            <div className="side-menu-icon" style={{ color: '#111827' }}>
               <svg width="22" height="22" viewBox="0 0 24 24" fill="currentColor">
                 <path d="M12 2C8.13 2 5 5.13 5 9c0 5.25 7 13 7 13s7-7.75 7-13c0-3.87-3.13-7-7-7zm0 9.5c-1.38 0-2.5-1.12-2.5-2.5s1.12-2.5 2.5-2.5 2.5 1.12 2.5 2.5-1.12 2.5-2.5 2.5z" />
               </svg>
@@ -1018,7 +1019,7 @@ export const SideMenu = ({
             className="side-menu-item"
             onClick={() => handleItemClick('records')}
           >
-            <div className="side-menu-icon" style={{ color: '#0284c7' }}>
+            <div className="side-menu-icon" style={{ color: '#111827' }}>
               <svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
                 <path d="M2 3h6a4 4 0 0 1 4 4v14a3 3 0 0 0-3-3H2z"></path>
                 <path d="M22 3h-6a4 4 0 0 0-4 4v14a3 3 0 0 1 3-3h7z"></path>
@@ -1040,7 +1041,7 @@ export const SideMenu = ({
             className="side-menu-item"
             onClick={() => handleItemClick('contact')}
           >
-            <div className="side-menu-icon" style={{ color: '#0d9488' }}>
+            <div className="side-menu-icon" style={{ color: '#111827' }}>
               <svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
                 <path d="M22 16.92v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6 19.79 19.79 0 0 1-3.07-8.67A2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72 12.84 12.84 0 0 0 .7 2.81 2 2 0 0 1-.45 2.11L8.09 9.91a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45 12.84 12.84 0 0 0 2.81.7A2 2 0 0 1 22 16.92z"></path>
               </svg>
@@ -1057,7 +1058,7 @@ export const SideMenu = ({
             className="side-menu-item"
             onClick={() => handleItemClick('share')}
           >
-            <div className="side-menu-icon" style={{ color: '#3b82f6' }}>
+            <div className="side-menu-icon" style={{ color: '#111827' }}>
               <svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
                 <circle cx="18" cy="5" r="3"></circle>
                 <circle cx="6" cy="12" r="3"></circle>
@@ -1078,7 +1079,7 @@ export const SideMenu = ({
             className="side-menu-item"
             onClick={() => handleItemClick('rate')}
           >
-            <div className="side-menu-icon" style={{ color: '#f97316' }}>
+            <div className="side-menu-icon" style={{ color: '#111827' }}>
               <svg width="22" height="22" viewBox="0 0 24 24" fill="currentColor">
                 <polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"></polygon>
               </svg>
@@ -1095,7 +1096,7 @@ export const SideMenu = ({
             className="side-menu-item"
             onClick={() => handleItemClick('settings')}
           >
-            <div className="side-menu-icon" style={{ color: '#1e293b' }}>
+            <div className="side-menu-icon" style={{ color: '#111827' }}>
               <svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
                 <circle cx="12" cy="12" r="3"></circle>
                 <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z"></path>
@@ -1115,7 +1116,7 @@ export const SideMenu = ({
             tabIndex={0}
           >
             <div className="side-menu-more-inner">
-              <div className="side-menu-icon" style={{ color: '#1e293b' }}>
+              <div className="side-menu-icon" style={{ color: '#111827' }}>
                 <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
                   <circle cx="12" cy="12" r="10"></circle>
                   <circle cx="8" cy="12" r="1" fill="currentColor"></circle>
@@ -1210,35 +1211,35 @@ export const SideMenu = ({
                   <span className="pro-feature-icon">☁️</span>
                   <div>
                     <strong>Cloud Realtime Sync</strong>
-                    <div style={{ fontSize: '0.78rem', color: '#94a3b8' }}>Live scoring synced across all spectator phones</div>
+                    <div style={{ fontSize: '0.78rem', color: '#64748B' }}>Live scoring synced across all spectator phones</div>
                   </div>
                 </div>
                 <div className="pro-feature-item">
                   <span className="pro-feature-icon">📄</span>
                   <div>
                     <strong>Branded PDF Scorecards</strong>
-                    <div style={{ fontSize: '0.78rem', color: '#94a3b8' }}>Export official match summaries with team crests</div>
+                    <div style={{ fontSize: '0.78rem', color: '#64748B' }}>Export official match summaries with team crests</div>
                   </div>
                 </div>
                 <div className="pro-feature-item">
                   <span className="pro-feature-icon">📊</span>
                   <div>
                     <strong>Pro Analytics & Wagon Wheels</strong>
-                    <div style={{ fontSize: '0.78rem', color: '#94a3b8' }}>In-depth strike rates, economy & pitch charts</div>
+                    <div style={{ fontSize: '0.78rem', color: '#64748B' }}>In-depth strike rates, economy & pitch charts</div>
                   </div>
                 </div>
                 <div className="pro-feature-item">
                   <span className="pro-feature-icon">🏆</span>
                   <div>
                     <strong>Unlimited Tournaments & Auctions</strong>
-                    <div style={{ fontSize: '0.78rem', color: '#94a3b8' }}>Create unlimited leagues with IPL-style auctions</div>
+                    <div style={{ fontSize: '0.78rem', color: '#64748B' }}>Create unlimited leagues with IPL-style auctions</div>
                   </div>
                 </div>
                 <div className="pro-feature-item">
                   <span className="pro-feature-icon">🚫</span>
                   <div>
                     <strong>100% Ad-Free Experience</strong>
-                    <div style={{ fontSize: '0.78rem', color: '#94a3b8' }}>Pure cricket scoring without distractions</div>
+                    <div style={{ fontSize: '0.78rem', color: '#64748B' }}>Pure cricket scoring without distractions</div>
                   </div>
                 </div>
               </div>
@@ -1251,10 +1252,10 @@ export const SideMenu = ({
                     flex: 1,
                     padding: '12px',
                     fontSize: '0.95rem',
-                    background: isPro ? '#10b981' : 'linear-gradient(135deg, #10b981, #059669)',
+                    background: isPro ? '#10B981' : '#39FF14',
                     border: 'none',
                     borderRadius: '12px',
-                    color: '#fff',
+                    color: isPro ? '#FFFFFF' : '#111827',
                     fontWeight: 'bold',
                     cursor: 'pointer'
                   }}
@@ -1307,18 +1308,18 @@ export const SideMenu = ({
                           setExpandedScheduleMatchId(current => current === match.id ? null : match.id);
                         }
                       }}
-                      style={{ padding: '14px', borderLeft: '4px solid #0d9488', cursor: 'pointer' }}
+                      style={{ padding: '14px', borderLeft: '4px solid #16803D', cursor: 'pointer' }}
                     >
-                      <div style={{ display: 'flex', justifyContent: 'space-between', gap: '12px', fontSize: '0.75rem', color: '#0f766e', fontWeight: 600 }}>
+                      <div style={{ display: 'flex', justifyContent: 'space-between', gap: '12px', fontSize: '0.75rem', color: '#15803D', fontWeight: 600 }}>
                         <span>{[match.competition, match.stage, match.scheduledByYou && 'Scheduled by you'].filter(Boolean).join(' · ')}</span>
                         <span>{[formatScheduleDate(match.date), match.time].filter(Boolean).join(' · ')}</span>
                       </div>
-                      <div style={{ fontSize: '1rem', fontWeight: 700, margin: '8px 0', color: '#0f172a' }}>
+                      <div style={{ fontSize: '1rem', fontWeight: 700, margin: '8px 0', color: '#111827' }}>
                         {match.title}
                       </div>
-                      {match.venue && <div style={{ fontSize: '0.8rem', color: '#475569' }}>Venue: {match.venue}</div>}
+                      {match.venue && <div style={{ fontSize: '0.8rem', color: '#64748B' }}>Venue: {match.venue}</div>}
                       {expandedScheduleMatchId === match.id && (
-                        <div style={{ marginTop: 12, paddingTop: 12, borderTop: '1px solid #e2e8f0', color: '#334155', fontSize: '0.85rem' }}>
+                        <div style={{ marginTop: 12, paddingTop: 12, borderTop: '1px solid #E5E7EB', color: '#64748B', fontSize: '0.85rem' }}>
                           <div><strong>Competition:</strong> {match.competition || 'Not set'}</div>
                           <div><strong>Stage:</strong> {match.stage || 'Not set'}</div>
                           <div><strong>Date and time:</strong> {[formatScheduleDate(match.date), match.time].filter(Boolean).join(' · ')}</div>
@@ -1346,20 +1347,20 @@ export const SideMenu = ({
             <div className="side-modal-header">
               <div>
                 <h3>{scheduledMatchSetup.step === 'xi' ? 'Select Playing XI' : 'Toss Selection'}</h3>
-                <div style={{ color: '#94a3b8', fontSize: '0.78rem', marginTop: 4 }}>{scheduledMatchSetup.match.teamA?.name} vs {scheduledMatchSetup.match.teamB?.name}</div>
+                <div style={{ color: '#64748B', fontSize: '0.78rem', marginTop: 4 }}>{scheduledMatchSetup.match.teamA?.name} vs {scheduledMatchSetup.match.teamB?.name}</div>
               </div>
               <button className="side-modal-close" aria-label="Close" onClick={() => setScheduledMatchSetup(null)}>×</button>
             </div>
             <div className="side-modal-body">
               {scheduledMatchSetup.step === 'xi' ? (
                 <>
-                  <p style={{ color: '#cbd5e1', fontSize: '0.85rem' }}>Choose up to 11 players for each team.</p>
+                  <p style={{ color: '#64748B', fontSize: '0.85rem' }}>Choose up to 11 players for each team.</p>
                   {[
                     ['A', scheduledMatchSetup.match.teamA, scheduledMatchSetup.teamAPlayers],
                     ['B', scheduledMatchSetup.match.teamB, scheduledMatchSetup.teamBPlayers]
                   ].map(([side, team, players]) => (
-                    <section key={side} style={{ padding: 12, border: '1px solid rgba(255,255,255,0.12)', borderRadius: 12 }}>
-                      <h4 style={{ margin: '0 0 10px', color: '#5eead4' }}>{team?.name || `Team ${side}`} · {scheduledMatchSetup.selectedXI[side].length}/11</h4>
+                    <section key={side} style={{ padding: 12, border: '1px solid #E5E7EB', borderRadius: 12 }}>
+                      <h4 style={{ margin: '0 0 10px', color: '#15803D' }}>{team?.name || `Team ${side}`} · {scheduledMatchSetup.selectedXI[side].length}/11</h4>
                       <div style={{ display: 'grid', gap: 8 }}>
                         {players.map((player, index) => {
                           const key = player.id || player.name;
@@ -1371,10 +1372,10 @@ export const SideMenu = ({
                             aria-pressed={selected}
                             disabled={limitReached}
                             onClick={() => toggleScheduledXIPlayer(side, player)}
-                            style={{ display: 'flex', justifyContent: 'space-between', padding: '10px 12px', borderRadius: 8, border: `1px solid ${selected ? '#0d9488' : '#475569'}`, background: selected ? 'rgba(13,148,136,0.18)' : '#101827', color: '#f8fafc', textAlign: 'left', opacity: limitReached ? 0.45 : 1 }}
+                            style={{ display: 'flex', justifyContent: 'space-between', padding: '10px 12px', borderRadius: 8, border: `1px solid ${selected ? '#15803D' : '#E5E7EB'}`, background: selected ? '#EAFCE8' : '#FFFFFF', color: selected ? '#15803D' : '#111827', textAlign: 'left', opacity: limitReached ? 0.45 : 1 }}
                           >
                             <span>{player.name || 'Unknown player'}</span>
-                            <span style={{ color: selected ? '#5eead4' : '#94a3b8' }}>{selected ? 'Selected' : 'Select'}</span>
+                            <span style={{ color: selected ? '#15803D' : '#64748B' }}>{selected ? 'Selected' : 'Select'}</span>
                           </button>;
                         })}
                       </div>
@@ -1384,34 +1385,34 @@ export const SideMenu = ({
               ) : (
                 <>
                   <section>
-                    <h4 style={{ margin: '0 0 10px', color: '#cbd5e1' }}>Toss winner</h4>
+                    <h4 style={{ margin: '0 0 10px', color: '#111827' }}>Toss winner</h4>
                     <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8 }}>
                       {[[scheduledMatchSetup.match.teamA, 'A'], [scheduledMatchSetup.match.teamB, 'B']].map(([team, side]) => (
-                        <button key={side} type="button" aria-pressed={scheduledMatchSetup.tossWinnerTeamId === team?.id} onClick={() => setScheduledMatchSetup(current => ({ ...current, tossWinnerTeamId: team?.id || '' }))} style={{ padding: '12px 8px', borderRadius: 9, border: `1px solid ${scheduledMatchSetup.tossWinnerTeamId === team?.id ? '#0d9488' : '#475569'}`, background: scheduledMatchSetup.tossWinnerTeamId === team?.id ? 'rgba(13,148,136,0.18)' : '#101827', color: '#f8fafc' }}>
+                        <button key={side} type="button" aria-pressed={scheduledMatchSetup.tossWinnerTeamId === team?.id} onClick={() => setScheduledMatchSetup(current => ({ ...current, tossWinnerTeamId: team?.id || '' }))} style={{ padding: '12px 8px', borderRadius: 9, border: `1px solid ${scheduledMatchSetup.tossWinnerTeamId === team?.id ? '#15803D' : '#E5E7EB'}`, background: scheduledMatchSetup.tossWinnerTeamId === team?.id ? '#EAFCE8' : '#FFFFFF', color: scheduledMatchSetup.tossWinnerTeamId === team?.id ? '#15803D' : '#111827' }}>
                           {team?.name || `Team ${side}`}
                         </button>
                       ))}
                     </div>
                   </section>
                   <section>
-                    <h4 style={{ margin: '0 0 10px', color: '#cbd5e1' }}>Toss decision</h4>
+                    <h4 style={{ margin: '0 0 10px', color: '#111827' }}>Toss decision</h4>
                     <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8 }}>
-                      {['Bat', 'Bowl'].map(decision => <button key={decision} type="button" aria-pressed={scheduledMatchSetup.tossDecision === decision} onClick={() => setScheduledMatchSetup(current => ({ ...current, tossDecision: decision }))} style={{ padding: '12px 8px', borderRadius: 9, border: `1px solid ${scheduledMatchSetup.tossDecision === decision ? '#0d9488' : '#475569'}`, background: scheduledMatchSetup.tossDecision === decision ? 'rgba(13,148,136,0.18)' : '#101827', color: '#f8fafc' }}>Choose to {decision}</button>)}
+                      {['Bat', 'Bowl'].map(decision => <button key={decision} type="button" aria-pressed={scheduledMatchSetup.tossDecision === decision} onClick={() => setScheduledMatchSetup(current => ({ ...current, tossDecision: decision }))} style={{ padding: '12px 8px', borderRadius: 9, border: `1px solid ${scheduledMatchSetup.tossDecision === decision ? '#15803D' : '#E5E7EB'}`, background: scheduledMatchSetup.tossDecision === decision ? '#EAFCE8' : '#FFFFFF', color: scheduledMatchSetup.tossDecision === decision ? '#15803D' : '#111827' }}>Choose to {decision}</button>)}
                     </div>
                   </section>
                 </>
               )}
-              {scheduledMatchError && <p role="alert" style={{ margin: 0, color: '#fca5a5', fontSize: '0.85rem' }}>{scheduledMatchError}</p>}
+              {scheduledMatchError && <p role="alert" style={{ margin: 0, color: '#EF4444', fontSize: '0.85rem' }}>{scheduledMatchError}</p>}
               <div style={{ display: 'flex', gap: 10, marginTop: 4 }}>
                 {scheduledMatchSetup.step === 'xi' ? (
                   <>
-                    <button type="button" onClick={() => setScheduledMatchSetup(null)} style={{ flex: 1, padding: 12, borderRadius: 9, border: '1px solid #475569', background: 'transparent', color: '#e2e8f0' }}>Cancel</button>
-                    <button type="button" disabled={scheduledMatchSetup.selectedXI.A.length < 2 || scheduledMatchSetup.selectedXI.B.length < 2} onClick={() => { setScheduledMatchError(''); setScheduledMatchSetup(current => ({ ...current, step: 'toss' })); }} style={{ flex: 1, padding: 12, borderRadius: 9, border: 0, background: '#00c853', color: '#052e16', fontWeight: 700 }}>Continue to Toss</button>
+                    <button type="button" onClick={() => setScheduledMatchSetup(null)} style={{ flex: 1, padding: 12, borderRadius: 9, border: '1px solid #E5E7EB', background: '#F8FAFC', color: '#111827' }}>Cancel</button>
+                    <button type="button" disabled={scheduledMatchSetup.selectedXI.A.length < 2 || scheduledMatchSetup.selectedXI.B.length < 2} onClick={() => { setScheduledMatchError(''); setScheduledMatchSetup(current => ({ ...current, step: 'toss' })); }} style={{ flex: 1, padding: 12, borderRadius: 9, border: 0, background: '#39FF14', color: '#111827', fontWeight: 700 }}>Continue to Toss</button>
                   </>
                 ) : (
                   <>
-                    <button type="button" onClick={() => { setScheduledMatchError(''); setScheduledMatchSetup(current => ({ ...current, step: 'xi' })); }} style={{ flex: 1, padding: 12, borderRadius: 9, border: '1px solid #475569', background: 'transparent', color: '#e2e8f0' }}>Back</button>
-                    <button type="button" disabled={scheduledMatchSetup.saving || !scheduledMatchSetup.tossWinnerTeamId || !scheduledMatchSetup.tossDecision} onClick={startScheduledMatch} style={{ flex: 1, padding: 12, borderRadius: 9, border: 0, background: '#00c853', color: '#052e16', fontWeight: 700 }}>{scheduledMatchSetup.saving ? 'Starting…' : 'Start Match'}</button>
+                    <button type="button" onClick={() => { setScheduledMatchError(''); setScheduledMatchSetup(current => ({ ...current, step: 'xi' })); }} style={{ flex: 1, padding: 12, borderRadius: 9, border: '1px solid #E5E7EB', background: '#F8FAFC', color: '#111827' }}>Back</button>
+                    <button type="button" disabled={scheduledMatchSetup.saving || !scheduledMatchSetup.tossWinnerTeamId || !scheduledMatchSetup.tossDecision} onClick={startScheduledMatch} style={{ flex: 1, padding: 12, borderRadius: 9, border: 0, background: '#39FF14', color: '#111827', fontWeight: 700 }}>{scheduledMatchSetup.saving ? 'Starting…' : 'Start Match'}</button>
                   </>
                 )}
               </div>
@@ -1441,11 +1442,11 @@ export const SideMenu = ({
                   role="tab"
                   aria-selected={activeLeaderboardTab === tab.key}
                   onClick={() => setActiveLeaderboardTab(tab.key)}
-                  style={{ flex: '0 0 auto', minWidth: 68, padding: '12px 18px', borderRadius: 28, border: activeLeaderboardTab === tab.key ? '1px solid #0f9f92' : '1px solid #344054', background: activeLeaderboardTab === tab.key ? '#0f9f92' : '#10182c', color: 'white', fontWeight: 700, cursor: 'pointer' }}
+                  style={{ flex: '0 0 auto', minWidth: 68, padding: '12px 18px', borderRadius: 28, border: activeLeaderboardTab === tab.key ? '1px solid #15803D' : '1px solid #E5E7EB', background: activeLeaderboardTab === tab.key ? '#EAFCE8' : '#F8FAFC', color: activeLeaderboardTab === tab.key ? '#15803D' : '#111827', fontWeight: 700, cursor: 'pointer' }}
                 >{tab.label}</button>)}
               </div>
-              <label htmlFor="leaderboard-city" style={{ display: 'block', fontSize: '0.8rem', color: '#cbd5e1', marginBottom: 6 }}>Rank players by city</label>
-              <select id="leaderboard-city" value={leaderboardCity} onChange={event => setLeaderboardCity(event.target.value)} style={{ width: '100%', padding: '10px 12px', marginBottom: 14, borderRadius: 8, color: 'white', background: '#1e293b', border: '1px solid #475569' }}>
+              <label htmlFor="leaderboard-city" style={{ display: 'block', fontSize: '0.8rem', color: '#64748B', marginBottom: 6 }}>Rank players by city</label>
+              <select id="leaderboard-city" value={leaderboardCity} onChange={event => setLeaderboardCity(event.target.value)} style={{ width: '100%', padding: '10px 12px', marginBottom: 14, borderRadius: 8, color: '#111827', background: '#FFFFFF', border: '1px solid #E5E7EB' }}>
                 <option value="all">All cities</option>
                 {leaderboardData.cities.map(city => <option key={city} value={city}>{city}</option>)}
               </select>
@@ -1488,24 +1489,24 @@ export const SideMenu = ({
             </div>
             <div className="side-modal-body">
               {achievementData.loading ? (
-                <div style={{ textAlign: 'center', color: '#94a3b8', padding: 20 }}>Loading achievements...</div>
+                <div style={{ textAlign: 'center', color: '#64748B', padding: 20 }}>Loading achievements...</div>
               ) : achievementData.groups.length === 0 ? (
-                <div style={{ textAlign: 'center', color: '#94a3b8', padding: 20 }}>Complete your player profile and play completed matches to track achievements.</div>
+                <div style={{ textAlign: 'center', color: '#64748B', padding: 20 }}>Complete your player profile and play completed matches to track achievements.</div>
               ) : achievementData.groups.map(group => (
                 <section key={group.name} style={{ marginBottom: 18 }}>
-                  <h4 style={{ margin: '4px 0 10px', color: '#f8fafc' }}>{group.icon} {group.name}</h4>
+                  <h4 style={{ margin: '4px 0 10px', color: '#111827' }}>{group.icon} {group.name}</h4>
                   <div style={{ display: 'grid', gap: 8 }}>
                     {group.achievements.map(item => {
                       const isOpen = openedAchievementId === item.id;
-                      return <div key={item.id} style={{ border: `1px solid ${item.unlocked ? 'rgba(16,185,129,.45)' : 'rgba(148,163,184,.18)'}`, borderRadius: 10, background: item.unlocked ? 'rgba(16,185,129,.07)' : 'rgba(255,255,255,.025)', overflow: 'hidden' }}>
-                        <button type="button" disabled={!item.unlocked} onClick={() => setOpenedAchievementId(isOpen ? null : item.id)} aria-expanded={item.unlocked ? isOpen : undefined} style={{ width: '100%', display: 'flex', alignItems: 'center', gap: 10, padding: 12, textAlign: 'left', background: 'transparent', border: 0, color: item.unlocked ? '#f8fafc' : '#77808d', cursor: item.unlocked ? 'pointer' : 'not-allowed' }}>
+                      return <div key={item.id} style={{ border: `1px solid ${item.unlocked ? 'rgba(16,185,129,.45)' : '#E5E7EB'}`, borderRadius: 10, background: item.unlocked ? '#EAFCE8' : '#F8FAFC', overflow: 'hidden' }}>
+                        <button type="button" disabled={!item.unlocked} onClick={() => setOpenedAchievementId(isOpen ? null : item.id)} aria-expanded={item.unlocked ? isOpen : undefined} style={{ width: '100%', display: 'flex', alignItems: 'center', gap: 10, padding: 12, textAlign: 'left', background: 'transparent', border: 0, color: item.unlocked ? '#111827' : '#64748B', cursor: item.unlocked ? 'pointer' : 'not-allowed' }}>
                           <span style={{ fontSize: '1.35rem', filter: item.unlocked ? 'none' : 'grayscale(1)', opacity: item.unlocked ? 1 : .55 }}>{item.icon}</span>
-                          <span style={{ flex: 1 }}><strong style={{ display: 'block', fontSize: '.9rem' }}>{item.title}</strong><small style={{ color: item.unlocked ? '#a7f3d0' : '#77808d' }}>{item.unlocked ? 'UNLOCKED' : 'LOCKED'}</small></span>
+                          <span style={{ flex: 1 }}><strong style={{ display: 'block', fontSize: '.9rem' }}>{item.title}</strong><small style={{ color: item.unlocked ? '#15803D' : '#64748B' }}>{item.unlocked ? 'UNLOCKED' : 'LOCKED'}</small></span>
                           <span aria-hidden="true">{item.unlocked ? (isOpen ? '-' : '>') : 'LOCKED'}</span>
                         </button>
-                        {isOpen && item.unlocked && <div style={{ padding: '0 12px 12px 48px', color: '#cbd5e1', fontSize: '.8rem' }}>
+                        {isOpen && item.unlocked && <div style={{ padding: '0 12px 12px 48px', color: '#64748B', fontSize: '.8rem' }}>
                           <div>{item.description}</div>
-                          {item.result && <strong style={{ display: 'block', marginTop: 5, color: '#6ee7b7' }}>{item.result}</strong>}
+                          {item.result && <strong style={{ display: 'block', marginTop: 5, color: '#10B981' }}>{item.result}</strong>}
                         </div>}
                       </div>;
                     })}
@@ -1526,9 +1527,9 @@ export const SideMenu = ({
               <button className="side-modal-close" onClick={() => setActiveModal(null)}>Close</button>
             </div>
             <div className="side-modal-body">
-              <label htmlFor="ground-city-filter" style={{ display: 'block', fontSize: '.8rem', color: '#cbd5e1', marginBottom: 6 }}>Show grounds in</label>
+              <label htmlFor="ground-city-filter" style={{ display: 'block', fontSize: '.8rem', color: '#64748B', marginBottom: 6 }}>Show grounds in</label>
               <div style={{ display: 'flex', gap: 8, marginBottom: 14 }}>
-                <select id="ground-city-filter" value={groundCity} onChange={event => { setGroundCity(event.target.value); setOpenedGroundId(null); }} style={{ flex: 1, minWidth: 0, padding: 10, borderRadius: 8, color: 'white', background: '#1e293b', border: '1px solid #475569' }}>
+                <select id="ground-city-filter" value={groundCity} onChange={event => { setGroundCity(event.target.value); setOpenedGroundId(null); }} style={{ flex: 1, minWidth: 0, padding: 10, borderRadius: 8, color: '#111827', background: '#FFFFFF', border: '1px solid #E5E7EB' }}>
                   <option value="all">All cities</option>
                   {[...new Set([...groundsData.items.map(item => item.city), userProfile?.city].filter(Boolean))].sort((a, b) => a.localeCompare(b)).map(city => <option key={city} value={city}>{city}</option>)}
                 </select>
@@ -1542,15 +1543,15 @@ export const SideMenu = ({
                     setGroundError('');
                     setShowAddGround(true);
                   }
-                }} style={{ padding: '9px 12px', borderRadius: 8, border: 0, background: '#0f9f92', color: 'white', fontWeight: 700, cursor: 'pointer', whiteSpace: 'nowrap' }}>
+                }} style={{ padding: '9px 12px', borderRadius: 8, border: 0, background: '#39FF14', color: '#111827', fontWeight: 700, cursor: 'pointer', whiteSpace: 'nowrap' }}>
                   {showAddGround ? 'Cancel' : 'Add Ground'}
                 </button>
               </div>
-              {showAddGround && <form onSubmit={handleAddGround} style={{ display: 'grid', gap: 8, padding: 12, marginBottom: 14, borderRadius: 10, background: 'rgba(255,255,255,.04)', border: '1px solid rgba(255,255,255,.1)' }}>
+              {showAddGround && <form onSubmit={handleAddGround} style={{ display: 'grid', gap: 8, padding: 12, marginBottom: 14, borderRadius: 10, background: '#F8FAFC', border: '1px solid #E5E7EB' }}>
                 <input aria-label="Ground name" placeholder="Ground name *" value={groundForm.name} onChange={event => setGroundForm(current => ({ ...current, name: event.target.value }))} required style={groundInputStyle} />
                 <input aria-label="Village" placeholder="Village *" value={groundForm.village} onChange={event => setGroundForm(current => ({ ...current, village: event.target.value }))} required style={groundInputStyle} />
                 <input aria-label="City" placeholder="City *" value={groundForm.city} onChange={event => setGroundForm(current => ({ ...current, city: event.target.value }))} required style={groundInputStyle} />
-                <label style={{ display: 'grid', gap: 6, color: '#cbd5e1', fontSize: '.8rem' }}>
+                <label style={{ display: 'grid', gap: 6, color: '#64748B', fontSize: '.8rem' }}>
                   Ground type *
                   <select aria-label="Ground type" value={groundForm.groundType} onChange={event => setGroundForm(current => ({ ...current, groundType: event.target.value }))} required style={groundInputStyle}>
                     <option value="" disabled>Select ground type</option>
@@ -1558,7 +1559,7 @@ export const SideMenu = ({
                     <option value="Natural Grass">Natural Grass</option>
                   </select>
                 </label>
-                <label style={{ display: 'grid', gap: 6, color: '#cbd5e1', fontSize: '.8rem' }}>
+                <label style={{ display: 'grid', gap: 6, color: '#64748B', fontSize: '.8rem' }}>
                   Pitchનો પ્રકાર *
                   <select aria-label="Pitch type" value={groundForm.pitchType} onChange={event => setGroundForm(current => ({ ...current, pitchType: event.target.value }))} required style={groundInputStyle}>
                     <option value="" disabled>Select pitch type</option>
@@ -1566,7 +1567,7 @@ export const SideMenu = ({
                     <option value="Matting Pitch">Matting Pitch</option>
                   </select>
                 </label>
-                <label style={{ display: 'grid', gap: 7, color: '#cbd5e1', fontSize: '.8rem' }}>
+                <label style={{ display: 'grid', gap: 7, color: '#64748B', fontSize: '.8rem' }}>
                   Ground image (optional)
                   <input type="file" accept="image/*" aria-label="Choose ground image" onChange={async event => {
                     const file = event.target.files?.[0];
@@ -1578,14 +1579,14 @@ export const SideMenu = ({
                       setGroundError(error.message || 'Could not load this image.');
                       event.target.value = '';
                     }
-                  }} style={{ color: '#cbd5e1', fontSize: '.8rem' }} />
+                  }} style={{ color: '#64748B', fontSize: '.8rem' }} />
                 </label>
                 {groundImage && <div style={{ position: 'relative' }}>
                   <img src={groundImage} alt="Ground preview" style={{ width: '100%', maxHeight: 180, objectFit: 'cover', borderRadius: 8 }} />
-                  <button type="button" onClick={() => setGroundImage('')} style={{ marginTop: 5, padding: '5px 9px', borderRadius: 6, border: '1px solid #475569', background: '#1e293b', color: 'white', cursor: 'pointer' }}>Remove image</button>
+                  <button type="button" onClick={() => setGroundImage('')} style={{ marginTop: 5, padding: '5px 9px', borderRadius: 6, border: '1px solid #E5E7EB', background: '#FFFFFF', color: '#111827', cursor: 'pointer' }}>Remove image</button>
                 </div>}
-                {groundError && <div role="alert" style={{ color: '#fca5a5', fontSize: '.8rem' }}>{groundError}</div>}
-                <button type="submit" style={{ padding: 10, borderRadius: 8, border: 0, background: '#0f9f92', color: 'white', fontWeight: 700, cursor: 'pointer' }}>{editingGroundId ? 'Update Ground' : 'Save Ground'}</button>
+                {groundError && <div role="alert" style={{ color: '#EF4444', fontSize: '.8rem' }}>{groundError}</div>}
+                <button type="submit" style={{ padding: 10, borderRadius: 8, border: 0, background: '#39FF14', color: '#111827', fontWeight: 700, cursor: 'pointer' }}>{editingGroundId ? 'Update Ground' : 'Save Ground'}</button>
               </form>}
               {groundsData.loading ? <div style={{ color: '#94a3b8', textAlign: 'center', padding: 18 }}>Loading grounds...</div> : (() => {
                 const filteredGrounds = groundsData.items.filter(item => groundCity === 'all' || String(item.city || '').toLocaleLowerCase() === groundCity.toLocaleLowerCase());
@@ -1612,8 +1613,8 @@ export const SideMenu = ({
                         justifyContent: 'space-between'
                       }}
                     >
-                      <span style={{ fontWeight: 800, fontSize: '.95rem', color: '#0f172a' }}>{ground.name}</span>
-                      <span aria-hidden="true" style={{ color: '#475569', fontWeight: 700 }}>›</span>
+                      <span style={{ fontWeight: 800, fontSize: '.95rem', color: '#111827' }}>{ground.name}</span>
+                      <span aria-hidden="true" style={{ color: '#64748B', fontWeight: 700 }}>›</span>
                     </button>;
                   }
                   return <article key={groundKey} className="glass-card" style={{ padding: 12 }}>
@@ -1633,25 +1634,25 @@ export const SideMenu = ({
                       }}
                     >
                       {ground.image && <img src={ground.image} alt={ground.name} loading="lazy" style={{ display: 'block', width: '100%', maxHeight: 200, objectFit: 'cover', borderRadius: 8, marginBottom: 10 }} />}
-                      <div style={{ fontWeight: 800, fontSize: '1rem', color: '#0f172a' }}>{ground.name}</div>
-                      {ground.village && <div style={{ color: '#334155', fontSize: '.85rem', fontWeight: 500, marginTop: 4 }}>Village: {ground.village}</div>}
-                      <div style={{ color: '#0f766e', fontSize: '.85rem', fontWeight: 700, marginTop: 4 }}>{ground.city}</div>
-                      {ground.groundType && <div style={{ color: '#475569', fontSize: '.8rem', fontWeight: 500, marginTop: 5 }}>Ground type: {ground.groundType}</div>}
-                      {ground.pitchType && <div style={{ color: '#475569', fontSize: '.8rem', fontWeight: 500, marginTop: 4 }}>Pitch type: {ground.pitchType}</div>}
+                      <div style={{ fontWeight: 800, fontSize: '1rem', color: '#111827' }}>{ground.name}</div>
+                      {ground.village && <div style={{ color: '#64748B', fontSize: '.85rem', fontWeight: 500, marginTop: 4 }}>Village: {ground.village}</div>}
+                      <div style={{ color: '#15803D', fontSize: '.85rem', fontWeight: 700, marginTop: 4 }}>{ground.city}</div>
+                      {ground.groundType && <div style={{ color: '#64748B', fontSize: '.8rem', fontWeight: 500, marginTop: 5 }}>Ground type: {ground.groundType}</div>}
+                      {ground.pitchType && <div style={{ color: '#64748B', fontSize: '.8rem', fontWeight: 500, marginTop: 4 }}>Pitch type: {ground.pitchType}</div>}
                     </button>
                     {canManage && (
-                      <div style={{ display: 'flex', gap: 8, marginTop: 12, paddingTop: 10, borderTop: '1px solid #e2e8f0' }}>
+                      <div style={{ display: 'flex', gap: 8, marginTop: 12, paddingTop: 10, borderTop: '1px solid #E5E7EB' }}>
                         <button
                           type="button"
                           onClick={() => handleEditGround(ground)}
-                          style={{ flex: 1, padding: '8px 12px', borderRadius: 8, border: '1px solid #0f766e', background: '#f0fdfa', color: '#0f766e', fontWeight: 700, fontSize: '.85rem', cursor: 'pointer' }}
+                          style={{ flex: 1, padding: '8px 12px', borderRadius: 8, border: '1px solid #15803D', background: '#EAFCE8', color: '#15803D', fontWeight: 700, fontSize: '.85rem', cursor: 'pointer' }}
                         >
                           Edit
                         </button>
                         <button
                           type="button"
                           onClick={() => handleDeleteGround(ground)}
-                          style={{ flex: 1, padding: '8px 12px', borderRadius: 8, border: '1px solid #fca5a5', background: '#fef2f2', color: '#b91c1c', fontWeight: 700, fontSize: '.85rem', cursor: 'pointer' }}
+                          style={{ flex: 1, padding: '8px 12px', borderRadius: 8, border: '1px solid #fca5a5', background: '#fef2f2', color: '#EF4444', fontWeight: 700, fontSize: '.85rem', cursor: 'pointer' }}
                         >
                           Delete
                         </button>
@@ -1677,14 +1678,14 @@ export const SideMenu = ({
               <div style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
                 <div className="glass-card" style={{ padding: '12px' }}>
                   <div style={{ fontSize: '0.75rem', color: '#f59e0b', fontWeight: 'bold' }}>HIGHEST TEAM TOTAL</div>
-                  <div style={{ fontSize: '1.1rem', fontWeight: 'bold', color: '#fff' }}>184 / 2 (10.0 ov)</div>
-                  <div style={{ fontSize: '0.8rem', color: '#94a3b8' }}>Mumbai Strikers vs Delhi Titans</div>
+                  <div style={{ fontSize: '1.1rem', fontWeight: 'bold', color: '#111827' }}>184 / 2 (10.0 ov)</div>
+                  <div style={{ fontSize: '0.8rem', color: '#64748B' }}>Mumbai Strikers vs Delhi Titans</div>
                 </div>
 
                 <div className="glass-card" style={{ padding: '12px' }}>
-                  <div style={{ fontSize: '0.75rem', color: '#10b981', fontWeight: 'bold' }}>HIGHEST INDIVIDUAL SCORE</div>
-                  <div style={{ fontSize: '1.1rem', fontWeight: 'bold', color: '#fff' }}>94* (32 balls)</div>
-                  <div style={{ fontSize: '0.8rem', color: '#94a3b8' }}>Dhruv Patel • 9 Fours, 7 Sixes</div>
+                  <div style={{ fontSize: '0.75rem', color: '#10B981', fontWeight: 'bold' }}>HIGHEST INDIVIDUAL SCORE</div>
+                  <div style={{ fontSize: '1.1rem', fontWeight: 'bold', color: '#111827' }}>94* (32 balls)</div>
+                  <div style={{ fontSize: '0.8rem', color: '#64748B' }}>Dhruv Patel • 9 Fours, 7 Sixes</div>
                 </div>
               </div>
             </div>

@@ -252,15 +252,15 @@ export const AppTour = ({ onComplete, currentScreen, onNavigate }) => {
                         <button 
                             onClick={handleNext}
                             style={{
-                                background: 'var(--stadium-highlight)',
+                                background: '#39FF14',
                                 border: 'none',
-                                color: '#000',
+                                color: '#111827',
                                 padding: '10px 24px',
                                 borderRadius: '12px',
                                 fontSize: '0.85rem',
                                 fontWeight: 800,
                                 cursor: 'pointer',
-                                boxShadow: '0 8px 16px rgba(74, 222, 128, 0.25)',
+                                boxShadow: '0 8px 16px rgba(57, 255, 20, 0.25)',
                                 transition: 'all 0.2s ease'
                             }}
                         >

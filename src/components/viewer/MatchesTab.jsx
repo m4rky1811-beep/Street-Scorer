@@ -28,11 +28,11 @@ export const MatchesTab = ({ matches, getTeamName, activeMatchId, tournament }) 
         return (
             <div className="animate-in">
                 <button
+                    type="button"
                     onClick={() => setViewMatchId(null)}
-                    className="collapsible-header"
-                    style={{ marginBottom: '20px', border: '1px solid var(--viewer-neon-teal)', color: 'var(--viewer-neon-teal)', background: 'rgba(27, 252, 194, 0.05)' }}
+                    className="lv2-back-matches-link"
                 >
-                    <span>← BACK TO MATCHES</span>
+                    ← All Tournament Matches
                 </button>
                 <MatchScorecard activeMatch={match} getTeamName={getTeamName} tournament={tournament} />
             </div>

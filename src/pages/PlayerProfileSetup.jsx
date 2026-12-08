@@ -67,6 +67,10 @@ export const PlayerProfileSetup = ({ user, initialData, onComplete, onSkip }) =>
 
     const handleSave = async () => {
         setFormError('');
+        if (uploadingImage) {
+            setFormError("Please wait for the profile photo upload to finish.");
+            return;
+        }
         if (!formData.fullName || !formData.playerType) {
             setFormError("Name and Player Type are required!");
             return;
@@ -126,6 +130,7 @@ export const PlayerProfileSetup = ({ user, initialData, onComplete, onSkip }) =>
                     ...existingPlayer,
                     name: trimmedName,
                     city: formData.city.trim() || null,
+                    profilePhotoUrl: formData.profilePhotoUrl || null,
                     userUid: user.uid,
                     ownerUid: existingPlayer.ownerUid || user.uid,
                     ...(normalizedMobile ? { phoneNumber: normalizedMobile } : {})
@@ -134,6 +139,7 @@ export const PlayerProfileSetup = ({ user, initialData, onComplete, onSkip }) =>
                     id: targetPlayerId,
                     name: trimmedName,
                     city: formData.city.trim() || null,
+                    profilePhotoUrl: formData.profilePhotoUrl || null,
                     ...(normalizedMobile ? { phoneNumber: normalizedMobile } : {}),
                     isVerified: false,
                     userUid: user.uid,
@@ -234,15 +240,20 @@ export const PlayerProfileSetup = ({ user, initialData, onComplete, onSkip }) =>
     };
 
     const handleImageChange = async (e) => {
-        const file = e.target.files[0];
+        const input = e.target;
+        const file = input.files?.[0];
         if (!file) return;
 
-        if (!file.type.startsWith('image/')) {
+        const isImageFile = file.type.startsWith('image/')
+            || /\.(png|jpe?g|gif|webp|bmp|heic|heif)$/i.test(file.name || '');
+        if (!isImageFile) {
             setFormError('Please select a valid image file.');
+            input.value = '';
             return;
         }
         if (file.size > 5 * 1024 * 1024) {
             setFormError('Image must be under 5MB.');
+            input.value = '';
             return;
         }
 
@@ -252,10 +263,12 @@ export const PlayerProfileSetup = ({ user, initialData, onComplete, onSkip }) =>
             const url = await uploadImage(file, 'profiles');
             setFormData(prev => ({ ...prev, profilePhotoUrl: url }));
         } catch (error) {
-            console.error('Failed to save profile:', error);
+            console.error('Failed to upload profile photo:', error);
+            setFormError('Failed to upload image. Please try again.');
             showToast('Failed to upload image. Please try again.', 'error');
         } finally {
             setUploadingImage(false);
+            input.value = '';
         }
     };
 
@@ -336,7 +349,7 @@ export const PlayerProfileSetup = ({ user, initialData, onComplete, onSkip }) =>
                                         width: '64px',
                                         height: '64px',
                                         borderRadius: '50%',
-                                        background: formData.profilePhotoUrl ? `url(${formData.profilePhotoUrl}) center/cover` : 'rgba(255,255,255,0.1)',
+                                        background: 'rgba(255,255,255,0.1)',
                                         border: '2px solid rgba(255,255,255,0.2)',
                                         display: 'flex',
                                         alignItems: 'center',
@@ -344,7 +357,15 @@ export const PlayerProfileSetup = ({ user, initialData, onComplete, onSkip }) =>
                                         overflow: 'hidden',
                                         flexShrink: 0
                                     }}>
-                                        {!formData.profilePhotoUrl && <span style={{ fontSize: '1.5rem' }}>📷</span>}
+                                        {formData.profilePhotoUrl ? (
+                                            <img
+                                                src={formData.profilePhotoUrl}
+                                                alt="Profile preview"
+                                                style={{ width: '100%', height: '100%', objectFit: 'cover' }}
+                                            />
+                                        ) : (
+                                            <span style={{ fontSize: '1.5rem' }}>📷</span>
+                                        )}
                                     </div>
                                     <div style={{ flex: 1 }}>
                                         <input
@@ -369,7 +390,7 @@ export const PlayerProfileSetup = ({ user, initialData, onComplete, onSkip }) =>
                             </div>
                             {formError && <p role="alert" style={{ color: 'var(--error)', fontSize: '0.85rem', marginBottom: '0.75rem' }}>{formError}</p>}
                             <div className="setup-actions">
-                                <Button className="btn-block" onClick={async () => {
+                                <Button className="btn-block" disabled={uploadingImage || loading} onClick={async () => {
                                     setFormError('');
                                     if (!formData.fullName.trim()) {
                                         setFormError("Name is required");
