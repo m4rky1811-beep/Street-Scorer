@@ -10,7 +10,7 @@ import './Tournaments.css';
 
 const normalizeAreaText = (value) => String(value || '').trim().toLocaleLowerCase();
 
-export const TournamentDetail = ({ tournamentId, user, userProfile, onBack, onStartMatch, onViewScorecard, onViewPlayer }) => {
+export const TournamentDetail = ({ tournamentId, user, userProfile, onBack, onStartMatch, onViewScorecard, onViewLiveMatch, onViewPlayer }) => {
     const [tournament, setTournament] = useState(null);
     const isOrganizer = Boolean(user?.uid && tournament?.ownerUid === user.uid);
     const [matches, setMatches] = useState([]);
@@ -694,7 +694,12 @@ export const TournamentDetail = ({ tournamentId, user, userProfile, onBack, onSt
                                         className={completedMatch ? 'fixture-item completed' : 'fixture-item'}
                                         style={{ marginBottom: '1rem', cursor: completedMatch ? 'pointer' : 'default' }}
                                         onClick={() => {
-                                            if (completedMatch && onViewScorecard) onViewScorecard(completedMatch);
+                                            if (!completedMatch) return;
+                                            if (completedMatch.status === 'LIVE' && onViewLiveMatch) {
+                                                onViewLiveMatch(completedMatch);
+                                            } else if (onViewScorecard) {
+                                                onViewScorecard(completedMatch);
+                                            }
                                         }}
                                     >
                                         <div style={{ width: '100%' }}>

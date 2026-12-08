@@ -234,6 +234,9 @@ export const History = ({ onSelectMatch, user, userProfile, viewMode = 'area' })
                     const groundCities = new Map((grounds || []).map(ground => [normalizeArea(ground.name), normalizeArea(ground.city)]));
                     visibleMatches = visibleMatches.filter(match => {
                         if (!isOwnedOrUnowned(match)) return false;
+                        const isUserMatch = match.ownerUid === user.uid ||
+                            (currentPlayerId && getMatchPlayerIds(match).has(currentPlayerId));
+                        if (isUserMatch) return true;
                         const venue = normalizeArea(match.venue || tournaments.find(tournament => tournament.id === match.tournamentId)?.venue);
                         if (!venue) return false;
                         const groundCity = groundCities.get(venue);

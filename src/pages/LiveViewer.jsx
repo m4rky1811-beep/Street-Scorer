@@ -6,6 +6,7 @@ import { EmptyState, Button } from '../components/Common';
 // Viewer Components
 import { ViewerNavigation } from '../components/viewer/ViewerNavigation';
 import { MatchesTab } from '../components/viewer/MatchesTab';
+import { MatchScorecard } from '../components/viewer/MatchScorecard';
 import { TableTab } from '../components/viewer/TableTab';
 import { StatsTab } from '../components/viewer/StatsTab';
 import { InfoTab } from '../components/viewer/InfoTab';
@@ -14,28 +15,54 @@ import { commentaryService } from '../utils/commentaryService';
 // Styles
 import '../components/viewer/ViewerMode.css';
 
-export const LiveViewer = ({ tournamentId, onHome }) => {
+export const LiveViewer = ({ tournamentId, matchId = null, initialMatchId = null, onHome, backLabel = 'Home', embedded = false }) => {
     const [tournament, setTournament] = useState(null);
     const [matches, setMatches] = useState([]);
+    const [standaloneMatch, setStandaloneMatch] = useState(null);
     const [loading, setLoading] = useState(true);
     const [error, setError] = useState(null);
 
     // View State
-    const [selectedMatchId, setSelectedMatchId] = useState(null);
+    const [selectedMatchId, setSelectedMatchId] = useState(initialMatchId || null);
     const [activeTab, setActiveTab] = useState('MATCHES'); // Default to MATCHES to avoid blank screen
     const [commentaryEnabled, setCommentaryEnabled] = useState(false);
 
     // Refs for synchronization
     const lastBallTimestampRef = React.useRef(0);
 
+    useEffect(() => {
+        setSelectedMatchId(initialMatchId || null);
+    }, [initialMatchId]);
 
     useEffect(() => {
+        if (!tournamentId && matchId) {
+            setLoading(true);
+            const matchRef = doc(db, "matches", matchId);
+            const unsubMatch = onSnapshot(matchRef, (docSnap) => {
+                if (docSnap.exists()) {
+                    const data = { id: docSnap.id, ...docSnap.data() };
+                    setStandaloneMatch(data);
+                    setMatches([data]);
+                    setError(null);
+                } else {
+                    setError("Match not found.");
+                }
+                setLoading(false);
+            }, (err) => {
+                console.error("DEBUG: Firestore Match Error:", err);
+                setError(`Connection failed: ${err.message}`);
+                setLoading(false);
+            });
+            return () => unsubMatch();
+        }
+
         if (!tournamentId) {
             setError("Invalid Tournament link.");
             setLoading(false);
             return;
         }
 
+        setLoading(true);
         // 1. Listen to Tournament Document
         const tourRef = doc(db, "tournaments", tournamentId);
         const unsubTour = onSnapshot(tourRef, (docSnap) => {
@@ -61,8 +88,8 @@ export const LiveViewer = ({ tournamentId, onHome }) => {
         );
         const unsubMatches = onSnapshot(q, (querySnap) => {
             const matchesData = [];
-            querySnap.forEach((doc) => {
-                matchesData.push({ id: doc.id, ...doc.data() });
+            querySnap.forEach((docItem) => {
+                matchesData.push({ id: docItem.id, ...docItem.data() });
             });
             setMatches(matchesData);
         });
@@ -71,7 +98,7 @@ export const LiveViewer = ({ tournamentId, onHome }) => {
             unsubTour();
             unsubMatches();
         };
-    }, [tournamentId]);
+    }, [tournamentId, matchId]);
 
     // Merge fixtures from tournament with live matches from collection
     const mergedMatches = useMemo(() => {
@@ -131,10 +158,15 @@ export const LiveViewer = ({ tournamentId, onHome }) => {
         commentaryService.setEnabled(commentaryEnabled);
     }, [commentaryEnabled]);
 
-    useEffect(() => {
-        if (!commentaryEnabled || !selectedMatchId || mergedMatches.length === 0) return;
+    const isStandaloneMatch = !tournamentId && Boolean(matchId);
+    const activeCommentaryMatch = isStandaloneMatch
+        ? standaloneMatch
+        : mergedMatches.find(m => m.id === selectedMatchId) || mergedMatches.find(m => m.status === 'LIVE');
 
-        const currentMatch = mergedMatches.find(m => m.id === selectedMatchId);
+    useEffect(() => {
+        if (!commentaryEnabled || !activeCommentaryMatch) return;
+
+        const currentMatch = activeCommentaryMatch;
         if (!currentMatch || currentMatch.status !== 'LIVE') return;
 
         const lastInnings = currentMatch.innings?.[currentMatch.currentInningsIndex ?? 0];
@@ -151,119 +183,140 @@ export const LiveViewer = ({ tournamentId, onHome }) => {
                 commentaryService.speakMatchUpdate(currentMatch);
             }, 1000);
         }
-    }, [mergedMatches, selectedMatchId, commentaryEnabled]);
+    }, [activeCommentaryMatch, commentaryEnabled]);
 
     if (loading) return (
-        <div style={{ background: '#050a0e', minHeight: '100vh', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-            <div className="loading-spinner" style={{ width: '40px', height: '40px', border: '4px solid rgba(45, 243, 189, 0.1)', borderTopColor: '#2df3bd', borderRadius: '50%', animation: 'spin 1s linear infinite' }}></div>
+        <div className={embedded ? 'lv2-loading-inline' : 'lv2-standalone lv2-loading-shell'}>
+            <div className="lv2-spinner" />
         </div>
     );
 
     if (error) return (
-        <div style={{ background: '#050a0e', minHeight: '100vh', padding: '20px' }}>
-            <EmptyState icon="🚫" title="Oops!" description={error}>
-                <Button onClick={onHome}>Go Home</Button>
+        <div className={embedded ? 'lv2-page' : 'lv2-standalone lv2-error-shell'}>
+            <EmptyState icon="🚫" title="Unable to Load Match" description={error}>
+                <Button onClick={onHome}>Go Back</Button>
             </EmptyState>
         </div>
     );
 
-    const getTeamName = (id) => (tournament?.teams || []).find(t => t.id === id)?.name || 'Unknown Team';
+    const getTeamName = (id) => {
+        if (standaloneMatch) {
+            if (standaloneMatch.teamA?.id === id) return standaloneMatch.teamA.name || 'Team A';
+            if (standaloneMatch.teamB?.id === id) return standaloneMatch.teamB.name || 'Team B';
+        }
+        return (tournament?.teams || []).find(t => t.id === id)?.name || 'Unknown Team';
+    };
+
+    const content = (
+        <div className={`lv2-page ${isStandaloneMatch ? 'is-standalone' : ''}`}>
+            <div className="lv2-action-bar">
+                <button
+                    type="button"
+                    onClick={onHome}
+                    className="lv2-back-btn"
+                >
+                    <span aria-hidden="true">←</span>
+                    <span>{backLabel}</span>
+                </button>
+
+                <button
+                    type="button"
+                    onClick={() => setCommentaryEnabled(!commentaryEnabled)}
+                    className={`lv2-audio-btn ${commentaryEnabled ? 'active' : ''}`}
+                    aria-pressed={commentaryEnabled}
+                >
+                    <span aria-hidden="true">{commentaryEnabled ? '🔊' : '🔈'}</span>
+                    <span>{commentaryEnabled ? 'Audio On' : 'Audio Off'}</span>
+                </button>
+            </div>
+
+            {embedded && !isStandaloneMatch && !selectedMatchId && (
+                <div className="scheduled-match-tabs lv2-embedded-tabs" role="tablist" aria-label="Tournament viewer sections">
+                    {[
+                        ['MATCHES', 'Matches'],
+                        ['TABLE', 'Table'],
+                        ['STATS', 'Stats'],
+                        ['INFO', 'Info']
+                    ].map(([tabId, label]) => (
+                        <button
+                            key={tabId}
+                            type="button"
+                            role="tab"
+                            aria-selected={activeTab === tabId}
+                            className={activeTab === tabId ? 'active' : ''}
+                            onClick={() => setActiveTab(tabId)}
+                        >
+                            {label}
+                        </button>
+                    ))}
+                </div>
+            )}
+
+            <div className="lv2-content">
+                {isStandaloneMatch ? (
+                    <MatchScorecard
+                        activeMatch={standaloneMatch}
+                        getTeamName={getTeamName}
+                        tournament={null}
+                    />
+                ) : (
+                    <>
+                        {activeTab === 'MATCHES' && (
+                            <MatchesTab
+                                matches={mergedMatches}
+                                getTeamName={getTeamName}
+                                onSelectMatch={(id) => { setSelectedMatchId(id); }}
+                                activeMatchId={selectedMatchId}
+                                tournament={tournament}
+                            />
+                        )}
+                        {activeTab === 'TABLE' && (
+                            <TableTab
+                                matches={mergedMatches}
+                                tournament={tournament}
+                            />
+                        )}
+                        {activeTab === 'STATS' && (
+                            <StatsTab
+                                matches={mergedMatches}
+                                tournament={tournament}
+                            />
+                        )}
+                        {activeTab === 'INFO' && (
+                            <InfoTab
+                                tournament={tournament}
+                            />
+                        )}
+                    </>
+                )}
+            </div>
+        </div>
+    );
+
+    if (embedded) {
+        return content;
+    }
 
     return (
-        <div className="viewer-body">
-            <div style={{ maxWidth: '600px', margin: '0 auto', padding: '10px 20px' }}>
-                {/* Header with Back to Home */}
-                <header style={{
-                    display: 'flex',
-                    justifyContent: 'space-between',
-                    alignItems: 'center',
-                    marginBottom: '20px',
-                    padding: '10px 0',
-                    borderBottom: '1px solid var(--viewer-glass-border)'
-                }}>
-                    <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-                        <button
-                            onClick={onHome}
-                            style={{
-                                background: 'rgba(100, 100, 100, 0.1)',
-                                border: '1px solid rgba(255,255,255,0.1)',
-                                color: 'white',
-                                padding: '6px 10px',
-                                borderRadius: '8px',
-                                fontSize: '0.75rem',
-                                fontWeight: '700',
-                                cursor: 'pointer',
-                                display: 'flex',
-                                alignItems: 'center',
-                                gap: '5px',
-                                transition: 'all 0.3s ease'
-                            }}
-                            className="viewer-back-btn"
-                        >
-                            <span>🏠</span>
-                        </button>
-
-                        <button
-                            onClick={() => setCommentaryEnabled(!commentaryEnabled)}
-                            style={{
-                                background: commentaryEnabled ? 'rgba(27, 252, 194, 0.15)' : 'rgba(255,255,255,0.05)',
-                                border: `1px solid ${commentaryEnabled ? 'var(--viewer-neon-teal)' : 'rgba(255,255,255,0.1)'}`,
-                                color: commentaryEnabled ? 'var(--viewer-neon-teal)' : 'var(--viewer-text-muted)',
-                                padding: '6px 12px',
-                                borderRadius: '8px',
-                                fontSize: '0.75rem',
-                                fontWeight: '800',
-                                cursor: 'pointer',
-                                display: 'flex',
-                                alignItems: 'center',
-                                gap: '8px',
-                                transition: 'all 0.3s ease',
-                                boxShadow: commentaryEnabled ? '0 0 10px rgba(27, 252, 194, 0.2)' : 'none'
-                            }}
-                        >
-                            <span>{commentaryEnabled ? '🔊' : '🔈'}</span>
-                            <span style={{ fontSize: '0.65rem' }}>{commentaryEnabled ? 'COMMENTARY ON' : 'COMMENTARY OFF'}</span>
-                        </button>
-                    </div>
-
-                    <div style={{ fontSize: '0.7rem', color: 'var(--viewer-neon-teal)', fontWeight: '800', letterSpacing: '2px', opacity: 0.8 }}>
-                        STREET SCORER
-                    </div>
-                </header>
-
-                {/* Content Area */}
-                <div style={{ marginBottom: '80px' }}>
-                    {activeTab === 'MATCHES' && (
-                        <MatchesTab
-                            matches={mergedMatches}
-                            getTeamName={getTeamName}
-                            onSelectMatch={(id) => { setSelectedMatchId(id); }}
-                            activeMatchId={selectedMatchId}
-                            tournament={tournament}
-                        />
-                    )}
-                    {activeTab === 'TABLE' && (
-                        <TableTab
-                            matches={mergedMatches}
-                            tournament={tournament}
-                        />
-                    )}
-                    {activeTab === 'STATS' && (
-                        <StatsTab
-                            matches={mergedMatches}
-                            tournament={tournament}
-                        />
-                    )}
-                    {activeTab === 'INFO' && (
-                        <InfoTab
-                            tournament={tournament}
-                        />
-                    )}
+        <div className={`lv2-standalone ${isStandaloneMatch ? 'is-standalone' : ''}`}>
+            <header className="main-header lv2-standalone-header">
+                <div className="logo" onClick={onHome} style={{ cursor: 'pointer' }}>
+                    <span className="logo-street">Street</span>
+                    <span className="logo-scorer">Scorer</span>
+                    <span className="lv2-brand-live">LIVE</span>
                 </div>
+                <button type="button" className="lv2-header-home-btn" onClick={onHome}>
+                    Home
+                </button>
+            </header>
 
-                {/* Bottom Navigation */}
-                <ViewerNavigation activeTab={activeTab} onTabChange={setActiveTab} />
+            <div className="lv2-standalone-container">
+                {content}
             </div>
+
+            {!isStandaloneMatch && (
+                <ViewerNavigation activeTab={activeTab} onTabChange={setActiveTab} />
+            )}
         </div>
     );
 };

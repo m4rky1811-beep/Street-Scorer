@@ -23,8 +23,9 @@ import { useToast } from './components/Feedback';
 import { SideMenu } from './components/SideMenu';
 import { matchesDB, playersDB, teamsDB, tournamentsDB, mergeUserData, initDB, setDatabaseScope, recoverLegacyAccountData, getGuestUnlinkedData } from './utils/db';
 import { subscribeToAuthChanges } from './utils/authService';
-import { pullUserData, fetchMatchById } from './utils/syncService';
+import { pullUserData, fetchMatchById, fetchPublicTournaments } from './utils/syncService';
 import { initSyncQueue, processSyncQueue } from './utils/syncQueue';
+import { subscribeToPwaUpdate, applyPwaUpdate } from './utils/pwaUpdate';
 import { doc, getDoc } from 'firebase/firestore';
 import { db } from './firebase';
 
@@ -91,6 +92,11 @@ function App() {
   const [showScheduledNotifications, setShowScheduledNotifications] = useState(false);
   const [searchTeamId, setSearchTeamId] = useState(null);
   const [sideMenuSearchAction, setSideMenuSearchAction] = useState(null);
+  const [tournamentReturnScreen, setTournamentReturnScreen] = useState('tournaments');
+  const [liveViewerTarget, setLiveViewerTarget] = useState(null);
+  const [pwaUpdateAvailable, setPwaUpdateAvailable] = useState(false);
+  const [pwaUpdateDismissed, setPwaUpdateDismissed] = useState(false);
+  const [pwaDismissedDuringScoring, setPwaDismissedDuringScoring] = useState(false);
   const collectSearchText = (value, key = '') => {
     if (value == null || ['id', 'uid', 'ownerUid', 'isDirty', 'isPublic', 'logoUrl', 'photoUrl', 'profilePhotoUrl'].includes(key)) return [];
     if (typeof value === 'string' || typeof value === 'number' || typeof value === 'boolean') return [String(value)];
@@ -98,14 +104,62 @@ function App() {
     if (typeof value === 'object') return Object.entries(value).flatMap(([childKey, child]) => collectSearchText(child, childKey));
     return [];
   };
+  const tokenizeWords = (value) => String(value || '')
+    .toLocaleLowerCase()
+    .split(/[^a-z0-9]+/)
+    .filter(Boolean);
+  const matchesCompleteWords = (targetText, query) => {
+    const queryTokens = tokenizeWords(query);
+    if (queryTokens.length === 0) return false;
+    const targetWordSet = new Set(tokenizeWords(targetText));
+    return queryTokens.every(token => targetWordSet.has(token));
+  };
+  const getTournamentSearchStatus = (tournament, allMatches = []) => {
+    const tourMatches = allMatches.filter(m => m.tournamentId === tournament.id);
+    const finalMatch = tourMatches.find(m => m.stage === 'FINAL' && m.status === 'COMPLETED');
+    const finalFixture = (tournament.fixtures || []).find(f => f.stage === 'FINAL' && f.status === 'COMPLETED');
+    const hasWinner = Boolean(
+      (finalMatch && (finalMatch.winnerName || (finalMatch.winnerId && !['TIE', 'NO_RESULT'].includes(finalMatch.winnerId)))) ||
+      finalFixture?.winnerId ||
+      finalFixture?.winnerName ||
+      tournament.winnerName ||
+      tournament.championTeamName
+    );
+    const hasStartedMatch = tourMatches.some(m => m.status === 'LIVE' || m.status === 'COMPLETED') ||
+      (tournament.fixtures || []).some(f => f.status === 'LIVE' || f.status === 'COMPLETED');
+    const startDate = tournament.startDate || tournament.date;
+    const endDate = tournament.endDate;
+    const todayStart = new Date().setHours(0, 0, 0, 0);
+    const startsInFuture = Boolean(startDate && new Date(startDate).setHours(0, 0, 0, 0) > todayStart && !hasStartedMatch);
+    const endedInPast = Boolean(endDate && new Date(endDate).setHours(0, 0, 0, 0) < todayStart);
+    if (hasWinner || endedInPast) return 'Completed';
+    if (startsInFuture) return 'Upcoming';
+    return 'Live';
+  };
   const handleSearchClick = async () => {
     setIsSearchOpen(true);
     setSearchQuery('');
     setSearchLoading(true);
     try {
-      const [teams, players, matches, tournaments] = await Promise.all([
-        teamsDB.getAll(), playersDB.getAll(), matchesDB.getAll(), tournamentsDB.getAll()
+      const [teams, players, matches, localTournaments, publicTournaments] = await Promise.all([
+        teamsDB.getAll(),
+        playersDB.getAll(),
+        matchesDB.getAll(),
+        tournamentsDB.getAll(),
+        fetchPublicTournaments().catch(() => null)
       ]);
+      const tournamentsById = new Map();
+      (Array.isArray(publicTournaments) ? publicTournaments : []).forEach(t => {
+        if (t?.id) tournamentsById.set(t.id, t);
+      });
+      (localTournaments || []).forEach(t => {
+        if (!t?.id) return;
+        const existing = tournamentsById.get(t.id);
+        if (!existing || t.isDirty || (user?.uid && t.ownerUid === user.uid)) {
+          tournamentsById.set(t.id, existing ? { ...existing, ...t } : t);
+        }
+      });
+      const tournaments = Array.from(tournamentsById.values());
       const playerNames = new Map(players.map(player => [player.id, player.name]));
       const teamItems = teams.map(item => {
         const rosterNames = (item.players || []).map(player => typeof player === 'string' ? playerNames.get(player) : player?.resolvedPlayer?.name || player?.name || player?.tempName).filter(Boolean);
@@ -113,7 +167,17 @@ function App() {
       });
       const playerItems = players.map(item => ({ type: 'Player', title: item.name, detail: item.teamName || 'Player', item, searchText: collectSearchText(item).join(' ') }));
       const matchItems = matches.map(item => ({ type: 'Match', title: `${item.teamA?.name || 'Team A'} vs ${item.teamB?.name || 'Team B'}`, detail: `${item.venue ? `${item.venue} · ` : ''}${item.status || 'Match'}${item.date ? ` · ${new Date(item.date).toLocaleDateString()}` : ''}`, item, searchText: collectSearchText(item).join(' ') }));
-      const tournamentItems = tournaments.map(item => ({ type: 'Tournament', title: item.name, detail: [item.venue, 'Tournament'].filter(Boolean).join(' · '), item, searchText: collectSearchText(item).join(' ') }));
+      const tournamentItems = tournaments.map(item => {
+        const status = getTournamentSearchStatus(item, matches);
+        return {
+          type: 'Tournament',
+          title: item.name,
+          status,
+          detail: [item.venue || item.groundLocation || item.groundName, item.season, 'Tournament'].filter(Boolean).join(' · '),
+          item,
+          searchText: [item.name, item.venue, item.groundName, item.groundLocation, item.season, item.organizerName, item.matchFormat, status].filter(Boolean).join(' ')
+        };
+      });
       const menuItems = [
         ['Profile', 'profile'], ['Create Tournament / Series', 'tournament'], ['Start a Match', 'start-match'],
         ['Live Scoring', 'live-scoring'], ['My Matches', 'my-matches'], ['My Performance', 'my-performance'],
@@ -147,10 +211,16 @@ function App() {
         setCurrentScreen('teams');
       });
     } else if (result.type === 'Tournament') {
-      requireAuth('Tournaments', () => {
+      const openTournament = () => {
+        setTournamentReturnScreen(currentScreen || 'welcome');
         setSelectedTournament(result.item);
         setCurrentScreen('tournament-detail');
-      });
+      };
+      if (result.item?.isPublic) {
+        openTournament();
+      } else {
+        requireAuth('Tournaments', openTournament);
+      }
     } else {
       setViewedMatch(result.item);
       setSelectedTeamId(null);
@@ -375,9 +445,18 @@ function App() {
         }
         if (!cancelled) {
           if (sharedMatch) {
-            setViewedMatch(sharedMatch);
-            setSelectedTeamId(sharedMatch.teamA?.id || sharedMatch.teamB?.id || null);
-            setCurrentScreen(['LIVE', 'SCHEDULED', 'UPCOMING'].includes(sharedMatch.status) ? 'scorecard' : 'match-summary');
+            if (sharedMatch.status === 'LIVE') {
+              setLiveViewerTarget({
+                tournamentId: sharedMatch.tournamentId || null,
+                matchId: sharedMatch.id,
+                returnScreen: 'welcome'
+              });
+              setCurrentScreen('live-viewer');
+            } else {
+              setViewedMatch(sharedMatch);
+              setSelectedTeamId(sharedMatch.teamA?.id || sharedMatch.teamB?.id || null);
+              setCurrentScreen(['SCHEDULED', 'UPCOMING'].includes(sharedMatch.status) ? 'scorecard' : 'match-summary');
+            }
           } else {
             showToast("Shared match could not be loaded.", 'error');
           }
@@ -406,6 +485,12 @@ function App() {
     };
   }, [authReady, pendingSharedMatchId]);
 
+  useEffect(() => {
+    return subscribeToPwaUpdate((available) => {
+      if (available) setPwaUpdateAvailable(true);
+    });
+  }, []);
+
   // Lock body scroll when ONLY on ACTIVE scoring screen (Live)
   useEffect(() => {
     const isLiveScoring = currentScreen === 'scoring' && activeMatch?.status === 'LIVE';
@@ -427,6 +512,58 @@ function App() {
       document.body.style.width = '';
     };
   }, [currentScreen, activeMatch?.status]);
+
+  const hasActiveLiveMatch = activeMatch?.status === 'LIVE';
+
+  useEffect(() => {
+    if (!hasActiveLiveMatch && pwaDismissedDuringScoring) {
+      setPwaDismissedDuringScoring(false);
+      setPwaUpdateDismissed(false);
+    }
+  }, [hasActiveLiveMatch, pwaDismissedDuringScoring]);
+
+  const renderPwaUpdateBanner = () => {
+    if (!pwaUpdateAvailable || pwaUpdateDismissed) return null;
+    const isScoringScreen = currentScreen === 'scoring' && hasActiveLiveMatch;
+    return (
+      <div
+        className={`pwa-update-banner ${isScoringScreen ? 'during-scoring' : ''}`}
+        role="status"
+        aria-live="polite"
+      >
+        <span className="pwa-update-text">
+          {hasActiveLiveMatch
+            ? 'Update ready — finish live match to refresh'
+            : 'New version of StreetScorer is ready'}
+        </span>
+        <div className="pwa-update-actions">
+          {!hasActiveLiveMatch && (
+            <button
+              type="button"
+              className="pwa-update-refresh-btn"
+              onClick={() => {
+                if (!hasActiveLiveMatch) applyPwaUpdate();
+              }}
+            >
+              Refresh
+            </button>
+          )}
+          <button
+            type="button"
+            className="pwa-update-later-btn"
+            onClick={() => {
+              setPwaUpdateDismissed(true);
+              if (hasActiveLiveMatch) {
+                setPwaDismissedDuringScoring(true);
+              }
+            }}
+          >
+            Later
+          </button>
+        </div>
+      </div>
+    );
+  };
 
   useEffect(() => {
     const unsubscribe = subscribeToAuthChanges(async (authUser) => {
@@ -821,8 +958,8 @@ function App() {
           onSelectPlayer={(id) => requireAuth('Player Profiles & Stats', () => { setViewedPlayerId(id); setCurrentScreen('player-profile'); })}
           onBack={() => {
             setShouldDownloadScorecard(false);
-            if (matchesReturnScreen === 'my-matches') {
-              setCurrentScreen('my-matches');
+            if (matchesReturnScreen === 'my-matches' || matchesReturnScreen === 'tournament-detail') {
+              setCurrentScreen(matchesReturnScreen);
             } else if (activeMatch && viewedMatch && activeMatch.id === viewedMatch.id && activeMatch.status === 'COMPLETED') {
               setCurrentScreen('scoring');
             } else if (viewedMatch && viewedMatch.status === 'COMPLETED') {
@@ -844,6 +981,7 @@ function App() {
           user={user}
           userProfile={userProfile}
           onSelectTournament={(tour) => {
+            setTournamentReturnScreen('tournaments');
             setSelectedTournament(tour);
             setCurrentScreen('tournament-detail');
           }}
@@ -855,6 +993,7 @@ function App() {
           initialCreate
           onBack={() => setCurrentScreen('welcome')}
           onSelectTournament={(tour) => {
+            setTournamentReturnScreen('tournaments');
             setSelectedTournament(tour);
             setCurrentScreen('tournament-detail');
           }}
@@ -864,16 +1003,25 @@ function App() {
           tournamentId={selectedTournament?.id}
           user={user}
           userProfile={userProfile}
-          onBack={() => setCurrentScreen('tournaments')}
+          onBack={() => setCurrentScreen(tournamentReturnScreen)}
           onStartMatch={(matchData) => {
             setTournamentMatchData(matchData);
             setCurrentScreen('match-setup');
           }}
           onViewScorecard={(match) => {
+            setMatchesReturnScreen('tournament-detail');
             setViewedMatch(match);
             setSelectedTeamId(null);
             setShouldDownloadScorecard(false);
             setCurrentScreen('scorecard');
+          }}
+          onViewLiveMatch={(match) => {
+            setLiveViewerTarget({
+              tournamentId: match?.tournamentId || selectedTournament?.id,
+              matchId: match?.id || null,
+              returnScreen: 'tournament-detail'
+            });
+            setCurrentScreen('live-viewer');
           }}
           onViewPlayer={(playerId) => {
             setViewedPlayerId(playerId);
@@ -881,6 +1029,21 @@ function App() {
             setCurrentScreen('player-profile');
           }}
         />;
+      case 'live-viewer':
+        return (
+          <LiveViewer
+            embedded
+            tournamentId={liveViewerTarget?.tournamentId}
+            matchId={liveViewerTarget?.tournamentId ? null : liveViewerTarget?.matchId}
+            initialMatchId={liveViewerTarget?.tournamentId ? liveViewerTarget?.matchId : null}
+            backLabel={liveViewerTarget?.returnScreen === 'welcome' ? 'Home' : 'Tournament'}
+            onHome={() => {
+              const dest = liveViewerTarget?.returnScreen || 'tournament-detail';
+              setLiveViewerTarget(null);
+              setCurrentScreen(dest);
+            }}
+          />
+        );
       case 'more':
         return (
           <Settings
@@ -979,6 +1142,7 @@ function App() {
             window.location.href = window.location.origin;
           }}
         />
+        {renderPwaUpdateBanner()}
       </div>
     );
   }
@@ -1144,13 +1308,22 @@ function App() {
             <div className="app-search-results" role="listbox" aria-label="Search results">
               {searchLoading ? <p className="app-search-empty">Loading your app data…</p> : (() => {
                 const query = searchQuery.trim().toLocaleLowerCase();
-                const results = query ? searchItems.filter(entry => `${entry.title} ${entry.detail} ${entry.type} ${entry.searchText || ''}`.toLocaleLowerCase().includes(query)).slice(0, 50) : [];
+                const results = query ? searchItems.filter(entry => {
+                  const searchable = `${entry.title} ${entry.detail} ${entry.type} ${entry.searchText || ''}`;
+                  if (entry.type === 'Tournament') {
+                    return matchesCompleteWords(searchable, query);
+                  }
+                  return searchable.toLocaleLowerCase().includes(query);
+                }).slice(0, 50) : [];
                 if (!query) return <p className="app-search-empty">Search saved data and open any section from the app menu.</p>;
                 if (!results.length) return <p className="app-search-empty">No results found for “{searchQuery}”.</p>;
                 return results.map((result, index) => (
                   <button type="button" className="app-search-result" role="option" aria-selected="false" key={`${result.type}-${result.item?.id || result.action || index}`} onClick={() => openSearchResult(result)}>
                     <span className="app-search-result-type">{result.type}</span>
                     <span className="app-search-result-copy"><strong>{result.title}</strong><small>{result.detail}</small></span>
+                    {result.status && (
+                      <span className={`app-search-result-status status-${result.status.toLowerCase()}`}>{result.status}</span>
+                    )}
                     <span aria-hidden="true" className="app-search-arrow">›</span>
                   </button>
                 ));
@@ -1214,6 +1387,8 @@ function App() {
           }}
         />
       )}
+
+      {renderPwaUpdateBanner()}
 
       {currentScreen !== 'viewer' && currentScreen !== 'scoring' && (
         <nav className="bottom-nav">
