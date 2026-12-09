@@ -512,9 +512,9 @@ export const Tournaments = ({ onSelectTournament, user, userProfile, initialCrea
                             flex: 1,
                             padding: '11px 12px',
                             borderRadius: 12,
-                            border: activeStatusTab === tab ? '2px solid var(--secondary, #00c853)' : '1px solid var(--card-gray, #d1d5db)',
-                            background: activeStatusTab === tab ? 'rgba(0, 200, 83, 0.14)' : 'var(--card-bg, #FFFFFF)',
-                            color: activeStatusTab === tab ? 'var(--primary-dark, #0a5c2d)' : 'var(--text-primary, #0F172A)',
+                            border: activeStatusTab === tab ? '2px solid var(--selected-text, #15803D)' : '1px solid var(--card-gray, #E5E7EB)',
+                            background: activeStatusTab === tab ? 'var(--selected-bg, #EAFCE8)' : 'var(--card-bg, #FFFFFF)',
+                            color: activeStatusTab === tab ? 'var(--selected-text, #15803D)' : 'var(--text-primary, #111827)',
                             fontWeight: 700,
                             cursor: 'pointer'
                         }}

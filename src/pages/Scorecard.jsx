@@ -408,14 +408,14 @@ export const Scorecard = ({ match, selectedTeamId, onBack, downloadOnMount, onDo
                                 padding: '10px',
                                 border: 'none',
                                 borderRadius: '8px',
-                                background: isActive ? 'var(--primary)' : 'transparent',
-                                color: isActive ? 'white' : 'var(--text-secondary)',
+                                background: isActive ? 'var(--selected-bg)' : 'transparent',
+                                color: isActive ? 'var(--selected-text)' : 'var(--text-secondary)',
                                 fontSize: '0.85rem',
                                 fontWeight: isActive ? 'bold' : 'normal',
                                 cursor: 'pointer',
                                 transition: 'all 0.3s cubic-bezier(0.4, 0, 0.2, 1)',
                                 transform: isActive ? 'scale(1.02)' : 'scale(1)',
-                                boxShadow: isActive ? '0 4px 15px rgba(0, 150, 255, 0.3)' : 'none'
+                                boxShadow: isActive ? '0 4px 12px rgba(21, 128, 61, 0.16)' : 'none'
                             }}
                         >
                             {team?.name || 'Team'}

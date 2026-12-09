@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useCallback } from 'react';
 import { matchesDB, playersDB, teamsDB, tournamentsDB, groundsDB, getScopeEpoch } from '../utils/db';
+import { playerParticipatedInMatch } from '../utils/playerStats';
 import { EmptyState, ConfirmDialog } from '../components/Common';
 import { useToast } from '../components/Feedback';
 
@@ -19,20 +20,6 @@ const getMatchPlayerIds = (match) => {
     });
     return ids;
 };
-
-const playerParticipatedInMatch = (match, playerId) => (match.innings || []).some(innings => {
-    const batted = (innings.battingStats || []).some(stat =>
-        stat.id === playerId && (Number(stat.balls) > 0 || Number(stat.runs) > 0 || stat.dismissed)
-    ) || innings.strikerId === playerId || innings.nonStrikerId === playerId;
-    const bowled = (innings.bowlingStats || []).some(stat =>
-        stat.id === playerId && (Number(stat.overs) > 0 || Number(stat.totalBalls) > 0 || Number(stat.wickets) > 0)
-    ) || innings.currentBowlerId === playerId;
-    const fielded = (innings.balls || []).some(ball =>
-        ball.strikerId === playerId || ball.bowlerId === playerId ||
-        ball.fielderId === playerId || ball.assistId === playerId
-    );
-    return batted || bowled || fielded;
-});
 
 const formatDateLabel = (value) => {
     if (!value) return '';
@@ -216,9 +203,9 @@ export const History = ({ onSelectMatch, user, userProfile, viewMode = 'area' })
             if (viewMode === 'played') {
                 visibleMatches = visibleMatches.filter(match =>
                     match.status === 'COMPLETED' && (
-                        (!user?.uid && !match.ownerUid) ||
-                        (user?.uid && match.ownerUid === user.uid) ||
-                        (currentPlayerId && playerParticipatedInMatch(match, currentPlayerId) && isOwnedOrUnowned(match))
+                        !user?.uid
+                            ? !match.ownerUid
+                            : Boolean(currentPlayerId && playerParticipatedInMatch(match, currentPlayerId))
                     )
                 );
             } else if (viewMode === 'player') {
@@ -379,7 +366,7 @@ export const History = ({ onSelectMatch, user, userProfile, viewMode = 'area' })
                 fontSize: '2.2rem',
                 fontFamily: 'var(--neo-font-ui)',
                 fontWeight: 800,
-                background: 'linear-gradient(135deg, #0f1113 0%, #0d9488 100%)',
+                background: 'linear-gradient(135deg, var(--text-primary, #111827) 0%, var(--primary, #16803D) 100%)',
                 WebkitBackgroundClip: 'text',
                 WebkitTextFillColor: 'transparent',
                 letterSpacing: '-1px'
@@ -402,9 +389,9 @@ export const History = ({ onSelectMatch, user, userProfile, viewMode = 'area' })
                             flex: 1,
                             padding: '9px 10px',
                             borderRadius: 12,
-                            border: activeTab === tab ? '2px solid var(--secondary, #00c853)' : '1px solid var(--border-color, #CBD5E1)',
-                            background: activeTab === tab ? 'rgba(0, 200, 83, 0.14)' : 'var(--card-bg, #FFFFFF)',
-                            color: activeTab === tab ? 'var(--primary-dark, #0a5c2d)' : 'var(--text-primary, #0F172A)',
+                            border: activeTab === tab ? '2px solid var(--selected-text, #15803D)' : '1px solid var(--glass-border, #E5E7EB)',
+                            background: activeTab === tab ? 'var(--selected-bg, #EAFCE8)' : 'var(--card-bg, #FFFFFF)',
+                            color: activeTab === tab ? 'var(--selected-text, #15803D)' : 'var(--text-primary, #111827)',
                             fontWeight: 700,
                             fontSize: '0.88rem',
                             whiteSpace: 'nowrap',

@@ -1,12 +1,12 @@
 :root {
-    --viewer-bg-dark: #0F172A;
+    --viewer-bg-dark: #111827;
     --viewer-card-bg: #FFFFFF;
     --viewer-glass-border: #E5E7EB;
-    --viewer-neon-green: #00C853;
-    --viewer-neon-teal: #0E7A3D;
+    --viewer-neon-green: #39FF14;
+    --viewer-neon-teal: #16803D;
     --viewer-neon-red: #EF4444;
     --viewer-neon-yellow: #F59E0B;
-    --viewer-text-main: #0F172A;
+    --viewer-text-main: #111827;
     --viewer-text-muted: #64748B;
 }
 
@@ -16,7 +16,7 @@
 .lv2-standalone {
     min-height: 100vh;
     background: var(--light, #F8FAFC);
-    color: var(--text-primary, #0F172A);
+    color: var(--text-primary, #111827);
     font-family: 'Poppins', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
 }
 
@@ -26,12 +26,20 @@
     z-index: 100;
 }
 
+.lv2-standalone-header .logo-street {
+    color: #111827;
+}
+
+.lv2-standalone-header .logo-scorer {
+    color: #16803D;
+}
+
 .lv2-header-home-btn {
     padding: 6px 12px;
     border-radius: 10px;
-    border: 1px solid rgba(0, 200, 83, 0.45);
-    background: rgba(0, 200, 83, 0.12);
-    color: #00C853;
+    border: 1px solid #15803D;
+    background: #EAFCE8;
+    color: #15803D;
     font-family: 'Poppins', sans-serif;
     font-size: 0.78rem;
     font-weight: 700;
@@ -66,8 +74,8 @@
 .lv2-spinner {
     width: 38px;
     height: 38px;
-    border: 3px solid rgba(14, 122, 61, 0.16);
-    border-top-color: #0E7A3D;
+    border: 3px solid rgba(22, 128, 61, 0.16);
+    border-top-color: #16803D;
     border-radius: 50%;
     animation: spin 0.9s linear infinite;
 }
@@ -111,14 +119,14 @@
 
 .lv2-back-btn:hover,
 .lv2-audio-btn:hover {
-    border-color: rgba(14, 122, 61, 0.45);
+    border-color: rgba(21, 128, 61, 0.45);
     background: #F1F5F9;
 }
 
 .lv2-audio-btn.active {
-    background: rgba(0, 200, 83, 0.12);
-    border-color: rgba(0, 200, 83, 0.5);
-    color: #0a5c2d;
+    background: #EAFCE8;
+    border-color: #15803D;
+    color: #15803D;
 }
 
 .lv2-brand-live {
@@ -127,7 +135,7 @@
     border-radius: 999px;
     background: rgba(239, 68, 68, 0.18);
     border: 1px solid rgba(239, 68, 68, 0.45);
-    color: #f87171;
+    color: #EF4444;
     font-size: 0.62rem;
     font-weight: 700;
     letter-spacing: 0.5px;
@@ -168,9 +176,9 @@
 .lv2-result-banner {
     padding: 11px 14px;
     border-radius: 12px;
-    background: rgba(0, 200, 83, 0.12);
-    border: 1px solid rgba(0, 200, 83, 0.4);
-    color: #0a5c2d;
+    background: rgba(16, 185, 129, 0.12);
+    border: 1px solid rgba(16, 185, 129, 0.4);
+    color: #10B981;
     font-weight: 700;
     font-size: 0.88rem;
     text-align: center;
@@ -179,13 +187,13 @@
 /* Broadcast Scoreboard Card (matches StreetScorer dark navy hero cards) */
 .lv2-scoreboard-card {
     background:
-        radial-gradient(circle at top right, rgba(0, 200, 83, 0.16), transparent 55%),
-        linear-gradient(155deg, #0F172A 0%, #1E293B 100%);
+        radial-gradient(circle at top right, rgba(57, 255, 20, 0.14), transparent 55%),
+        linear-gradient(155deg, #111827 0%, #1E293B 100%);
     border: 1px solid rgba(255, 255, 255, 0.08);
     border-radius: 18px;
     padding: 16px;
     color: #F8FAFC;
-    box-shadow: 0 10px 26px rgba(15, 23, 42, 0.16);
+    box-shadow: 0 10px 26px rgba(17, 24, 39, 0.16);
 }
 
 .lv2-scoreboard-top {
@@ -234,13 +242,13 @@
 .lv2-status-badge.is-live {
     background: rgba(239, 68, 68, 0.18);
     border: 1px solid rgba(239, 68, 68, 0.48);
-    color: #FCA5A5;
+    color: #EF4444;
 }
 
 .lv2-status-badge.is-completed {
-    background: rgba(0, 200, 83, 0.18);
-    border: 1px solid rgba(0, 200, 83, 0.45);
-    color: #4ADE80;
+    background: rgba(16, 185, 129, 0.18);
+    border: 1px solid rgba(16, 185, 129, 0.45);
+    color: #10B981;
 }
 
 .lv2-live-dot {
@@ -284,8 +292,8 @@
     font-weight: 600;
     padding: 2px 7px;
     border-radius: 6px;
-    background: rgba(0, 200, 83, 0.18);
-    color: #4ADE80;
+    background: rgba(57, 255, 20, 0.16);
+    color: #39FF14;
 }
 
 .lv2-opponent-score {
@@ -316,7 +324,7 @@
 }
 
 .lv2-hero-wickets {
-    color: #00C853;
+    color: #39FF14;
     font-size: 3.1rem;
 }
 
@@ -365,15 +373,15 @@
 }
 
 .lv2-rate-chip.is-accent strong {
-    color: #4ADE80;
+    color: #39FF14;
 }
 
 .lv2-chase-banner {
     margin-top: 10px;
     padding: 8px 11px;
     border-radius: 10px;
-    background: rgba(0, 200, 83, 0.14);
-    border-left: 3px solid #00C853;
+    background: rgba(57, 255, 20, 0.14);
+    border-left: 3px solid #39FF14;
     color: #DCFCE7;
     font-size: 0.8rem;
     font-weight: 500;
@@ -410,9 +418,9 @@
 }
 
 .lv2-subtab.active {
-    background: var(--primary, #0E7A3D);
-    color: #FFFFFF;
-    box-shadow: 0 3px 10px rgba(14, 122, 61, 0.25);
+    background: #EAFCE8;
+    color: #15803D;
+    box-shadow: 0 3px 10px rgba(21, 128, 61, 0.15);
 }
 
 .lv2-overview-stack,
@@ -481,7 +489,7 @@
 .lv2-partnership-fill {
     height: 100%;
     border-radius: 999px;
-    background: linear-gradient(90deg, #0E7A3D, #00C853);
+    background: linear-gradient(90deg, #16803D, #39FF14);
     transition: width 0.4s ease;
 }
 
@@ -520,15 +528,15 @@
 }
 
 .lv2-ball.is-six {
-    background: rgba(0, 200, 83, 0.14);
-    border-color: rgba(14, 122, 61, 0.5);
-    color: #0E7A3D;
+    background: #EAFCE8;
+    border-color: rgba(21, 128, 61, 0.5);
+    color: #15803D;
 }
 
 .lv2-ball.is-wicket {
     background: rgba(239, 68, 68, 0.12);
     border-color: rgba(239, 68, 68, 0.45);
-    color: #DC2626;
+    color: #EF4444;
 }
 
 .lv2-ball.is-extra {
@@ -580,18 +588,18 @@
 }
 
 .lv2-row-active {
-    background: rgba(0, 200, 83, 0.06);
+    background: #EAFCE8;
 }
 
 .lv2-player-name {
     font-weight: 600;
-    color: var(--text-primary, #0F172A);
+    color: var(--text-primary, #111827);
     line-height: 1.25;
 }
 
 .lv2-crease-star,
 .lv2-bowler-dot {
-    color: #0E7A3D;
+    color: #16803D;
     margin-left: 4px;
     font-weight: 800;
 }
@@ -603,7 +611,7 @@
 }
 
 .lv2-dismissal.status-batting {
-    color: #0E7A3D;
+    color: #15803D;
     font-weight: 600;
 }
 
@@ -702,7 +710,7 @@
     border-radius: 999px;
     background: rgba(239, 68, 68, 0.12);
     border: 1px solid rgba(239, 68, 68, 0.4);
-    color: #DC2626;
+    color: #EF4444;
     font-size: 0.62rem;
     font-weight: 700;
 }
@@ -814,12 +822,12 @@
 }
 
 .viewer-subtab-btn.active {
-    background: var(--primary, #0E7A3D);
-    color: #FFFFFF;
+    background: #EAFCE8;
+    color: #15803D;
 }
 
 .match-card {
-    border-left: 4px solid var(--primary, #0E7A3D);
+    border-left: 4px solid var(--primary, #16803D);
 }
 
 .match-venue {
@@ -836,7 +844,7 @@
     gap: 5px;
     background: rgba(239, 68, 68, 0.12);
     border: 1px solid rgba(239, 68, 68, 0.38);
-    color: #DC2626;
+    color: #EF4444;
     padding: 4px 10px;
     border-radius: 999px;
     font-size: 0.7rem;
@@ -866,7 +874,7 @@
 }
 
 .table-row-highlight {
-    background: rgba(0, 200, 83, 0.06);
+    background: #EAFCE8;
 }
 
 /* Standalone Viewer Bottom Navigation */
@@ -876,8 +884,8 @@
     left: 0;
     right: 0;
     width: 100%;
-    background: var(--dark, #0F172A);
-    border-top: 1px solid rgba(255, 255, 255, 0.08);
+    background: #FFFFFF;
+    border-top: 1px solid #E5E7EB;
     display: flex;
     justify-content: space-around;
     padding: 8px 0 calc(8px + env(safe-area-inset-bottom));
@@ -891,7 +899,7 @@
     gap: 3px;
     background: none;
     border: none;
-    color: #94A3B8;
+    color: #64748B;
     font-family: 'Poppins', sans-serif;
     font-weight: 600;
     font-size: 0.68rem;
@@ -899,13 +907,13 @@
 }
 
 .viewer-nav .nav-item.active {
-    color: #00C853;
+    color: #15803D;
 }
 
 .viewer-nav .nav-indicator {
     width: 20px;
     height: 2px;
-    background: #00C853;
+    background: #15803D;
     border-radius: 2px;
     position: absolute;
     top: -8px;
