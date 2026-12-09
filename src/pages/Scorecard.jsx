@@ -389,7 +389,8 @@ export const Scorecard = ({ match, selectedTeamId, onBack, downloadOnMount, onDo
             {detailTab === 'scorecard' && <div style={{
                 display: 'flex',
                 gap: '4px',
-                background: 'rgba(255,255,255,0.05)',
+                background: 'var(--surface-subtle, #F1F5F9)',
+                border: '1px solid var(--card-gray, #E5E7EB)',
                 padding: '4px',
                 borderRadius: '12px',
                 marginBottom: '1.5rem',
@@ -500,30 +501,213 @@ export const Scorecard = ({ match, selectedTeamId, onBack, downloadOnMount, onDo
 
             {detailTab === 'graphs' && (
                 <div className="match-detail-data-panel">
-                    {innings.some(inn => getOverSummaries(inn).length) ? innings.map((inn, inningsIndex) => {
-                        const team = inn.battingTeamId === match.teamA?.id ? match.teamA : match.teamB;
-                        const overs = getOverSummaries(inn);
-                        if (!overs.length) return null;
-                        let cumulative = 0;
-                        const points = overs.map((over, index) => {
-                            cumulative += over.runs;
-                            return { x: 30 + (index / Math.max(1, overs.length - 1)) * 440, y: 190 - (cumulative / Math.max(1, inn.totalRuns || cumulative)) * 160, runs: cumulative, over: index + 1 };
-                        });
-                        return <section key={`${inn.battingTeamId}-${inningsIndex}`} className="match-graph-innings">
-                            <h3>{team?.name || 'Team'} · cumulative runs</h3>
-                            <svg viewBox="0 0 500 220" role="img" aria-label={`${team?.name || 'Team'} cumulative runs by over`}>
-                                <line x1="30" y1="190" x2="470" y2="190" />
-                                <line x1="30" y1="30" x2="30" y2="190" />
-                                {points.length > 1 && <polyline points={points.map(point => `${point.x},${point.y}`).join(' ')} />}
-                                {points.map(point => <g key={point.over}><circle cx={point.x} cy={point.y} r="4" /><text x={point.x} y={Math.max(18, point.y - 9)}>{point.runs}</text></g>)}
-                                <text x="30" y="212">Over 1</text><text x="420" y="212">Over {overs.length}</text>
-                            </svg>
-                        </section>;
-                    }) : <p>The graph will appear after the first over.</p>}
+                    {innings.some(inn => getOverSummaries(inn).length) ? (() => {
+                        const seriesColors = ['#16803D', '#EF4444'];
+                        const seriesList = innings
+                            .map((inn, inningsIndex) => {
+                                const team = inn.battingTeamId === match.teamA?.id ? match.teamA : match.teamB;
+                                const overs = getOverSummaries(inn);
+                                if (!overs.length) return null;
+                                let cumulative = 0;
+                                const points = [{ over: 0, runs: 0, wickets: 0, label: 'Start' }];
+                                overs.forEach((over, idx) => {
+                                    cumulative += over.runs;
+                                    points.push({
+                                        over: idx + 1,
+                                        runs: cumulative,
+                                        wickets: over.wickets || 0
+                                    });
+                                });
+                                return {
+                                    key: `${inn.battingTeamId || inningsIndex}-${inningsIndex}`,
+                                    teamName: team?.name || `Team ${inningsIndex + 1}`,
+                                    shortName: team?.shortName || team?.name || `T${inningsIndex + 1}`,
+                                    totalRuns: Number(inn.totalRuns ?? cumulative) || cumulative,
+                                    totalWickets: Number(inn.totalWickets) || 0,
+                                    totalBalls: Number(inn.totalBalls) || 0,
+                                    overs,
+                                    points,
+                                    color: seriesColors[inningsIndex % seriesColors.length]
+                                };
+                            })
+                            .filter(Boolean);
+
+                        const maxOvers = Math.max(
+                            Number(match.oversPerInnings) || 0,
+                            ...seriesList.map(s => s.overs.length),
+                            1
+                        );
+                        const rawMaxRuns = Math.max(
+                            ...seriesList.flatMap(s => s.points.map(p => p.runs)),
+                            10
+                        );
+                        const yStep = rawMaxRuns <= 25
+                            ? 5
+                            : rawMaxRuns <= 60
+                                ? 10
+                                : rawMaxRuns <= 150
+                                    ? 25
+                                    : Math.ceil(rawMaxRuns / 5 / 10) * 10;
+                        const yMax = Math.max(yStep, Math.ceil(rawMaxRuns / yStep) * yStep);
+                        const yTicks = [];
+                        for (let v = 0; v <= yMax; v += yStep) yTicks.push(v);
+
+                        const xStep = maxOvers <= 10 ? 1 : maxOvers <= 25 ? 5 : 10;
+                        const xTicks = [];
+                        for (let ov = 0; ov <= maxOvers; ov += xStep) xTicks.push(ov);
+                        if (xTicks[xTicks.length - 1] !== maxOvers) xTicks.push(maxOvers);
+
+                        const pad = { left: 50, right: 24, top: 24, bottom: 38 };
+                        const svgWidth = 520;
+                        const svgHeight = 265;
+                        const plotW = svgWidth - pad.left - pad.right;
+                        const plotH = svgHeight - pad.top - pad.bottom;
+                        const toX = (over) => pad.left + (over / maxOvers) * plotW;
+                        const toY = (runs) => pad.top + plotH - (runs / yMax) * plotH;
+
+                        let footerNote = match.result || '';
+                        if (!footerNote && match.status === 'LIVE' && seriesList.length >= 2) {
+                            const target = seriesList[0].totalRuns + 1;
+                            const chasing = seriesList[1];
+                            const needed = Math.max(0, target - chasing.totalRuns);
+                            const maxBalls = (Number(match.oversPerInnings) || 0) * 6;
+                            const remBalls = Math.max(0, maxBalls - chasing.totalBalls);
+                            const rrr = remBalls > 0 ? ((needed * 6) / remBalls).toFixed(2) : '0.00';
+                            if (maxBalls > 0 && needed > 0 && remBalls > 0) {
+                                footerNote = `${chasing.teamName} need ${needed} more to win from ${remBalls} balls (RRR ${rrr})`;
+                            }
+                        } else if (!footerNote && seriesList.length === 1) {
+                            const first = seriesList[0];
+                            const crr = first.totalBalls > 0 ? ((first.totalRuns * 6) / first.totalBalls).toFixed(2) : '0.00';
+                            footerNote = `${first.teamName}: ${first.totalRuns}/${first.totalWickets} (${Math.floor(first.totalBalls / 6)}.${first.totalBalls % 6} ov · CRR ${crr})`;
+                        }
+
+                        return (
+                            <section className="match-graph-innings match-graph-comparison">
+                                <div className="match-graph-header">
+                                    <h3>SCORING COMPARISON</h3>
+                                    <div className="match-graph-legend">
+                                        {seriesList.map(series => (
+                                            <span
+                                                key={series.key}
+                                                className="match-graph-legend-pill"
+                                                style={{
+                                                    borderColor: series.color,
+                                                    color: series.color,
+                                                    background: `${series.color}14`
+                                                }}
+                                            >
+                                                <span className="match-graph-legend-dot" style={{ background: series.color }} />
+                                                {series.shortName} ({series.totalRuns}/{series.totalWickets})
+                                            </span>
+                                        ))}
+                                    </div>
+                                </div>
+
+                                <svg viewBox={`0 0 ${svgWidth} ${svgHeight}`} role="img" aria-label="Scoring comparison by over">
+                                    <text x={pad.left - 8} y={14} className="graph-axis-title" textAnchor="end">RUNS</text>
+                                    {yTicks.map(tick => {
+                                        const y = toY(tick);
+                                        return (
+                                            <g key={`y-${tick}`}>
+                                                <line
+                                                    x1={pad.left}
+                                                    y1={y}
+                                                    x2={svgWidth - pad.right}
+                                                    y2={y}
+                                                    className={tick === 0 ? 'graph-axis-line' : 'graph-grid-line'}
+                                                />
+                                                <text x={pad.left - 8} y={y + 3.5} className="graph-tick-y" textAnchor="end">
+                                                    {tick}
+                                                </text>
+                                            </g>
+                                        );
+                                    })}
+                                    <line x1={pad.left} y1={pad.top} x2={pad.left} y2={pad.top + plotH} className="graph-axis-line" />
+
+                                    {xTicks.map(tick => {
+                                        const x = toX(tick);
+                                        return (
+                                            <g key={`x-${tick}`}>
+                                                <line x1={x} y1={pad.top + plotH} x2={x} y2={pad.top + plotH + 4} className="graph-axis-line" />
+                                                <text x={x} y={pad.top + plotH + 17} className="graph-tick-x" textAnchor="middle">
+                                                    {tick}
+                                                </text>
+                                            </g>
+                                        );
+                                    })}
+                                    <text x={pad.left + plotW / 2} y={svgHeight - 4} className="graph-axis-title" textAnchor="middle">OVERS</text>
+
+                                    {seriesList.map(series => {
+                                        const polyPoints = series.points.map(p => `${toX(p.over)},${toY(p.runs)}`).join(' ');
+                                        const lastPoint = series.points[series.points.length - 1];
+                                        return (
+                                            <g key={series.key}>
+                                                {series.points.length > 1 && (
+                                                    <>
+                                                        <polyline
+                                                            points={polyPoints}
+                                                            fill="none"
+                                                            stroke="#FFFFFF"
+                                                            strokeWidth="6"
+                                                            strokeLinecap="round"
+                                                            strokeLinejoin="round"
+                                                            opacity="0.85"
+                                                        />
+                                                        <polyline
+                                                            points={polyPoints}
+                                                            fill="none"
+                                                            stroke={series.color}
+                                                            strokeWidth="3.2"
+                                                            strokeLinecap="round"
+                                                            strokeLinejoin="round"
+                                                        />
+                                                    </>
+                                                )}
+                                                {series.points.slice(1).map(point => {
+                                                    const cx = toX(point.over);
+                                                    const cy = toY(point.runs);
+                                                    const isWicket = point.wickets > 0;
+                                                    return (
+                                                        <circle
+                                                            key={`${series.key}-${point.over}`}
+                                                            cx={cx}
+                                                            cy={cy}
+                                                            r={isWicket ? 5.5 : 3.2}
+                                                            fill={series.color}
+                                                            stroke={isWicket ? '#FFFFFF' : 'none'}
+                                                            strokeWidth={isWicket ? 2 : 0}
+                                                        />
+                                                    );
+                                                })}
+                                                {lastPoint && (
+                                                    <text
+                                                        x={Math.min(svgWidth - 16, toX(lastPoint.over) + 6)}
+                                                        y={Math.max(16, toY(lastPoint.runs) - 8)}
+                                                        fill={series.color}
+                                                        fontSize="11"
+                                                        fontWeight="700"
+                                                        textAnchor="middle"
+                                                    >
+                                                        {lastPoint.runs}
+                                                    </text>
+                                                )}
+                                            </g>
+                                        );
+                                    })}
+                                </svg>
+
+                                <div className="match-graph-caption">
+                                    <span>Rings show overs with wickets</span>
+                                    {footerNote && <strong>{footerNote}</strong>}
+                                </div>
+                            </section>
+                        );
+                    })() : <p>The graph will appear after the first over.</p>}
                 </div>
             )}
 
-            {detailTab === 'scorecard' && <div ref={scorecardRef} className="scorecard-capture-area" style={{ background: 'var(--bg-dark)', borderRadius: '12px' }}>
+            {detailTab === 'scorecard' && <div ref={scorecardRef} className="scorecard-capture-area" style={{ background: 'var(--card-bg, #FFFFFF)', border: '1px solid var(--card-gray, #E5E7EB)', borderRadius: '16px' }}>
                 <div className="pdf-only-label">Official Match Report</div>
                 <div className="pdf-header" style={{ textAlign: 'center', padding: '20px 0' }}>
                     <h1 style={{ margin: '0 0 15px 0', fontSize: '1.5rem', color: 'var(--primary)' }}>
@@ -558,7 +742,7 @@ export const Scorecard = ({ match, selectedTeamId, onBack, downloadOnMount, onDo
                                 animation: isVisible && !isGeneratingPDF ? 'slideUp 0.4s ease-out' : 'none'
                             }}
                         >
-                            <div style={{ background: 'rgba(255,255,255,0.02)', padding: '10px 15px', borderRadius: '8px 8px 0 0', display: 'flex', justifyContent: 'space-between', alignItems: 'center', borderBottom: '1px solid var(--glass-border)' }}>
+                            <div style={{ background: 'var(--light, #F8FAFC)', padding: '10px 15px', borderRadius: '10px 10px 0 0', display: 'flex', justifyContent: 'space-between', alignItems: 'center', borderBottom: '1px solid var(--glass-border, #E5E7EB)' }}>
                                 <h3 style={{ margin: 0, fontSize: '1rem' }}>{battingTeam?.name || 'Team'} <span style={{ fontSize: '0.75rem', opacity: 0.5 }}>({idx === 0 ? '1st' : '2nd'} Innings)</span></h3>
                                 <div className="crr-badge">CRR: {crr}</div>
                             </div>
@@ -654,7 +838,7 @@ export const Scorecard = ({ match, selectedTeamId, onBack, downloadOnMount, onDo
 
                             {/* Fall of Wickets */}
                             {fow.length > 0 && (
-                                <div style={{ marginTop: '15px', padding: '12px', background: 'rgba(255,255,255,0.02)', borderRadius: '8px' }}>
+                                <div style={{ marginTop: '15px', padding: '12px', background: 'var(--light, #F8FAFC)', border: '1px solid var(--card-gray, #E5E7EB)', borderRadius: '10px' }}>
                                     <div className="crex-label" style={{ marginBottom: '8px' }}>Fall of Wickets</div>
                                     <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px', fontSize: '0.75rem' }}>
                                         {fow.map((w, wIdx) => (

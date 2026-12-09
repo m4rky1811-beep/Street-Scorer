@@ -6,6 +6,7 @@ import { Button, Card, EmptyState, TeamAvatar, ConfirmDialog } from '../componen
 import { useToast } from '../components/Feedback';
 import { TeamForm } from './Teams';
 import { usePlayerMap } from '../hooks/usePlayers';
+import { formatStageLabel } from '../utils/utils';
 import './Tournaments.css';
 
 const normalizeAreaText = (value) => String(value || '').trim().toLocaleLowerCase();
@@ -547,7 +548,7 @@ export const TournamentDetail = ({ tournamentId, user, userProfile, onBack, onSt
     const playerOfTheSeries = isCompleted ? (leaderboards.mvp?.[0] || null) : null;
 
     const fixtureIsInArea = (fixture, associatedMatch) => {
-        if (!user) return true;
+        if (!user || isOrganizer) return true;
         const targetArea = normalizeAreaText(areaCity);
         if (!targetArea) return false;
         const venues = [fixture.venue, associatedMatch?.venue, tournament?.groundLocation, tournament?.venue]
@@ -706,7 +707,7 @@ export const TournamentDetail = ({ tournamentId, user, userProfile, onBack, onSt
                                             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '8px' }}>
                                                 <div className="fixture-number">{fixture.label || `Match ${index + 1}`}</div>
                                                 {fixture.stage !== 'LEAGUE' && fixture.stage !== 'GROUP_STAGE' && (
-                                                    <span className="badge" style={{ background: 'var(--accent)' }}>{fixture.stage}</span>
+                                                    <span className="badge" style={{ background: 'var(--accent)' }}>{formatStageLabel(fixture.stage)}</span>
                                                 )}
                                             </div>
                                             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
@@ -1270,7 +1271,7 @@ export const TournamentDetail = ({ tournamentId, user, userProfile, onBack, onSt
                                         {fixtureSubTab === 'LIVE' ? (champions ? '🏆' : '🏟️') : fixtureSubTab === 'UPCOMING' ? '📅' : '🏁'}
                                     </div>
                                     <h3 style={{ color: '#475569', fontWeight: 500 }}>
-                                        {user && !normalizeAreaText(areaCity)
+                                        {user && !isOrganizer && !normalizeAreaText(areaCity)
                                             ? 'Add your city to your profile to see matches in your area.'
                                             : fixtureSubTab === 'LIVE'
                                             ? (champions ? "The tournament has concluded." : "There is no live match right now.")

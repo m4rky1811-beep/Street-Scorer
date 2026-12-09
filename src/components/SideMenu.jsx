@@ -1,15 +1,14 @@
 import React, { useState, useEffect } from 'react';
 import './SideMenu.css';
 import { groundsDB, matchesDB, playersDB, teamsDB, tournamentsDB, getScopeEpoch } from '../utils/db';
-import { fetchPublicGrounds } from '../utils/syncService';
+import { fetchPublicGrounds, fetchPublicMatches, fetchPublicPlayersByIds } from '../utils/syncService';
 import { calculateMVPScore } from '../utils/mvpCalculator';
 import { calculatePlayerAchievements } from '../utils/achievementUtils';
+import { generateId, formatStageLabel } from '../utils/utils';
 import { ConfirmDialog, StreetScorerLogoMark } from './Common';
+import { AchievementCategoryIcon, AchievementBadgeIcon, AchievementTrailingIcon } from './AchievementIcons';
 import { useToast } from './Feedback';
 
-const getPlayerIdsFromTeam = (team) => (team?.players || [])
-  .map(player => typeof player === 'string' ? player : player?.id)
-  .filter(Boolean);
 const ChevronRight = () => (
   <span className="side-menu-chevron">
     <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#64748B" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
@@ -87,6 +86,8 @@ export const SideMenu = ({
   const [groundError, setGroundError] = useState('');
   const [groundPendingDelete, setGroundPendingDelete] = useState(null);
   const [isDeletingGround, setIsDeletingGround] = useState(false);
+  const [scheduleItemPendingDelete, setScheduleItemPendingDelete] = useState(null);
+  const [isDeletingScheduleItem, setIsDeletingScheduleItem] = useState(false);
 
   const openGrounds = () => {
     setGroundCity('all');
@@ -98,9 +99,13 @@ export const SideMenu = ({
     setActiveModal('grounds');
   };
 
-  const prepareScheduledMatch = async (matchId) => {
+  const prepareScheduledMatch = async (scheduleItem) => {
     try {
-      const match = await matchesDB.getById(matchId);
+      const targetMatchId = typeof scheduleItem === 'string'
+        ? scheduleItem
+        : (scheduleItem?.matchId || (!scheduleItem?.isTournamentFixture ? scheduleItem?.id : null));
+      const existingMatch = targetMatchId ? await matchesDB.getById(targetMatchId) : null;
+      const match = existingMatch || (typeof scheduleItem === 'object' ? scheduleItem?.matchDraft : null);
       if (!match || !['SCHEDULED', 'UPCOMING'].includes(match.status)) return;
       const savedPlayers = await playersDB.getAll();
       const playerById = new Map((savedPlayers || []).map(player => [player.id, player]));
@@ -182,6 +187,7 @@ export const SideMenu = ({
       const bowlingPlayers = bowlingTeam.players;
       const liveMatch = {
         ...match,
+        id: match.id || generateId(),
         teamA,
         teamB,
         tossWinnerTeamId,
@@ -282,46 +288,175 @@ export const SideMenu = ({
     if (activeModal !== 'leaderboards') return undefined;
     let cancelled = false;
     const runEpoch = getScopeEpoch();
+    const normalizeCity = (value) => String(value || '').trim().toLocaleLowerCase();
     const loadLeaderboards = async () => {
       setLeaderboardData(current => ({ ...current, loading: true }));
       try {
-        const [players, matches, currentUserPlayer] = await Promise.all([
+        const [
+          localPlayers,
+          localTeams,
+          localMatches,
+          publicTournamentMatches,
+          cloudMatches,
+          currentUserPlayer
+        ] = await Promise.all([
           playersDB.getAll(),
+          teamsDB.getAll().catch(() => []),
           matchesDB.getAll(),
+          matchesDB.getPublicTournamentMatches().catch(() => []),
+          fetchPublicMatches().catch(() => []),
           playersDB.resolveForUser(user, userProfile)
         ]);
         if (cancelled || getScopeEpoch() !== runEpoch) return;
+
+        // Merge local and public matches by ID (preferring COMPLETED local/newer copies)
+        const matchById = new Map();
+        [...(cloudMatches || []), ...(publicTournamentMatches || []), ...(localMatches || [])].forEach(match => {
+          if (!match?.id) return;
+          const existing = matchById.get(match.id);
+          if (!existing) {
+            matchById.set(match.id, match);
+            return;
+          }
+          const nextCompleted = match.status === 'COMPLETED';
+          const prevCompleted = existing.status === 'COMPLETED';
+          if (nextCompleted && !prevCompleted) {
+            matchById.set(match.id, match);
+            return;
+          }
+          const nextTs = Number(match.updatedAt || match.completedAt || match.date || 0);
+          const prevTs = Number(existing.updatedAt || existing.completedAt || existing.date || 0);
+          if (nextCompleted === prevCompleted && nextTs >= prevTs) {
+            matchById.set(match.id, match);
+          }
+        });
+        const completedMatches = [...matchById.values()].filter(match => match.status === 'COMPLETED');
+
+        // Build unified player directory using each player's profile city only
         const profileCity = String(userProfile?.city || '').trim();
-        const playerById = new Map((players || []).map(player => {
+        const playerById = new Map();
+        const upsertPlayer = (id, data = {}) => {
+          if (!id) return;
+          const prev = playerById.get(id) || { id };
+          const rawName = String(data.fullName || data.name || data.displayName || prev.name || '').trim();
+          const cleanName = rawName && !/^unknown(\s+player)?$/i.test(rawName) ? rawName : prev.name || '';
+          const nextCity = String(prev.city || data.city || data.cityName || '').trim();
+          playerById.set(id, { ...prev, ...data, id, name: cleanName || prev.name || 'Unknown Player', city: nextCity });
+        };
+
+        (localPlayers || []).forEach(player => {
           const isCurrentUser = currentUserPlayer?.id && player.id === currentUserPlayer.id;
-          return [player.id, { ...player, city: player.city || player.cityName || (isCurrentUser ? profileCity : '') }];
-        }));
-        const totals = new Map();
-        (matches || []).filter(match => match.status === 'COMPLETED').forEach(match => {
+          upsertPlayer(player.id, {
+            ...player,
+            city: player.city || player.cityName || (isCurrentUser ? profileCity : '')
+          });
+        });
+
+        (localTeams || []).forEach(team => {
+          (team?.players || []).forEach(ref => {
+            const id = typeof ref === 'string' ? ref : ref?.id || ref?.resolvedPlayer?.id;
+            if (!id) return;
+            const refObj = typeof ref === 'object' ? ref : {};
+            const name = refObj?.fullName || refObj?.name || refObj?.resolvedPlayer?.fullName || refObj?.resolvedPlayer?.name || team?.playerNames?.[id] || '';
+            upsertPlayer(id, { name, city: refObj?.city || refObj?.cityName || '' });
+          });
+        });
+
+        const allMatchPlayerIds = new Set();
+        completedMatches.forEach(match => {
+          [match.teamA, match.teamB].forEach(team => {
+            (team?.players || []).forEach(ref => {
+              const id = typeof ref === 'string' ? ref : ref?.id || ref?.resolvedPlayer?.id;
+              if (!id) return;
+              allMatchPlayerIds.add(id);
+              const refObj = typeof ref === 'object' ? ref : {};
+              const name = refObj?.fullName || refObj?.name || refObj?.resolvedPlayer?.fullName || refObj?.resolvedPlayer?.name || team?.playerNames?.[id] || '';
+              if (name || refObj?.city || refObj?.cityName) {
+                upsertPlayer(id, { name, city: refObj?.city || refObj?.cityName || '' });
+              }
+            });
+          });
           (match.innings || []).forEach(innings => {
             (innings.battingStats || []).forEach(stat => {
-              const player = playerById.get(stat.id);
-              if (!player) return;
-              const row = totals.get(stat.id) || { id: stat.id, name: player.name || 'Unknown Player', city: String(player.city || player.cityName || '').trim(), runs: 0, balls: 0, wickets: 0, runsConceded: 0, ballsBowled: 0 };
-              row.runs += Number(stat.runs) || 0;
-              row.balls += Number(stat.balls) || 0;
-              totals.set(stat.id, row);
+              if (stat?.id) {
+                allMatchPlayerIds.add(stat.id);
+                if (stat.name) upsertPlayer(stat.id, { name: stat.name });
+              }
             });
             (innings.bowlingStats || []).forEach(stat => {
-              const player = playerById.get(stat.id);
-              if (!player) return;
-              const row = totals.get(stat.id) || { id: stat.id, name: player.name || 'Unknown Player', city: String(player.city || player.cityName || '').trim(), runs: 0, balls: 0, wickets: 0, runsConceded: 0, ballsBowled: 0 };
-              row.wickets += Number(stat.wickets) || 0;
-              row.runsConceded += Number(stat.runs) || 0;
-              row.ballsBowled += Number(stat.totalBalls) || 0;
-              totals.set(stat.id, row);
+              if (stat?.id) {
+                allMatchPlayerIds.add(stat.id);
+                if (stat.name) upsertPlayer(stat.id, { name: stat.name });
+              }
             });
           });
         });
+
+        const missingPublicIds = [...allMatchPlayerIds].filter(id => {
+          const existing = playerById.get(id);
+          return !existing || !existing.name || existing.name === 'Unknown Player';
+        });
+        if (missingPublicIds.length > 0) {
+          const publicPlayers = await fetchPublicPlayersByIds(missingPublicIds).catch(() => ({}));
+          if (cancelled || getScopeEpoch() !== runEpoch) return;
+          Object.values(publicPlayers || {}).forEach(pub => {
+            if (pub?.id) upsertPlayer(pub.id, pub);
+          });
+        }
+
+        const totals = new Map();
+        const ensureTotalRow = (id, fallbackName) => {
+          const player = playerById.get(id);
+          const resolvedName = player?.name || fallbackName || 'Unknown Player';
+          const resolvedCity = String(player?.city || player?.cityName || '').trim();
+          const row = totals.get(id) || {
+            id,
+            name: resolvedName,
+            city: resolvedCity,
+            runs: 0,
+            balls: 0,
+            wickets: 0,
+            runsConceded: 0,
+            ballsBowled: 0
+          };
+          if ((!row.name || row.name === 'Unknown Player') && resolvedName) row.name = resolvedName;
+          if (!row.city && resolvedCity) row.city = resolvedCity;
+          totals.set(id, row);
+          return row;
+        };
+
+        completedMatches.forEach(match => {
+          (match.innings || []).forEach(innings => {
+            (innings.battingStats || []).forEach(stat => {
+              if (!stat?.id) return;
+              const row = ensureTotalRow(stat.id, stat.name);
+              row.runs += Number(stat.runs) || 0;
+              row.balls += Number(stat.balls) || 0;
+            });
+            (innings.bowlingStats || []).forEach(stat => {
+              if (!stat?.id) return;
+              const row = ensureTotalRow(stat.id, stat.name);
+              row.wickets += Number(stat.wickets) || 0;
+              row.runsConceded += Number(stat.runs) || 0;
+              row.ballsBowled += Number(stat.totalBalls) || 0;
+            });
+          });
+        });
+
         const rows = [...totals.values()];
+        const cityDisplayByKey = new Map();
+        [...rows.map(row => row.city), ...[...playerById.values()].map(p => p.city)].forEach(city => {
+          const trimmed = String(city || '').trim();
+          const key = normalizeCity(trimmed);
+          if (key && !cityDisplayByKey.has(key)) {
+            cityDisplayByKey.set(key, trimmed);
+          }
+        });
+        const sortedCities = [...cityDisplayByKey.values()].sort((a, b) => a.localeCompare(b));
+
         if (!cancelled) setLeaderboardData({
           loading: false,
-          cities: [...new Set(rows.map(row => row.city).filter(Boolean))].sort((a, b) => a.localeCompare(b)),
+          cities: sortedCities,
           runScorers: rows.filter(row => row.runs > 0).sort((a, b) => b.runs - a.runs),
           wicketTakers: rows.filter(row => row.wickets > 0).sort((a, b) => b.wickets - a.wickets),
           mvps: rows.map(row => ({ ...row, mvpScore: calculateMVPScore({ runsScored: row.runs, ballsFaced: row.balls, wicketsTaken: row.wickets, runsConceded: row.runsConceded, ballsBowled: row.ballsBowled }) })).filter(row => row.mvpScore > 0).sort((a, b) => b.mvpScore - a.mvpScore)
@@ -350,52 +485,115 @@ export const SideMenu = ({
         ]);
         if (cancelled || getScopeEpoch() !== runEpoch) return;
 
-        const playerTeamIds = new Set((teams || [])
-          .filter(team => linkedPlayer && getPlayerIdsFromTeam(team).includes(linkedPlayer.id))
-          .map(team => team.id));
+        const playerId = linkedPlayer?.id || userProfile?.linkedPlayerId || null;
         const teamById = new Map((teams || []).map(team => [team.id, team]));
         const upcoming = [];
         const includedMatchIds = new Set();
+        const ownedTournamentIds = new Set();
+        const ownedTournamentNameById = new Map();
 
         (tournaments || []).forEach(tournament => {
+          const organizedByUser = Boolean(user?.uid && tournament.ownerUid === user.uid);
+          if (!organizedByUser) return;
+          if (tournament?.id) {
+            ownedTournamentIds.add(tournament.id);
+            ownedTournamentNameById.set(tournament.id, tournament.name || 'Tournament');
+          }
           const tournamentTeams = tournament.teams || [];
           const tournamentTeamById = new Map(tournamentTeams.map(team => [team.id, team]));
-          const scheduledByCurrentPlayer = Boolean(user?.uid && tournament.ownerUid === user.uid);
           (tournament.fixtures || []).forEach(fixture => {
-            const playerIsInFixture = linkedPlayer && (playerTeamIds.has(fixture.team1Id) || playerTeamIds.has(fixture.team2Id));
-            if (!scheduledByCurrentPlayer && !playerIsInFixture) return;
-            const associatedMatch = (matches || []).find(match => match.fixtureId === fixture.id || match.id === fixture.matchId);
-            if (associatedMatch && ['LIVE', 'COMPLETED'].includes(associatedMatch.status)) return;
-            const team1 = tournamentTeamById.get(fixture.team1Id) || teamById.get(fixture.team1Id);
-            const team2 = tournamentTeamById.get(fixture.team2Id) || teamById.get(fixture.team2Id);
+            const matchingMatches = (matches || []).filter(match =>
+              (match.fixtureId && match.fixtureId === fixture.id)
+              || (fixture.matchId && match.id === fixture.matchId)
+            );
+            matchingMatches.forEach(match => {
+              if (match?.id) includedMatchIds.add(match.id);
+            });
+            if (!['SCHEDULED', 'UPCOMING'].includes(fixture.status || 'SCHEDULED')) return;
+            if (matchingMatches.some(match => !['SCHEDULED', 'UPCOMING'].includes(match.status))) return;
+            const associatedMatch = matchingMatches[0] || null;
+            const tourTeam1 = tournamentTeamById.get(fixture.team1Id);
+            const tourTeam2 = tournamentTeamById.get(fixture.team2Id);
+            const savedTeam1 = teamById.get(fixture.team1Id);
+            const savedTeam2 = teamById.get(fixture.team2Id);
+            const mergeTeamData = (tourTeam, savedTeam, assocTeam, fallbackId) => {
+              const base = assocTeam || tourTeam || savedTeam || { id: fallbackId, name: 'Team' };
+              const mergedNames = { ...(savedTeam?.playerNames || {}), ...(tourTeam?.playerNames || {}), ...(assocTeam?.playerNames || {}) };
+              const playersList = (assocTeam?.players?.length ? assocTeam.players : (tourTeam?.players?.length ? tourTeam.players : savedTeam?.players)) || [];
+              return {
+                ...base,
+                id: base.id || fallbackId,
+                name: base.name || tourTeam?.name || savedTeam?.name || 'Team',
+                players: playersList,
+                playerNames: mergedNames
+              };
+            };
+            const team1 = mergeTeamData(tourTeam1, savedTeam1, associatedMatch?.teamA, fixture.team1Id);
+            const team2 = mergeTeamData(tourTeam2, savedTeam2, associatedMatch?.teamB, fixture.team2Id);
+            const venueLabel = fixture.venue || associatedMatch?.venue || tournament.groundName || tournament.groundLocation || tournament.venue || '';
+            const matchDraft = associatedMatch || {
+              id: null,
+              teamA: team1,
+              teamB: team2,
+              tossWinnerTeamId: '',
+              tossDecision: '',
+              oversPerInnings: Number(tournament.matchOvers) || 20,
+              venue: venueLabel,
+              matchFormat: tournament.matchFormat || 'T20',
+              ballType: tournament.ballType || 'TENNIS',
+              tournamentId: tournament.id,
+              tournamentName: tournament.name,
+              fixtureId: fixture.id,
+              stage: fixture.stage || 'LEAGUE',
+              ownerUid: tournament.ownerUid || user?.uid || null,
+              scheduledByPlayerId: playerId || null,
+              isPublic: true,
+              date: fixture.date || tournament.startDate || tournament.date || Date.now(),
+              time: fixture.time || '',
+              status: 'SCHEDULED'
+            };
+            const formattedStage = formatStageLabel(fixture.stage || associatedMatch?.stage);
+            const stageLabel = fixture.groupName && formattedStage
+              ? `${formattedStage} (${fixture.groupName})`
+              : (formattedStage || fixture.groupName || fixture.label || 'Upcoming');
             upcoming.push({
               id: fixture.id,
+              tournamentId: tournament.id,
+              fixtureId: fixture.id,
+              matchId: associatedMatch?.id || null,
+              isTournamentFixture: true,
+              canStart: true,
+              matchDraft,
               title: `${team1?.name || 'Team'} vs ${team2?.name || 'Team'}`,
-              scheduledByYou: scheduledByCurrentPlayer,
+              scheduledByYou: true,
               competition: tournament.name,
-              stage: fixture.label || fixture.groupName || String(fixture.stage || '').replaceAll('_', ' '),
+              stage: stageLabel,
               date: fixture.date || associatedMatch?.date || tournament.startDate || tournament.date,
               time: fixture.time || associatedMatch?.time || '',
-              venue: fixture.venue || associatedMatch?.venue || tournament.groundName || tournament.groundLocation || tournament.venue || ''
+              venue: venueLabel
             });
-            if (associatedMatch?.id) includedMatchIds.add(associatedMatch.id);
           });
         });
 
         (matches || []).forEach(match => {
-          if (includedMatchIds.has(match.id) || match.fixtureId || !['SCHEDULED', 'UPCOMING'].includes(match.status)) return;
-          const teamAId = match.teamA?.id;
-          const teamBId = match.teamB?.id;
-          const scheduledByCurrentPlayer = (user?.uid && match.ownerUid === user.uid)
-            || (linkedPlayer && match.scheduledByPlayerId === linkedPlayer.id);
-          if (!scheduledByCurrentPlayer && (!linkedPlayer || (!playerTeamIds.has(teamAId) && !playerTeamIds.has(teamBId)))) return;
+          if (includedMatchIds.has(match.id) || !['SCHEDULED', 'UPCOMING'].includes(match.status)) return;
+          const organizedByUser = Boolean(
+            (user?.uid && match.ownerUid === user.uid)
+            || (playerId && match.scheduledByPlayerId === playerId)
+            || (match.tournamentId && ownedTournamentIds.has(match.tournamentId))
+          );
+          if (!organizedByUser) return;
           upcoming.push({
             id: match.id,
+            matchId: match.id,
+            tournamentId: match.tournamentId || null,
+            fixtureId: match.fixtureId || null,
+            isTournamentFixture: false,
             canStart: true,
-            scheduledByYou: Boolean(scheduledByCurrentPlayer),
+            scheduledByYou: true,
             title: `${match.teamA?.name || 'Team A'} vs ${match.teamB?.name || 'Team B'}`,
-            competition: match.tournamentName || 'Scheduled Match',
-            stage: match.stage ? String(match.stage).replaceAll('_', ' ') : 'Upcoming',
+            competition: match.tournamentName || ownedTournamentNameById.get(match.tournamentId) || 'Scheduled Match',
+            stage: formatStageLabel(match.stage) || 'Upcoming',
             date: match.date,
             time: match.time || '',
             venue: match.venue || ''
@@ -407,7 +605,7 @@ export const SideMenu = ({
           const timeB = b.date ? new Date(b.date).getTime() : Infinity;
           return timeA - timeB;
         });
-        if (!cancelled) setPlayerSchedule({ loading: false, linked: Boolean(linkedPlayer), playerName: linkedPlayer?.name || userProfile?.fullName || user?.displayName || '', matches: upcoming });
+        if (!cancelled) setPlayerSchedule({ loading: false, linked: Boolean(user?.uid || playerId), playerName: linkedPlayer?.name || userProfile?.fullName || user?.displayName || '', matches: upcoming });
       } catch (error) {
         console.error('Failed to load player match schedule:', error);
         if (!cancelled) setPlayerSchedule({ loading: false, linked: false, playerName: '', matches: [] });
@@ -415,7 +613,7 @@ export const SideMenu = ({
     };
     loadPlayerSchedule();
     return () => { cancelled = true; };
-  }, [activeModal, userProfile, user]);
+  }, [activeModal, userProfile, user, activeMatch?.id, activeMatch?.status]);
 
   // Close on Escape key
   useEffect(() => {
@@ -505,6 +703,43 @@ export const SideMenu = ({
       setGroundError('Could not delete this ground. Please try again.');
     } finally {
       setIsDeletingGround(false);
+    }
+  };
+
+  const confirmDeleteScheduleItem = async () => {
+    if (!scheduleItemPendingDelete || isDeletingScheduleItem) return;
+    setIsDeletingScheduleItem(true);
+    try {
+      if (scheduleItemPendingDelete.isTournamentFixture && scheduleItemPendingDelete.tournamentId) {
+        const tournament = await tournamentsDB.getById(scheduleItemPendingDelete.tournamentId);
+        if (tournament && Array.isArray(tournament.fixtures)) {
+          const updatedFixtures = tournament.fixtures.filter(f => f.id !== scheduleItemPendingDelete.fixtureId);
+          await tournamentsDB.save({ ...tournament, fixtures: updatedFixtures });
+        }
+        const allMatches = await matchesDB.getAll();
+        const matchesToDelete = (allMatches || []).filter(m =>
+          ((scheduleItemPendingDelete.fixtureId && m.fixtureId === scheduleItemPendingDelete.fixtureId)
+            || (scheduleItemPendingDelete.matchId && m.id === scheduleItemPendingDelete.matchId))
+          && m.status !== 'COMPLETED'
+        );
+        for (const m of matchesToDelete) {
+          await matchesDB.delete(m.id);
+        }
+      } else {
+        await matchesDB.delete(scheduleItemPendingDelete.matchId || scheduleItemPendingDelete.id);
+      }
+      setPlayerSchedule(current => ({
+        ...current,
+        matches: current.matches.filter(item => item.id !== scheduleItemPendingDelete.id)
+      }));
+      setExpandedScheduleMatchId(current => (current === scheduleItemPendingDelete.id ? null : current));
+      setScheduleItemPendingDelete(null);
+      showGlobalToast('Match removed from schedule.', 'success');
+    } catch (error) {
+      console.error('Failed to delete scheduled match:', error);
+      showGlobalToast('Could not delete this match. Please try again.', 'error');
+    } finally {
+      setIsDeletingScheduleItem(false);
     }
   };
 
@@ -1278,7 +1513,7 @@ export const SideMenu = ({
         <div className="side-modal-overlay" onClick={() => setActiveModal(null)}>
           <div className="side-modal-card" onClick={(e) => e.stopPropagation()}>
             <div className="side-modal-header">
-              <h3>Match Schedule & Fixtures</h3>
+              <h3>Match Schedule</h3>
               <button className="side-modal-close" onClick={() => setActiveModal(null)}>X</button>
             </div>
             <div className="side-modal-body">
@@ -1290,7 +1525,7 @@ export const SideMenu = ({
                 </div>
               ) : playerSchedule.matches.length === 0 ? (
                 <div className="glass-card" style={{ padding: '16px', textAlign: 'center' }}>
-                  <p style={{ margin: 0 }}>No upcoming matches are scheduled for {playerSchedule.playerName}.</p>
+                  <p style={{ margin: 0 }}>No upcoming matches organized by {playerSchedule.playerName || 'you'} yet.</p>
                 </div>
               ) : (
                 <div style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
@@ -1326,12 +1561,40 @@ export const SideMenu = ({
                           <div><strong>Venue:</strong> {match.venue || 'Not set'}</div>
                         </div>
                       )}
-                      {match.canStart && <button
-                        type="button"
-                        className="btn-primary"
-                        style={{ width: '100%', marginTop: 12, padding: '10px 14px', borderRadius: 10, fontWeight: 700 }}
-                        onClick={event => { event.stopPropagation(); prepareScheduledMatch(match.id); }}
-                      >Start Match</button>}
+                      <div style={{ display: 'flex', gap: 8, marginTop: 12 }}>
+                        {match.canStart && <button
+                          type="button"
+                          className="btn-primary"
+                          style={{ flex: 1, padding: '10px 14px', borderRadius: 10, fontWeight: 700 }}
+                          onClick={event => { event.stopPropagation(); prepareScheduledMatch(match); }}
+                        >Start Match</button>}
+                        <button
+                          type="button"
+                          aria-label={`Delete ${match.title}`}
+                          title="Delete Match"
+                          onClick={event => { event.stopPropagation(); setScheduleItemPendingDelete(match); }}
+                          style={{
+                            padding: '10px 12px',
+                            borderRadius: 10,
+                            border: '1px solid rgba(239, 68, 68, 0.25)',
+                            background: 'rgba(239, 68, 68, 0.08)',
+                            color: '#EF4444',
+                            fontWeight: 600,
+                            display: 'flex',
+                            alignItems: 'center',
+                            justifyContent: 'center',
+                            cursor: 'pointer'
+                          }}
+                        >
+                          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                            <path d="M3 6h18" />
+                            <path d="M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6" />
+                            <path d="M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2" />
+                            <line x1="10" y1="11" x2="10" y2="17" />
+                            <line x1="14" y1="11" x2="14" y2="17" />
+                          </svg>
+                        </button>
+                      </div>
                     </div>
                   ))}
                 </div>
@@ -1430,7 +1693,7 @@ export const SideMenu = ({
               <button className="side-modal-close" onClick={() => setActiveModal(null)}>Close</button>
             </div>
             <div className="side-modal-body">
-              <div role="tablist" aria-label="Leaderboard category" style={{ display: 'flex', gap: 8, overflowX: 'auto', padding: '2px 0 14px' }}>
+              <div role="tablist" aria-label="Leaderboard category" style={{ display: 'flex', gap: 8, overflowX: 'auto', padding: '2px 0', flexShrink: 0 }}>
                 {[
                   { key: 'bat', label: 'Bat' },
                   { key: 'bowl', label: 'Bowl' },
@@ -1442,19 +1705,21 @@ export const SideMenu = ({
                   role="tab"
                   aria-selected={activeLeaderboardTab === tab.key}
                   onClick={() => setActiveLeaderboardTab(tab.key)}
-                  style={{ flex: '0 0 auto', minWidth: 68, padding: '12px 18px', borderRadius: 28, border: activeLeaderboardTab === tab.key ? '1px solid #15803D' : '1px solid #E5E7EB', background: activeLeaderboardTab === tab.key ? '#EAFCE8' : '#F8FAFC', color: activeLeaderboardTab === tab.key ? '#15803D' : '#111827', fontWeight: 700, cursor: 'pointer' }}
+                  style={{ flex: '1 0 auto', minWidth: 64, padding: '10px 14px', borderRadius: 28, border: activeLeaderboardTab === tab.key ? '1px solid #15803D' : '1px solid #E5E7EB', background: activeLeaderboardTab === tab.key ? '#EAFCE8' : '#F8FAFC', color: activeLeaderboardTab === tab.key ? '#15803D' : '#111827', fontWeight: 700, cursor: 'pointer' }}
                 >{tab.label}</button>)}
               </div>
-              <label htmlFor="leaderboard-city" style={{ display: 'block', fontSize: '0.8rem', color: '#64748B', marginBottom: 6 }}>Rank players by city</label>
-              <select id="leaderboard-city" value={leaderboardCity} onChange={event => setLeaderboardCity(event.target.value)} style={{ width: '100%', padding: '10px 12px', marginBottom: 14, borderRadius: 8, color: '#111827', background: '#FFFFFF', border: '1px solid #E5E7EB' }}>
-                <option value="all">All cities</option>
-                {leaderboardData.cities.map(city => <option key={city} value={city}>{city}</option>)}
-              </select>
+              <div>
+                <label htmlFor="leaderboard-city" style={{ display: 'block', fontSize: '0.8rem', color: '#64748B', marginBottom: 6 }}>Rank players by city</label>
+                <select id="leaderboard-city" value={leaderboardCity} onChange={event => setLeaderboardCity(event.target.value)} style={{ width: '100%', padding: '10px 12px', borderRadius: 8, color: '#111827', background: '#FFFFFF', border: '1px solid #E5E7EB' }}>
+                  <option value="all">All cities</option>
+                  {leaderboardData.cities.map(city => <option key={city} value={city}>{city}</option>)}
+                </select>
+              </div>
               {leaderboardData.loading ? <div style={{ color: '#94a3b8', textAlign: 'center', padding: 18 }}>Loading player rankings...</div> : (() => {
-                const visibleRows = rows => rows.filter(row => row.city && (leaderboardCity === 'all' || row.city.toLocaleLowerCase() === leaderboardCity.toLocaleLowerCase())).slice(0, 10);
+                const visibleRows = rows => rows.filter(row => (leaderboardCity === 'all' || (row.city && row.city.toLocaleLowerCase() === leaderboardCity.toLocaleLowerCase()))).slice(0, 10);
                 const renderRows = (rows, statKey, suffix, color) => {
                   const filtered = visibleRows(rows);
-                  if (!filtered.length) return <div style={{ color: '#94a3b8', fontSize: '0.82rem', padding: '8px 0 14px' }}>No players with a profile city and completed-match stats are available here yet.</div>;
+                  if (!filtered.length) return <div style={{ color: '#94a3b8', fontSize: '0.82rem', padding: '8px 0 14px' }}>No players with completed-match stats are available for this city yet.</div>;
                   return filtered.map((player, index) => <div className="stat-rank-item" key={`${statKey}-${player.id}`}>
                     <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
                       <div className={`stat-rank-badge ${index === 0 ? 'gold' : index === 1 ? 'silver' : ''}`}>{index + 1}</div>
@@ -1494,17 +1759,20 @@ export const SideMenu = ({
                 <div style={{ textAlign: 'center', color: '#64748B', padding: 20 }}>Complete your player profile and play completed matches to track achievements.</div>
               ) : achievementData.groups.map(group => (
                 <section key={group.name} style={{ marginBottom: 18 }}>
-                  <h4 style={{ margin: '4px 0 10px', color: '#111827' }}>{group.icon} {group.name}</h4>
+                  <h4 style={{ display: 'flex', alignItems: 'center', gap: 8, margin: '4px 0 10px', color: '#111827' }}>
+                    <AchievementCategoryIcon groupName={group.name} />
+                    <span>{group.name}</span>
+                  </h4>
                   <div style={{ display: 'grid', gap: 8 }}>
                     {group.achievements.map(item => {
                       const isOpen = openedAchievementId === item.id;
                       return <div key={item.id} style={{ border: `1px solid ${item.unlocked ? 'rgba(16,185,129,.45)' : '#E5E7EB'}`, borderRadius: 10, background: item.unlocked ? '#EAFCE8' : '#F8FAFC', overflow: 'hidden' }}>
-                        <button type="button" disabled={!item.unlocked} onClick={() => setOpenedAchievementId(isOpen ? null : item.id)} aria-expanded={item.unlocked ? isOpen : undefined} style={{ width: '100%', display: 'flex', alignItems: 'center', gap: 10, padding: 12, textAlign: 'left', background: 'transparent', border: 0, color: item.unlocked ? '#111827' : '#64748B', cursor: item.unlocked ? 'pointer' : 'not-allowed' }}>
-                          <span style={{ fontSize: '1.35rem', filter: item.unlocked ? 'none' : 'grayscale(1)', opacity: item.unlocked ? 1 : .55 }}>{item.icon}</span>
+                        <button type="button" disabled={!item.unlocked} onClick={() => setOpenedAchievementId(isOpen ? null : item.id)} aria-expanded={item.unlocked ? isOpen : undefined} style={{ width: '100%', display: 'flex', alignItems: 'center', gap: 12, padding: 12, textAlign: 'left', background: 'transparent', border: 0, color: item.unlocked ? '#111827' : '#64748B', cursor: item.unlocked ? 'pointer' : 'not-allowed' }}>
+                          <AchievementBadgeIcon achievementId={item.id} unlocked={item.unlocked} />
                           <span style={{ flex: 1 }}><strong style={{ display: 'block', fontSize: '.9rem' }}>{item.title}</strong><small style={{ color: item.unlocked ? '#15803D' : '#64748B' }}>{item.unlocked ? 'UNLOCKED' : 'LOCKED'}</small></span>
-                          <span aria-hidden="true">{item.unlocked ? (isOpen ? '-' : '>') : 'LOCKED'}</span>
+                          <AchievementTrailingIcon unlocked={item.unlocked} isOpen={isOpen} />
                         </button>
-                        {isOpen && item.unlocked && <div style={{ padding: '0 12px 12px 48px', color: '#64748B', fontSize: '.8rem' }}>
+                        {isOpen && item.unlocked && <div style={{ padding: '0 12px 12px 62px', color: '#64748B', fontSize: '.8rem' }}>
                           <div>{item.description}</div>
                           {item.result && <strong style={{ display: 'block', marginTop: 5, color: '#10B981' }}>{item.result}</strong>}
                         </div>}
@@ -1860,6 +2128,17 @@ export const SideMenu = ({
         isProcessing={isDeletingGround}
         onCancel={() => setGroundPendingDelete(null)}
         onConfirm={confirmDeleteGround}
+      />
+
+      <ConfirmDialog
+        isOpen={Boolean(scheduleItemPendingDelete)}
+        title="Delete Scheduled Match"
+        message={scheduleItemPendingDelete ? `Remove "${scheduleItemPendingDelete.title}" from your match schedule?` : ''}
+        confirmLabel="Delete Match"
+        variant="destructive"
+        isProcessing={isDeletingScheduleItem}
+        onCancel={() => setScheduleItemPendingDelete(null)}
+        onConfirm={confirmDeleteScheduleItem}
       />
     </>
   );

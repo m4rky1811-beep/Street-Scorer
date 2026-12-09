@@ -644,19 +644,24 @@
 .custom-textarea {
   width: 100%;
   padding: 12px;
-  border-radius: 8px;
-  border: 1px solid var(--glass-border);
-  background-color: var(--surface-light);
-  color: var(--text-primary);
-  font-size: 1rem;
+  border-radius: 10px;
+  border: 1px solid var(--glass-border, #E5E7EB);
+  background-color: var(--card-bg, #FFFFFF);
+  color: var(--text-primary, #111827);
+  font-size: 0.95rem;
   resize: vertical;
   font-family: inherit;
+  color-scheme: light;
+}
+
+.custom-textarea::placeholder {
+  color: var(--text-secondary, #64748B);
 }
 
 .custom-textarea:focus {
   outline: none;
-  border-color: var(--primary);
-  box-shadow: 0 0 0 2px rgba(var(--primary-rgb), 0.2);
+  border-color: var(--primary, #16803D);
+  box-shadow: 0 0 0 3px rgba(22, 128, 61, 0.14);
 }
 
 /* Tournament Styles */
@@ -667,8 +672,9 @@
 
 .team-chip {
   padding: 8px 16px;
-  background: var(--surface-light);
-  border: 1px solid var(--glass-border);
+  background: var(--surface-subtle, #F1F5F9);
+  color: var(--text-primary, #111827);
+  border: 1px solid var(--glass-border, #E5E7EB);
   border-radius: 20px;
   cursor: pointer;
   font-size: 0.9rem;
