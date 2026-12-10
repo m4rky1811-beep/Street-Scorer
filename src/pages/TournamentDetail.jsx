@@ -248,6 +248,7 @@ export const TournamentDetail = ({ tournamentId, user, userProfile, onBack, onSt
 
     const handleGenerateKnockouts = async (targetStage = 'SEMI_FINAL') => {
         if (!isOrganizer) return;
+        if ((tournament.fixtures || []).some(f => f.stage === targetStage)) return;
         // Check if all group or league matches are done
         const initialStage = isGroupFormat ? 'GROUP_STAGE' : tournament.format === 'KNOCKOUT' ? 'KNOCKOUT' : 'LEAGUE';
         const initialFixtures = tournament.fixtures.filter(f => f.stage === initialStage);
@@ -268,6 +269,66 @@ export const TournamentDetail = ({ tournamentId, user, userProfile, onBack, onSt
             ...tournament,
             fixtures: [...tournament.fixtures, ...knockouts],
             currentStage: 'KNOCKOUT_STAGE'
+        };
+
+        await tournamentsDB.save(updatedTournament);
+        setTournament(updatedTournament);
+        setActiveTab('fixtures');
+    };
+
+    const handleGenerateSemisFromQuarters = async () => {
+        if (!isOrganizer) return;
+        if ((tournament.fixtures || []).some(f => f.stage === 'SEMI_FINAL')) return;
+
+        const qfFixtures = (tournament.fixtures || []).filter(f => f.stage === 'QUARTER_FINAL');
+        if (qfFixtures.length < 4) {
+            showToast("All 4 Quarter-Finals are required before generating Semi-Finals.", 'warning');
+            return;
+        }
+
+        const qfMatches = qfFixtures.map(qf =>
+            matches.find(m => m.fixtureId === qf.id && m.status === 'COMPLETED')
+        );
+        if (qfMatches.some(m => !m)) {
+            showToast("Wait for all Quarter-Finals to complete!", 'warning');
+            return;
+        }
+
+        const winners = qfMatches.map(m => {
+            if (m.winnerId === 'TIE') return null;
+            return (tournament.teams || []).find(t => t.id === m.winnerId) || null;
+        });
+
+        if (winners.some(w => !w)) {
+            showToast("One or more Quarter-Finals resulted in a Tie. Please 'Resolve Tie' before generating Semi-Finals.", 'warning');
+            return;
+        }
+
+        const timestamp = Date.now();
+        const semiFixtures = [
+            {
+                id: `sf1-${timestamp}`,
+                team1Id: winners[0].id,
+                team2Id: winners[1].id,
+                status: 'SCHEDULED',
+                matchId: null,
+                stage: 'SEMI_FINAL',
+                label: 'Semi Final 1 (QF1 Winner vs QF2 Winner)'
+            },
+            {
+                id: `sf2-${timestamp}`,
+                team1Id: winners[2].id,
+                team2Id: winners[3].id,
+                status: 'SCHEDULED',
+                matchId: null,
+                stage: 'SEMI_FINAL',
+                label: 'Semi Final 2 (QF3 Winner vs QF4 Winner)'
+            }
+        ];
+
+        const updatedTournament = {
+            ...tournament,
+            fixtures: [...tournament.fixtures, ...semiFixtures]
         };
 
         await tournamentsDB.save(updatedTournament);
@@ -338,7 +399,7 @@ export const TournamentDetail = ({ tournamentId, user, userProfile, onBack, onSt
 
     const renderStandingsTable = (title, data) => (
         <div key={title} style={{ marginBottom: '2rem' }}>
-            {isGroupFormat && <h3 style={{ color: tournament.themeColor || 'var(--primary)', marginBottom: '1rem' }}>{title}</h3>}
+            {isGroupFormat && <h3 style={{ color: 'var(--primary)', marginBottom: '1rem' }}>{title}</h3>}
             <div className="standings-view" style={{ overflowX: 'auto' }}>
                 <table className="pro-table standings-table">
                     <thead>
@@ -592,16 +653,34 @@ export const TournamentDetail = ({ tournamentId, user, userProfile, onBack, onSt
             if (stageFilter === 'LEAGUE' || stageFilter === 'GROUP_STAGE') {
                 const hasSF = tournament.fixtures.some(f => f.stage === 'SEMI_FINAL');
                 const hasQF = tournament.fixtures.some(f => f.stage === 'QUARTER_FINAL');
+                const groupCount = (tournament.groups || []).length;
+                const teamCount = (tournament.teams || []).length;
+                const canGenerateQF = !hasQF && !hasSF && (isGroupFormat ? groupCount === 4 : teamCount >= 8);
+                const canGenerateSF = !hasQF && !hasSF && (isGroupFormat ? groupCount === 2 : teamCount >= 4);
+
+                if (!canGenerateQF && !canGenerateSF) return null;
 
                 return (
                     <div style={{ textAlign: 'center', marginTop: '1.5rem', padding: '20px', background: 'rgba(255,255,255,0.02)', borderRadius: '12px', border: '1px solid var(--glass-border)' }}>
-                        <p style={{ fontSize: '0.85rem', color: '#475569', marginBottom: '1rem' }}>
+                        <p style={{ fontSize: '0.85rem', color: 'var(--text-secondary)', marginBottom: '1rem' }}>
                             {stageFilter.replace('_', ' ')} Complete! What's next?
                         </p>
                         <div style={{ display: 'flex', gap: '10px', justifyContent: 'center' }}>
-                            {!hasQF && !hasSF && <Button size="small" onClick={() => handleGenerateKnockouts('QUARTER_FINAL')}>Generate Quarter-Finals</Button>}
-                            {!hasSF && <Button size="small" onClick={() => handleGenerateKnockouts('SEMI_FINAL')}>Generate Semi-Finals</Button>}
+                            {canGenerateQF && <Button size="small" onClick={() => handleGenerateKnockouts('QUARTER_FINAL')}>Generate Quarter-Finals</Button>}
+                            {canGenerateSF && <Button size="small" onClick={() => handleGenerateKnockouts('SEMI_FINAL')}>Generate Semi-Finals</Button>}
                         </div>
+                    </div>
+                );
+            }
+
+            if (stageFilter === 'QUARTER_FINAL') {
+                const hasSF = tournament.fixtures.some(f => f.stage === 'SEMI_FINAL');
+                if (hasSF) return null;
+
+                return (
+                    <div style={{ textAlign: 'center', marginTop: '1.5rem', padding: '20px', background: 'rgba(255,255,255,0.02)', borderRadius: '12px', border: '1px solid var(--glass-border)' }}>
+                        <p style={{ fontSize: '0.85rem', color: 'var(--text-secondary)', marginBottom: '1rem' }}>Quarter-Finals complete! Ready for the Semi-Finals?</p>
+                        <Button onClick={handleGenerateSemisFromQuarters}>Generate Semi-Finals</Button>
                     </div>
                 );
             }
@@ -656,7 +735,7 @@ export const TournamentDetail = ({ tournamentId, user, userProfile, onBack, onSt
         return (
             <div key={stageFilter} style={{ marginBottom: '2rem' }}>
                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1.5rem', borderBottom: '1px solid rgba(255,255,255,0.05)', paddingBottom: '12px' }}>
-                    <h3 style={{ textTransform: 'uppercase', fontSize: '0.85rem', color: tournament.themeColor || 'var(--primary)', margin: 0, letterSpacing: '1px' }}>
+                    <h3 style={{ textTransform: 'uppercase', fontSize: '0.85rem', color: 'var(--primary)', margin: 0, letterSpacing: '1px' }}>
                         {displayLabel}
                     </h3>
                 </div>
@@ -786,7 +865,7 @@ export const TournamentDetail = ({ tournamentId, user, userProfile, onBack, onSt
                                                                             matchFormat: tournament.matchFormat,
                                                                             ballType: tournament.ballType
                                                                         })}
-                                                                        style={{ padding: '6px 15px', fontSize: '0.85rem', background: tournament.themeColor }}
+                                                                        style={{ padding: '6px 15px', fontSize: '0.85rem' }}
                                                                     >
                                                                         Start
                                                                     </Button>
@@ -1094,7 +1173,7 @@ export const TournamentDetail = ({ tournamentId, user, userProfile, onBack, onSt
                             </div>
                             <div
                                 className="glass-card leaderboard-card"
-                                style={{ borderTop: `4px solid ${tournament.themeColor || 'var(--primary)'}` }}
+                                style={{ borderTop: '4px solid var(--primary)' }}
                             >
                                 <div className="leaderboard-panel-header">
                                     <div>
@@ -1159,7 +1238,7 @@ export const TournamentDetail = ({ tournamentId, user, userProfile, onBack, onSt
                             {isOrganizer && fixtureSubTab === 'UPCOMING' && !champions && tournament.fixtures.length > 0 && (
                                 <Button
                                     variant="secondary"
-                                    style={{ fontSize: '0.75rem', padding: '8px 16px', borderColor: tournament.themeColor }}
+                                    style={{ fontSize: '0.75rem', padding: '8px 16px' }}
                                     onClick={() => setShowScheduleMenu(true)}
                                 >
                                     Schedule Matches
@@ -1174,7 +1253,7 @@ export const TournamentDetail = ({ tournamentId, user, userProfile, onBack, onSt
                                 padding: '40px 20px',
                                 marginBottom: '2rem',
                                 background: `linear-gradient(145deg, rgba(20,20,20,0.8), rgba(40,40,40,0.9))`,
-                                border: `2px solid ${tournament.themeColor || 'var(--primary)'}`,
+                                border: '2px solid var(--primary)',
                                 position: 'relative',
                                 overflow: 'hidden',
                                 animation: 'fadeIn 0.6s ease-out'
@@ -1183,13 +1262,13 @@ export const TournamentDetail = ({ tournamentId, user, userProfile, onBack, onSt
                                 <div style={{ position: 'absolute', bottom: -10, right: -10, opacity: 0.1, pointerEvents: 'none', fontSize: '3rem' }}>🏆</div>
 
                                 <div style={{ fontSize: '3rem', marginBottom: '1rem' }}>🏁</div>
-                                <h2 style={{ margin: 0, fontSize: '1rem', color: (tournament.themeColor || 'var(--primary)'), letterSpacing: '4px', textTransform: 'uppercase', fontWeight: 800 }}>TOURNAMENT OVER</h2>
+                                <h2 style={{ margin: 0, fontSize: '1rem', color: 'var(--primary)', letterSpacing: '4px', textTransform: 'uppercase', fontWeight: 800 }}>TOURNAMENT OVER</h2>
                                 <div style={{ margin: '20px 0' }}>
                                     <h2 style={{ margin: 0, fontSize: '0.85rem', color: 'var(--text-secondary)', letterSpacing: '2px', textTransform: 'uppercase' }}>NEW CHAMPIONS</h2>
                                     <h1 style={{
                                         fontSize: '2.5rem',
                                         margin: '10px 0',
-                                        background: `linear-gradient(to right, #fff, ${tournament.themeColor || 'var(--primary)'}, #fff)`,
+                                        background: 'linear-gradient(to right, #fff, var(--primary), #fff)',
                                         WebkitBackgroundClip: 'text',
                                         WebkitTextFillColor: 'transparent',
                                         fontWeight: 900
@@ -1270,7 +1349,7 @@ export const TournamentDetail = ({ tournamentId, user, userProfile, onBack, onSt
                                     <div style={{ fontSize: '3rem', marginBottom: '20px' }}>
                                         {fixtureSubTab === 'LIVE' ? (champions ? '🏆' : '🏟️') : fixtureSubTab === 'UPCOMING' ? '📅' : '🏁'}
                                     </div>
-                                    <h3 style={{ color: '#475569', fontWeight: 500 }}>
+                                    <h3 style={{ color: 'var(--text-secondary)', fontWeight: 500 }}>
                                         {!isOrganizer && user && !normalizeAreaText(areaCity)
                                             ? 'Add your city to your profile to see matches in your area.'
                                             : fixtureSubTab === 'LIVE'
@@ -1294,7 +1373,7 @@ export const TournamentDetail = ({ tournamentId, user, userProfile, onBack, onSt
                                 <Button
                                     variant="primary"
                                     onClick={() => setShowAddTeamModal(true)}
-                                    style={{ fontSize: '0.85rem', padding: '8px 16px', ...(tournament.themeColor ? { background: tournament.themeColor, borderColor: tournament.themeColor, color: '#ffffff' } : {}) }}
+                                    style={{ fontSize: '0.85rem', padding: '8px 16px' }}
                                 >
                                     + Add Team
                                 </Button>
@@ -1360,10 +1439,10 @@ export const TournamentDetail = ({ tournamentId, user, userProfile, onBack, onSt
                     <Card className="modal-content" style={{ maxWidth: '520px', width: '100%', maxHeight: '85vh', overflowY: 'auto', padding: '24px' }} onClick={e => e.stopPropagation()}>
                         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '1rem' }}>
                             <div>
-                                <h3 style={{ margin: 0, color: '#111827' }}>{selectedTeamForPlayers.name}</h3>
-                                <div style={{ color: '#64748B', fontSize: '0.85rem', marginTop: '4px' }}>Team roster · {selectedTeamForPlayers.players?.length || 0} players</div>
+                                <h3 style={{ margin: 0, color: 'var(--text-primary)' }}>{selectedTeamForPlayers.name}</h3>
+                                <div style={{ color: 'var(--text-secondary)', fontSize: '0.85rem', marginTop: '4px' }}>Team roster · {selectedTeamForPlayers.players?.length || 0} players</div>
                             </div>
-                            <button type="button" aria-label="Close" onClick={() => setSelectedTeamForPlayers(null)} style={{ border: 0, background: 'transparent', color: '#64748B', fontSize: '1.5rem', cursor: 'pointer' }}>×</button>
+                            <button type="button" aria-label="Close" onClick={() => setSelectedTeamForPlayers(null)} style={{ border: 0, background: 'transparent', color: 'var(--text-secondary)', fontSize: '1.5rem', cursor: 'pointer' }}>×</button>
                         </div>
                         {(() => {
                             const matchPlayerNames = {};
@@ -1393,12 +1472,12 @@ export const TournamentDetail = ({ tournamentId, user, userProfile, onBack, onSt
                             return resolvedRoster.length > 0 ? (
                                 <div style={{ display: 'grid', gap: '8px' }}>
                                     {resolvedRoster.map((player, index) => (
-                                        <button key={player.id || index} type="button" className="glass-card" onClick={() => player.id && onViewPlayer?.(player.id)} style={{ padding: '13px 15px', borderRadius: '12px', textAlign: 'left', color: '#111827', font: 'inherit', fontWeight: 600, cursor: player.id ? 'pointer' : 'default' }} disabled={!player.id}>
+                                        <button key={player.id || index} type="button" className="glass-card" onClick={() => player.id && onViewPlayer?.(player.id)} style={{ padding: '13px 15px', borderRadius: '12px', textAlign: 'left', color: 'var(--text-primary)', font: 'inherit', fontWeight: 600, cursor: player.id ? 'pointer' : 'default' }} disabled={!player.id}>
                                             {player.fullName || player.name || 'Unknown player'}
                                         </button>
                                     ))}
                                 </div>
-                            ) : <div style={{ color: '#64748B' }}>No players listed.</div>;
+                            ) : <div style={{ color: 'var(--text-secondary)' }}>No players listed.</div>;
                         })()}
                     </Card>
                 </div>

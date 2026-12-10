@@ -24,7 +24,6 @@ export const ScoringDashboard = ({ initialMatch, onUpdateMatch }) => {
     const [activeAnimation, setActiveAnimation] = React.useState(null);
     const [pulseScore, setPulseScore] = React.useState(false);
     const [keypadMode, setKeypadMode] = React.useState('STANDARD'); // 'STANDARD', 'WD', 'NB', 'BY', 'LB'
-    const [isFreeHit, setIsFreeHit] = React.useState(false);
     const [pendingWicketPrompt, setPendingWicketPrompt] = React.useState(null);
     const [pendingNbPrompt, setPendingNbPrompt] = React.useState(null);
     const [wicketPickerOpen, setWicketPickerOpen] = React.useState(false);
@@ -54,6 +53,7 @@ export const ScoringDashboard = ({ initialMatch, onUpdateMatch }) => {
         return resolvePlayer(stat.id, team?.playerNames)?.name || stat.name || 'Unknown';
     };
     const innings = match?.innings?.[match?.currentInningsIndex ?? 0];
+    const isFreeHit = Boolean(innings?.isFreeHit);
     const currentBattingTeam = innings
         ? (innings.battingTeamId === match.teamA?.id ? match.teamA : match.teamB)
         : null;
@@ -177,16 +177,7 @@ export const ScoringDashboard = ({ initialMatch, onUpdateMatch }) => {
 
     const commitBall = (runs, extra, isWicket, wicketType = null, wicketMeta = null, isNextFreeHit = false) => {
         lastActionTime.current = Date.now();
-        addBall(runs, extra, isWicket, wicketType, wicketMeta);
-
-        // Handle Free Hit state updates
-        if (extra === 'NB') {
-            setIsFreeHit(isNextFreeHit);
-        } else if (extra === 'NONE' || extra === 'BY' || extra === 'LB') {
-            // A legitimate ball (even with byes/leg byes) consumes the free hit
-            setIsFreeHit(false);
-        }
-        // If it's a Wide (WD) on a Free Hit, the Free Hit state persists for the next legal delivery.
+        addBall(runs, extra, isWicket, wicketType, wicketMeta, isNextFreeHit);
 
         if (isWicket) triggerAnimation('WICKET');
         else if (runs === 4 && extra === 'NONE') triggerAnimation('FOUR');
@@ -618,7 +609,7 @@ export const ScoringDashboard = ({ initialMatch, onUpdateMatch }) => {
                                     <select
                                         value={wicketExtraPrompt.fielderId || ''}
                                         onChange={(e) => setWicketExtraPrompt(prev => ({ ...prev, fielderId: e.target.value }))}
-                                        style={{ marginTop: '4px', width: '100%', padding: '10px', borderRadius: '8px', border: '1px solid rgba(255,255,255,0.2)', background: '#0c0f14', color: 'white' }}
+                                        style={{ marginTop: '4px', width: '100%', padding: '10px', borderRadius: '8px', border: '1px solid var(--border-subtle)', background: 'var(--card-bg)', color: 'var(--text-primary)' }}
                                     >
                                         <option value="">Select player</option>
                                         {fieldingPlayers.map(player => (
@@ -633,7 +624,7 @@ export const ScoringDashboard = ({ initialMatch, onUpdateMatch }) => {
                                     <select
                                         value={wicketExtraPrompt.assistId || ''}
                                         onChange={(e) => setWicketExtraPrompt(prev => ({ ...prev, assistId: e.target.value }))}
-                                        style={{ marginTop: '4px', width: '100%', padding: '10px', borderRadius: '8px', border: '1px solid rgba(255,255,255,0.2)', background: '#0c0f14', color: 'white' }}
+                                        style={{ marginTop: '4px', width: '100%', padding: '10px', borderRadius: '8px', border: '1px solid var(--border-subtle)', background: 'var(--card-bg)', color: 'var(--text-primary)' }}
                                     >
                                         <option value="">Select player</option>
                                         {fieldingPlayers.map(player => (
@@ -713,7 +704,7 @@ export const ScoringDashboard = ({ initialMatch, onUpdateMatch }) => {
                     </div>
                     <div className="glass-card" style={{ padding: '30px', textAlign: 'center', width: '85%', maxWidth: '340px', border: '1px solid var(--primary)' }}>
                         <h3 className="neo-row-name" style={{ color: 'var(--primary)', fontSize: '1.4rem', marginBottom: '10px' }}>{match.winnerId === 'TIE' ? 'MATCH TIED' : `${match.winnerName || 'Winner'} WON`}</h3>
-                        <p className="neo-metric-label" style={{ fontSize: '0.9rem', color: '#fff' }}>{match.result}</p>
+                        <p className="neo-metric-label" style={{ fontSize: '0.9rem', color: 'var(--text-primary)' }}>{match.result}</p>
                     </div>
                     <Button onClick={() => window.location.reload()} className="btn-block" style={{ maxWidth: '280px' }}>Close Scoreboard</Button>
                 </div>

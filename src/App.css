@@ -40,8 +40,8 @@
   position: relative;
   z-index: 5;
   padding: 16px 20px;
-  background: #FFFFFF;
-  border-bottom: 1px solid #E5E7EB;
+  background: var(--bg-header);
+  border-bottom: 1px solid var(--border-subtle);
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -49,7 +49,7 @@
 }
 
 .header-menu-btn {
-  color: #111827 !important;
+  color: var(--text-primary) !important;
 }
 
 .logo {
@@ -57,7 +57,7 @@
   font-size: 1.35rem;
   font-weight: 700;
   letter-spacing: -0.5px;
-  color: #111827;
+  color: var(--text-primary);
   transition: opacity 0.2s, transform 0.2s;
   user-select: none;
 }
@@ -71,11 +71,11 @@
 }
 
 .logo svg {
-  color: #16803D;
+  color: var(--primary);
 }
 
 .logo span {
-  color: #16803D; /* Cricket Green */
+  color: var(--primary); /* Cricket Green */
 }
 
 .app-search-backdrop {
@@ -212,7 +212,7 @@
 
   .header-user-name {
     white-space: nowrap;
-    color: #111827 !important;
+    color: var(--text-primary) !important;
   }
 
   .header-actions .home-hero-icon {
@@ -237,11 +237,11 @@
   left: 0;
   right: 0;
   height: 68px;
-  background: #FFFFFF;
+  background: var(--bg-header);
   display: flex;
   justify-content: space-around;
   align-items: center;
-  border-top: 1px solid #E5E7EB;
+  border-top: 1px solid var(--border-subtle);
   z-index: 100;
 }
 

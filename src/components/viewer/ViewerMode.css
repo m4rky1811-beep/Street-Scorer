@@ -10,6 +10,18 @@
     --viewer-text-muted: #64748B;
 }
 
+:root[data-theme="dark"] {
+    --viewer-bg-dark: #0B1220;
+    --viewer-card-bg: #111827;
+    --viewer-glass-border: rgba(148, 163, 184, 0.2);
+    --viewer-neon-green: #39FF14;
+    --viewer-neon-teal: #22C55E;
+    --viewer-neon-red: #EF4444;
+    --viewer-neon-yellow: #F59E0B;
+    --viewer-text-main: #F8FAFC;
+    --viewer-text-muted: #94A3B8;
+}
+
 /* ========================================================================
    Integrated StreetScorer Live 2.0 Layout
    ======================================================================== */
@@ -27,19 +39,19 @@
 }
 
 .lv2-standalone-header .logo-street {
-    color: #111827;
+    color: var(--text-primary, #111827);
 }
 
 .lv2-standalone-header .logo-scorer {
-    color: #16803D;
+    color: var(--primary, #16803D);
 }
 
 .lv2-header-home-btn {
     padding: 6px 12px;
     border-radius: 10px;
-    border: 1px solid #15803D;
-    background: #EAFCE8;
-    color: #15803D;
+    border: 1px solid var(--selected-text, #15803D);
+    background: var(--selected-bg, #EAFCE8);
+    color: var(--selected-text, #15803D);
     font-family: 'Poppins', sans-serif;
     font-size: 0.78rem;
     font-weight: 700;
@@ -120,13 +132,13 @@
 .lv2-back-btn:hover,
 .lv2-audio-btn:hover {
     border-color: rgba(21, 128, 61, 0.45);
-    background: #F1F5F9;
+    background: var(--surface-subtle, #F1F5F9);
 }
 
 .lv2-audio-btn.active {
-    background: #EAFCE8;
-    border-color: #15803D;
-    color: #15803D;
+    background: var(--selected-bg, #EAFCE8);
+    border-color: var(--selected-text, #15803D);
+    color: var(--selected-text, #15803D);
 }
 
 .lv2-brand-live {
@@ -399,7 +411,7 @@
     gap: 6px;
     padding: 4px;
     border-radius: 12px;
-    background: #FFFFFF;
+    background: var(--card-bg, #FFFFFF);
     border: 1px solid var(--card-gray, #E5E7EB);
     box-shadow: 0 1px 4px rgba(15, 23, 42, 0.04);
 }
@@ -418,8 +430,8 @@
 }
 
 .lv2-subtab.active {
-    background: #EAFCE8;
-    color: #15803D;
+    background: var(--selected-bg, #EAFCE8);
+    color: var(--selected-text, #15803D);
     box-shadow: 0 3px 10px rgba(21, 128, 61, 0.15);
 }
 
@@ -481,7 +493,7 @@
 .lv2-partnership-bar {
     height: 6px;
     border-radius: 999px;
-    background: #E2E8F0;
+    background: var(--border-subtle, #E2E8F0);
     overflow: hidden;
     margin-top: 10px;
 }
@@ -511,14 +523,14 @@
     justify-content: center;
     font-size: 0.8rem;
     font-weight: 700;
-    background: #F1F5F9;
-    border: 1px solid #CBD5E1;
-    color: #0F172A;
+    background: var(--surface-subtle, #F1F5F9);
+    border: 1px solid var(--border-subtle, #CBD5E1);
+    color: var(--text-primary, #0F172A);
     flex-shrink: 0;
 }
 
 .lv2-ball.is-dot {
-    color: #64748B;
+    color: var(--text-secondary, #64748B);
 }
 
 .lv2-ball.is-four {
@@ -528,9 +540,9 @@
 }
 
 .lv2-ball.is-six {
-    background: #EAFCE8;
+    background: var(--selected-bg, #EAFCE8);
     border-color: rgba(21, 128, 61, 0.5);
-    color: #15803D;
+    color: var(--selected-text, #15803D);
 }
 
 .lv2-ball.is-wicket {
@@ -571,7 +583,7 @@
 
 .lv2-table td {
     padding: 9px 6px;
-    border-bottom: 1px solid #F1F5F9;
+    border-bottom: 1px solid var(--border-subtle, #F1F5F9);
     vertical-align: middle;
     color: var(--text-primary, #0F172A);
 }
@@ -588,7 +600,7 @@
 }
 
 .lv2-row-active {
-    background: #EAFCE8;
+    background: var(--selected-bg, #EAFCE8);
 }
 
 .lv2-player-name {
@@ -599,7 +611,7 @@
 
 .lv2-crease-star,
 .lv2-bowler-dot {
-    color: #16803D;
+    color: var(--primary, #16803D);
     margin-left: 4px;
     font-weight: 800;
 }
@@ -611,12 +623,12 @@
 }
 
 .lv2-dismissal.status-batting {
-    color: #15803D;
+    color: var(--selected-text, #15803D);
     font-weight: 600;
 }
 
 .lv2-dismissal.status-dismissed {
-    color: #475569;
+    color: var(--text-secondary, #475569);
 }
 
 .lv2-dismissal.status-not_out {
@@ -638,7 +650,7 @@
 }
 
 .lv2-extras-row td {
-    background: #F8FAFC;
+    background: var(--bg-surface-muted, #F8FAFC);
     border-bottom: none;
 }
 
@@ -678,7 +690,7 @@
     justify-content: space-between;
     gap: 10px;
     padding: 13px 14px;
-    background: #F8FAFC;
+    background: var(--bg-surface-muted, #F8FAFC);
     border: none;
     color: var(--text-primary, #0F172A);
     font-family: 'Poppins', sans-serif;
@@ -746,10 +758,10 @@
 .lv2-fow-chip {
     padding: 4px 9px;
     border-radius: 8px;
-    background: #F8FAFC;
+    background: var(--bg-surface-muted, #F8FAFC);
     border: 1px solid var(--card-gray, #E5E7EB);
     font-size: 0.72rem;
-    color: #334155;
+    color: var(--text-primary, #334155);
 }
 
 .lv2-fow-chip strong {
@@ -768,7 +780,7 @@
     gap: 10px;
     padding: 8px 10px;
     border-radius: 10px;
-    background: #F8FAFC;
+    background: var(--bg-surface-muted, #F8FAFC);
     border: 1px solid var(--card-gray, #E5E7EB);
 }
 
@@ -822,8 +834,8 @@
 }
 
 .viewer-subtab-btn.active {
-    background: #EAFCE8;
-    color: #15803D;
+    background: var(--selected-bg, #EAFCE8);
+    color: var(--selected-text, #15803D);
 }
 
 .match-card {
@@ -869,12 +881,12 @@
 
 .neo-table td {
     padding: 10px 8px;
-    border-top: 1px solid #F1F5F9;
+    border-top: 1px solid var(--border-subtle, #F1F5F9);
     color: var(--text-primary, #0F172A);
 }
 
 .table-row-highlight {
-    background: #EAFCE8;
+    background: var(--selected-bg, #EAFCE8);
 }
 
 /* Standalone Viewer Bottom Navigation */
@@ -884,8 +896,8 @@
     left: 0;
     right: 0;
     width: 100%;
-    background: #FFFFFF;
-    border-top: 1px solid #E5E7EB;
+    background: var(--bg-header, #FFFFFF);
+    border-top: 1px solid var(--border-subtle, #E5E7EB);
     display: flex;
     justify-content: space-around;
     padding: 8px 0 calc(8px + env(safe-area-inset-bottom));
@@ -899,7 +911,7 @@
     gap: 3px;
     background: none;
     border: none;
-    color: #64748B;
+    color: var(--text-secondary, #64748B);
     font-family: 'Poppins', sans-serif;
     font-weight: 600;
     font-size: 0.68rem;
@@ -907,13 +919,13 @@
 }
 
 .viewer-nav .nav-item.active {
-    color: #15803D;
+    color: var(--selected-text, #15803D);
 }
 
 .viewer-nav .nav-indicator {
     width: 20px;
     height: 2px;
-    background: #15803D;
+    background: var(--selected-text, #15803D);
     border-radius: 2px;
     position: absolute;
     top: -8px;

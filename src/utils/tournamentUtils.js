@@ -337,9 +337,11 @@ export const calculatePointsTable = (matches, teams) => {
             // Balls Faced (with All Out rule)
             const teamAPlayersCount = (match.teamA?.players?.length || 11);
             const teamBPlayersCount = (match.teamB?.players?.length || 11);
+            const inn1PlayersCount = innings1.battingTeamId === match.teamA?.id ? teamAPlayersCount : teamBPlayersCount;
+            const inn2PlayersCount = innings2.battingTeamId === match.teamA?.id ? teamAPlayersCount : teamBPlayersCount;
 
-            const aFaced = (innings1.totalWickets >= teamAPlayersCount - 1) ? totalBallsLimit : innings1.totalBalls;
-            const bFaced = (innings2.totalWickets >= teamBPlayersCount - 1) ? totalBallsLimit : innings2.totalBalls;
+            const aFaced = (innings1.totalWickets >= inn1PlayersCount - 1) ? totalBallsLimit : innings1.totalBalls;
+            const bFaced = (innings2.totalWickets >= inn2PlayersCount - 1) ? totalBallsLimit : innings2.totalBalls;
 
             if (standings[innings1.battingTeamId]) {
                 standings[innings1.battingTeamId].runsScored += (innings1.totalRuns || 0);

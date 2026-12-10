@@ -20,6 +20,7 @@ import { AppTour } from './components/AppTour';
 import { MigrationPrompt } from './components/MigrationPrompt';
 import { ConfirmDialog, StreetScorerLogoMark } from './components/Common';
 import { useToast } from './components/Feedback';
+import { useTheme } from './context/ThemeContext';
 import { SideMenu } from './components/SideMenu';
 import { matchesDB, playersDB, teamsDB, tournamentsDB, mergeUserData, initDB, setDatabaseScope, recoverLegacyAccountData, getGuestUnlinkedData } from './utils/db';
 import { playerParticipatedInMatch } from './utils/playerStats';
@@ -86,6 +87,7 @@ function App() {
 
   const [isSearchOpen, setIsSearchOpen] = useState(false);
   const { showToast } = useToast();
+  const { isDark, toggleTheme } = useTheme();
   const [searchQuery, setSearchQuery] = useState('');
   const [searchItems, setSearchItems] = useState([]);
   const [searchLoading, setSearchLoading] = useState(false);
@@ -1219,6 +1221,32 @@ function App() {
               Sign in
             </button>
           )}
+          <button
+            type="button"
+            className="home-hero-icon"
+            aria-label={isDark ? 'Switch to Light Mode' : 'Switch to Dark Mode'}
+            aria-pressed={isDark}
+            title={isDark ? 'Dark Mode active — Switch to Light Mode' : 'Light Mode active — Switch to Dark Mode'}
+            onClick={toggleTheme}
+          >
+            {isDark ? (
+              <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                <circle cx="12" cy="12" r="4"></circle>
+                <path d="M12 2v2"></path>
+                <path d="M12 20v2"></path>
+                <path d="m4.93 4.93 1.41 1.41"></path>
+                <path d="m17.66 17.66 1.41 1.41"></path>
+                <path d="M2 12h2"></path>
+                <path d="M20 12h2"></path>
+                <path d="m6.34 17.66-1.41 1.41"></path>
+                <path d="m19.07 4.93-1.41 1.41"></path>
+              </svg>
+            ) : (
+              <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                <path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"></path>
+              </svg>
+            )}
+          </button>
           <button type="button" className="home-hero-icon" aria-label="Search in header" onClick={handleSearchClick}>
             <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
               <circle cx="11" cy="11" r="8"></circle>

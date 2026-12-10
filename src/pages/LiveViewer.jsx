@@ -92,6 +92,10 @@ export const LiveViewer = ({ tournamentId, matchId = null, initialMatchId = null
                 matchesData.push({ id: docItem.id, ...docItem.data() });
             });
             setMatches(matchesData);
+        }, (err) => {
+            console.error("DEBUG: Firestore Matches Error:", err);
+            setError("Unable to load match updates right now. Please try again.");
+            setLoading(false);
         });
 
         return () => {
@@ -119,8 +123,7 @@ export const LiveViewer = ({ tournamentId, matchId = null, initialMatchId = null
                     status: 'SCHEDULED',
                     stage: fixture.stage,
                     venue: fixture.venue || tournament.venue,
-                    // eslint-disable-next-line react-hooks/purity
-                    date: fixture.date || tournament.date || Date.now(),
+                    date: fixture.date || tournament.date || tournament.startDate || tournament.createdAt || 0,
                     label: fixture.label
                 });
             }

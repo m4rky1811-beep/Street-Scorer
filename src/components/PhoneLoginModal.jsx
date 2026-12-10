@@ -83,9 +83,9 @@ export const PhoneLoginModal = ({ onClose, onSuccess }) => {
 
     return (
         <div role="presentation" onClick={onClose} style={{ position: 'fixed', inset: 0, zIndex: 1200, background: 'rgba(0,0,0,.72)', display: 'grid', placeItems: 'center', padding: '1rem' }}>
-            <section role="dialog" aria-modal="true" aria-labelledby="phone-login-title" onClick={(event) => event.stopPropagation()} style={{ width: '100%', maxWidth: 380, padding: '1.5rem', borderRadius: 18, background: 'var(--surface, #161b22)', border: '1px solid var(--glass-border, #333)', color: 'white' }}>
+            <section role="dialog" aria-modal="true" aria-labelledby="phone-login-title" onClick={(event) => event.stopPropagation()} style={{ width: '100%', maxWidth: 380, padding: '1.5rem', borderRadius: 18, background: 'var(--card-bg)', border: '1px solid var(--border-subtle)', color: 'var(--text-primary)' }}>
                 <h2 id="phone-login-title" style={{ marginTop: 0 }}>Sign in with phone</h2>
-                <p style={{ color: 'var(--text-secondary, #aaa)', fontSize: '.9rem' }}>{confirmation ? 'Enter the verification code sent to your phone.' : 'We’ll send you a one-time verification code.'}</p>
+                <p style={{ color: 'var(--text-secondary)', fontSize: '.9rem' }}>{confirmation ? 'Enter the verification code sent to your phone.' : 'We’ll send you a one-time verification code.'}</p>
                 {confirmation ? (
                     <form onSubmit={verifyCode}>
                         <label htmlFor="phone-login-code">Verification code</label>
@@ -104,12 +104,12 @@ export const PhoneLoginModal = ({ onClose, onSuccess }) => {
                         <Button type="submit" disabled={busy || !phone.trim()} style={{ width: '100%', marginTop: 12 }}>{busy ? 'Sending code…' : 'Send verification code'}</Button>
                     </form>
                 )}
-                {error && <p role="alert" style={{ color: '#ff8585', fontSize: '.85rem' }}>{error}</p>}
+                {error && <p role="alert" style={{ color: 'var(--error)', fontSize: '.85rem' }}>{error}</p>}
                 <div id="phone-login-recaptcha" />
-                <button type="button" onClick={onClose} style={{ width: '100%', marginTop: 10, padding: 10, color: '#bbb', background: 'transparent', border: 0, cursor: 'pointer' }}>Cancel</button>
+                <button type="button" onClick={onClose} style={{ width: '100%', marginTop: 10, padding: 10, color: 'var(--text-secondary)', background: 'transparent', border: 0, cursor: 'pointer' }}>Cancel</button>
             </section>
         </div>
     );
 };
 
-const inputStyle = { display: 'block', boxSizing: 'border-box', width: '100%', marginTop: 8, padding: 12, borderRadius: 10, border: '1px solid #555', background: '#101318', color: 'white', fontSize: '1rem' };
+const inputStyle = { display: 'block', boxSizing: 'border-box', width: '100%', marginTop: 8, padding: 12, borderRadius: 10, border: '1px solid var(--border-subtle)', background: 'var(--surface-subtle)', color: 'var(--text-primary)', fontSize: '1rem' };

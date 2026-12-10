@@ -89,12 +89,12 @@ export const SignIn = ({ onComplete, onJoinWithCode, onContinueAsGuest, fullScre
                     <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round"><path d="M4 17.5 14.5 7l2.5 2.5L6.5 20H4z" /><path d="m13 8.5 2.5 2.5M18 5l1-1m1 5 1-1" /><circle cx="6" cy="6" r="2" /></svg>
                 </div>
                 <h1 style={{ margin: '0 0 .3rem', fontSize: '1.45rem', letterSpacing: '-.03em' }}>StreetScorer</h1>
-                <p style={{ margin: 0, color: '#64748B', fontSize: '.9rem' }}>Score every match, from gully to league</p>
+                <p style={{ margin: 0, color: 'var(--text-secondary)', fontSize: '.9rem' }}>Score every match, from gully to league</p>
             </div>
 
             <section style={cardStyle} aria-labelledby="sign-in-title">
-                <h2 id="sign-in-title" style={{ margin: '0 0 .35rem', fontSize: '1.05rem', color: '#111827' }}>{isCreatingAccount ? 'Create your account' : 'Sign in'}</h2>
-                <p style={{ margin: '0 0 12px', color: '#64748B', fontSize: '.84rem', lineHeight: 1.5 }}>
+                <h2 id="sign-in-title" style={{ margin: '0 0 .35rem', fontSize: '1.05rem', color: 'var(--text-primary)' }}>{isCreatingAccount ? 'Create your account' : 'Sign in'}</h2>
+                <p style={{ margin: '0 0 12px', color: 'var(--text-secondary)', fontSize: '.84rem', lineHeight: 1.5 }}>
                     {isCreatingAccount ? 'Start scoring matches and saving live stats.' : 'Save matches, sync live scorecards, and track stats.'}
                 </p>
 
@@ -104,7 +104,7 @@ export const SignIn = ({ onComplete, onJoinWithCode, onContinueAsGuest, fullScre
                             type="button"
                             onClick={onContinueAsGuest}
                             disabled={busy}
-                            style={{ ...secondaryButtonStyle, border: '1px solid #E5E7EB', color: '#15803D' }}
+                            style={{ ...secondaryButtonStyle, border: '1px solid var(--border-subtle)', color: 'var(--selected-text)' }}
                         >
                             Continue as Guest (Quick Match)
                         </button>
@@ -147,7 +147,7 @@ export const SignIn = ({ onComplete, onJoinWithCode, onContinueAsGuest, fullScre
                         <input id="signin-password" type={showPassword ? 'text' : 'password'} autoComplete={isCreatingAccount ? 'new-password' : 'current-password'} placeholder={isCreatingAccount ? 'At least 8 characters' : 'Enter password'} value={password} onChange={event => setPassword(event.target.value)} minLength={isCreatingAccount ? 8 : 6} required style={{ ...inputStyle, paddingRight: 46 }} />
                         <button type="button" onClick={() => setShowPassword(value => !value)} aria-label={showPassword ? 'Hide password' : 'Show password'} style={eyeButtonStyle}>{showPassword ? 'Hide' : 'Show'}</button>
                     </div>
-                    {isCreatingAccount && <span style={{ color: '#64748B', fontSize: '.73rem' }}>Use at least 8 characters.</span>}
+                    {isCreatingAccount && <span style={{ color: 'var(--text-secondary)', fontSize: '.73rem' }}>Use at least 8 characters.</span>}
 
                     <button type="submit" disabled={busy} style={primaryButtonStyle}>{busy ? 'Please wait…' : isCreatingAccount ? 'Create account' : 'Sign in'}</button>
                 </form>
@@ -210,22 +210,22 @@ const getAuthErrorMessage = (error, creatingAccount) => {
     }
 };
 
-const pageStyle = { position: 'fixed', inset: 0, zIndex: 5000, overflowY: 'auto', display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'flex-start', gap: 12, padding: '18px 16px 24px', boxSizing: 'border-box', background: '#f7f8f4', color: '#111827', fontFamily: 'inherit' };
-const inlinePageStyle = { minHeight: '75vh', display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: 18, padding: '28px 16px', boxSizing: 'border-box', background: '#f7f8f4', color: '#111827', fontFamily: 'inherit' };
+const pageStyle = { position: 'fixed', inset: 0, zIndex: 5000, overflowY: 'auto', display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'flex-start', gap: 12, padding: '18px 16px 24px', boxSizing: 'border-box', background: 'var(--auth-page-bg, #f7f8f4)', color: 'var(--text-primary)', fontFamily: 'inherit' };
+const inlinePageStyle = { minHeight: '75vh', display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: 18, padding: '28px 16px', boxSizing: 'border-box', background: 'var(--auth-page-bg, #f7f8f4)', color: 'var(--text-primary)', fontFamily: 'inherit' };
 const brandStyle = { width: '100%', maxWidth: 410, textAlign: 'center', padding: '0 16px 2px', boxSizing: 'border-box' };
-const brandIconStyle = { width: 48, height: 48, display: 'grid', placeItems: 'center', margin: '0 auto 8px', borderRadius: 14, color: '#fff', background: '#16803D' };
-const cardStyle = { width: '100%', maxWidth: 640, padding: '20px 26px', borderRadius: 19, background: '#fff', border: '1px solid #E5E7EB', boxShadow: '0 12px 36px rgba(21,35,25,.07)', boxSizing: 'border-box', color: '#111827' };
-const labelStyle = { color: '#111827', fontSize: '.78rem', fontWeight: 700 };
-const inputStyle = { width: '100%', minHeight: 48, boxSizing: 'border-box', padding: '0 14px', border: '1px solid #E5E7EB', borderRadius: 12, outlineColor: '#16803D', background: '#f1f3ef', color: '#111827', fontSize: '.86rem' };
-const textActionStyle = { padding: 0, border: 0, background: 'transparent', color: '#15803D', fontSize: '.75rem', fontWeight: 700, cursor: 'pointer' };
-const eyeButtonStyle = { position: 'absolute', right: 10, top: '50%', transform: 'translateY(-50%)', padding: 4, border: 0, background: 'transparent', color: '#64748B', fontSize: '.72rem', fontWeight: 700, cursor: 'pointer' };
-const primaryButtonStyle = { minHeight: 48, marginTop: 2, border: 0, borderRadius: 12, background: '#39FF14', color: '#111827', fontSize: '.88rem', fontWeight: 700, cursor: 'pointer' };
-const dividerStyle = { display: 'flex', alignItems: 'center', gap: 10, margin: '14px 0', color: '#64748B', fontSize: '.78rem' };
-const dividerLineStyle = { flex: 1, height: 1, background: '#E5E7EB' };
-const googleButtonStyle = { width: '100%', minWidth: 0, minHeight: 44, justifySelf: 'stretch', alignSelf: 'stretch', boxSizing: 'border-box', display: 'flex', alignItems: 'center', justifyContent: 'center', border: 0, borderRadius: 12, background: '#e9ece7', color: '#111827', fontSize: '.84rem', fontWeight: 700, cursor: 'pointer' };
+const brandIconStyle = { width: 48, height: 48, display: 'grid', placeItems: 'center', margin: '0 auto 8px', borderRadius: 14, color: '#fff', background: 'var(--primary)' };
+const cardStyle = { width: '100%', maxWidth: 640, padding: '20px 26px', borderRadius: 19, background: 'var(--card-bg)', border: '1px solid var(--border-subtle)', boxShadow: 'var(--auth-card-shadow, 0 12px 36px rgba(21,35,25,.07))', boxSizing: 'border-box', color: 'var(--text-primary)' };
+const labelStyle = { color: 'var(--text-primary)', fontSize: '.78rem', fontWeight: 700 };
+const inputStyle = { width: '100%', minHeight: 48, boxSizing: 'border-box', padding: '0 14px', border: '1px solid var(--border-subtle)', borderRadius: 12, outlineColor: 'var(--primary)', background: 'var(--auth-input-bg, #f1f3ef)', color: 'var(--text-primary)', fontSize: '.86rem' };
+const textActionStyle = { padding: 0, border: 0, background: 'transparent', color: 'var(--selected-text)', fontSize: '.75rem', fontWeight: 700, cursor: 'pointer' };
+const eyeButtonStyle = { position: 'absolute', right: 10, top: '50%', transform: 'translateY(-50%)', padding: 4, border: 0, background: 'transparent', color: 'var(--text-secondary)', fontSize: '.72rem', fontWeight: 700, cursor: 'pointer' };
+const primaryButtonStyle = { minHeight: 48, marginTop: 2, border: 0, borderRadius: 12, background: 'var(--secondary)', color: 'var(--btn-primary-text)', fontSize: '.88rem', fontWeight: 700, cursor: 'pointer' };
+const dividerStyle = { display: 'flex', alignItems: 'center', gap: 10, margin: '14px 0', color: 'var(--text-secondary)', fontSize: '.78rem' };
+const dividerLineStyle = { flex: 1, height: 1, background: 'var(--border-subtle)' };
+const googleButtonStyle = { width: '100%', minWidth: 0, minHeight: 44, justifySelf: 'stretch', alignSelf: 'stretch', boxSizing: 'border-box', display: 'flex', alignItems: 'center', justifyContent: 'center', border: 0, borderRadius: 12, background: 'var(--auth-btn-muted-bg, #e9ece7)', color: 'var(--text-primary)', fontSize: '.84rem', fontWeight: 700, cursor: 'pointer' };
 const googleButtonContentStyle = { display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: 9, margin: '0 auto', whiteSpace: 'nowrap' };
-const secondaryButtonStyle = { minHeight: 41, width: '100%', minWidth: 0, justifySelf: 'stretch', alignSelf: 'stretch', boxSizing: 'border-box', border: 0, borderRadius: 12, background: '#eef0ec', color: '#111827', fontSize: '.8rem', fontWeight: 700, cursor: 'pointer', textAlign: 'center' };
-const messageErrorStyle = { margin: '10px 0 0', color: '#EF4444', fontSize: '.78rem', lineHeight: 1.4 };
-const messageNoticeStyle = { margin: '10px 0 0', color: '#10B981', fontSize: '.78rem', lineHeight: 1.4 };
-const signupFooterStyle = { width: '100%', maxWidth: 410, textAlign: 'center', padding: '0 12px', color: '#111827', fontSize: '.8rem' };
-const footerLinkStyle = { padding: 0, border: 0, background: 'transparent', color: '#15803D', fontWeight: 800, cursor: 'pointer', font: 'inherit' };
+const secondaryButtonStyle = { minHeight: 41, width: '100%', minWidth: 0, justifySelf: 'stretch', alignSelf: 'stretch', boxSizing: 'border-box', border: 0, borderRadius: 12, background: 'var(--auth-btn-secondary-bg, #eef0ec)', color: 'var(--text-primary)', fontSize: '.8rem', fontWeight: 700, cursor: 'pointer', textAlign: 'center' };
+const messageErrorStyle = { margin: '10px 0 0', color: 'var(--error)', fontSize: '.78rem', lineHeight: 1.4 };
+const messageNoticeStyle = { margin: '10px 0 0', color: 'var(--success)', fontSize: '.78rem', lineHeight: 1.4 };
+const signupFooterStyle = { width: '100%', maxWidth: 410, textAlign: 'center', padding: '0 12px', color: 'var(--text-primary)', fontSize: '.8rem' };
+const footerLinkStyle = { padding: 0, border: 0, background: 'transparent', color: 'var(--selected-text)', fontWeight: 800, cursor: 'pointer', font: 'inherit' };

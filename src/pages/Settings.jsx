@@ -6,6 +6,7 @@ import { resetAllData, mergeUserData } from '../utils/db';
 import { signInWithGoogle, logOut } from '../utils/authService';
 import { pullUserData } from '../utils/syncService';
 import { trackEvent, ANALYTICS_EVENTS } from '../utils/analytics';
+import { useTheme, THEME_STORAGE_KEY } from '../context/ThemeContext';
 
 export const Settings = ({ user, userProfile, onEditProfile, animationsEnabled, onToggleAnimations, onResetComplete, onSignedOut }) => {
     const [isSyncing, setIsSyncing] = useState(false);
@@ -16,6 +17,7 @@ export const Settings = ({ user, userProfile, onEditProfile, animationsEnabled, 
     const [resetStage, setResetStage] = useState(null);
     const [isResetting, setIsResetting] = useState(false);
     const { showToast } = useToast();
+    const { theme, setTheme } = useTheme();
 
     const handleLogin = async () => {
         try {
@@ -76,7 +78,11 @@ export const Settings = ({ user, userProfile, onEditProfile, animationsEnabled, 
         try {
             await resetAllData();
             try {
+                const savedTheme = localStorage.getItem(THEME_STORAGE_KEY);
                 localStorage.clear();
+                if (savedTheme === 'light' || savedTheme === 'dark') {
+                    localStorage.setItem(THEME_STORAGE_KEY, savedTheme);
+                }
             } catch (e) {
                 console.warn("Could not clear localStorage:", e);
             }
@@ -247,6 +253,50 @@ export const Settings = ({ user, userProfile, onEditProfile, animationsEnabled, 
                         </div>
                     </Card>
                 )}
+
+                <Card style={{ border: '1px solid var(--glass-border)' }}>
+                    <div style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
+                        <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
+                            <div style={{ fontSize: '1.2rem' }}>{theme === 'dark' ? '🌙' : '☀️'}</div>
+                            <div>
+                                <h4 style={{ margin: 0, fontSize: '0.95rem' }}>Appearance / Theme</h4>
+                                <p style={{ margin: '4px 0 0', fontSize: '0.75rem', color: 'var(--text-secondary)' }}>
+                                    Choose Light or Dark mode across the app
+                                </p>
+                            </div>
+                        </div>
+                        <div role="radiogroup" aria-label="Theme selection" style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '8px' }}>
+                            {[
+                                { value: 'light', label: '☀️ Light Mode' },
+                                { value: 'dark', label: '🌙 Dark Mode' }
+                            ].map(option => {
+                                const isSelected = theme === option.value;
+                                return (
+                                    <button
+                                        key={option.value}
+                                        type="button"
+                                        role="radio"
+                                        aria-checked={isSelected}
+                                        onClick={() => setTheme(option.value)}
+                                        style={{
+                                            padding: '10px 12px',
+                                            borderRadius: '10px',
+                                            border: isSelected ? '2px solid var(--selected-text)' : '1px solid var(--border-subtle)',
+                                            background: isSelected ? 'var(--selected-bg)' : 'var(--bg-surface-muted)',
+                                            color: isSelected ? 'var(--selected-text)' : 'var(--text-primary)',
+                                            fontWeight: 700,
+                                            fontSize: '0.85rem',
+                                            cursor: 'pointer',
+                                            transition: 'all 0.2s ease'
+                                        }}
+                                    >
+                                        {option.label}
+                                    </button>
+                                );
+                            })}
+                        </div>
+                    </div>
+                </Card>
 
                 <Card style={{ border: '1px solid var(--glass-border)' }}>
                     <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>

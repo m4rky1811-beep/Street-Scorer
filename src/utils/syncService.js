@@ -1,5 +1,30 @@
-import { doc, setDoc, getDoc, updateDoc, deleteDoc, arrayUnion, collection, query, where, getDocs, serverTimestamp } from "firebase/firestore";
+import { doc, setDoc, getDoc, updateDoc, deleteDoc, arrayUnion, collection, query, where, getDocs, limit, startAfter, serverTimestamp } from "firebase/firestore";
 import { db, auth } from "../firebase";
+
+const PUBLIC_QUERY_LIMIT = 250;
+
+const fetchPublicCollectionPaginated = async (collectionName, pageSize = PUBLIC_QUERY_LIMIT) => {
+    const results = [];
+    let lastDoc = null;
+
+    while (true) {
+        const constraints = [where("isPublic", "==", true), limit(pageSize)];
+        if (lastDoc) {
+            constraints.push(startAfter(lastDoc));
+        }
+        const q = query(collection(db, collectionName), ...constraints);
+        const snap = await getDocs(q);
+        snap.docs.forEach((d) => {
+            results.push({ id: d.id, ...d.data() });
+        });
+        if (snap.docs.length < pageSize) {
+            break;
+        }
+        lastDoc = snap.docs[snap.docs.length - 1];
+    }
+
+    return results;
+};
 
 /**
  * Common check to ensure only owned data is synced to cloud.
@@ -413,9 +438,7 @@ export const fetchPublicGrounds = async () => {
  */
 export const fetchPublicTournaments = async () => {
     try {
-        const q = query(collection(db, "tournaments"), where("isPublic", "==", true));
-        const snap = await getDocs(q);
-        return snap.docs.map(d => ({ id: d.id, ...d.data() }));
+        return await fetchPublicCollectionPaginated("tournaments");
     } catch (error) {
         console.warn("[Sync] Fetch public tournaments skipped:", error.message);
         return null;
@@ -444,9 +467,7 @@ export const fetchTournamentById = async (tournamentId) => {
  */
 export const fetchPublicMatches = async () => {
     try {
-        const q = query(collection(db, "matches"), where("isPublic", "==", true));
-        const snap = await getDocs(q);
-        return snap.docs.map(d => ({ id: d.id, ...d.data() }));
+        return await fetchPublicCollectionPaginated("matches");
     } catch (error) {
         console.warn("[Sync] Fetch public matches skipped:", error.message);
         return null;

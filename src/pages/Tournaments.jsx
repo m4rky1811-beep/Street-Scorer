@@ -34,7 +34,6 @@ export const Tournaments = ({ onSelectTournament, user, userProfile, initialCrea
         selectedTeamIds: [],
         format: 'LEAGUE',
         numGroups: 2,
-        themeColor: '#4f46e5',
         matchFormat: 'T20',
         matchOvers: 20,
         ballType: 'TENNIS',
@@ -166,7 +165,6 @@ export const Tournaments = ({ onSelectTournament, user, userProfile, initialCrea
             teams: enrichedSelectedTeams,
             groups: groups,
             fixtures: [],
-            themeColor: newTournament.themeColor,
             currentStage: newTournament.format === 'LEAGUE' || newTournament.format === 'KNOCKOUT' ? newTournament.format : 'GROUP_STAGE',
             isPublic: true,
             ownerUid: user?.uid || null,
@@ -179,7 +177,7 @@ export const Tournaments = ({ onSelectTournament, user, userProfile, initialCrea
                 bannerUploadVersion.current += 1;
                 setIsUploadingBanner(false);
             }
-            setNewTournament({ name: '', description: '', bannerUrl: '', selectedTeamIds: [], format: 'LEAGUE', numGroups: 2, themeColor: '#4f46e5', matchFormat: 'T20', matchOvers: 20, ballType: 'TENNIS', organizerName: '', organizerContact: '', season: '', groundName: '', groundLocation: '', startDate: '', endDate: '' });
+            setNewTournament({ name: '', description: '', bannerUrl: '', selectedTeamIds: [], format: 'LEAGUE', numGroups: 2, matchFormat: 'T20', matchOvers: 20, ballType: 'TENNIS', organizerName: '', organizerContact: '', season: '', groundName: '', groundLocation: '', startDate: '', endDate: '' });
             setShowCreateForm(false);
             await loadTournaments();
             if (initialCreate && onSelectTournament) {
@@ -404,30 +402,6 @@ export const Tournaments = ({ onSelectTournament, user, userProfile, initialCrea
                                 </div>
                             )}
 
-                            <div className="form-group" style={{ marginTop: '1rem' }}>
-                                <label style={{ display: 'block', marginBottom: '0.8rem', fontSize: '0.9rem' }}>Tournament Theme Color</label>
-                                <div style={{ display: 'flex', flexWrap: 'wrap', gap: '10px' }}>
-                                    {presetColors.map(c => (
-                                        <button
-                                            key={c}
-                                            type="button"
-                                            onClick={() => setNewTournament({ ...newTournament, themeColor: c })}
-                                            style={{
-                                                width: '32px',
-                                                height: '32px',
-                                                borderRadius: '8px',
-                                                background: c,
-                                                border: newTournament.themeColor === c ? '2px solid white' : '2px solid transparent',
-                                                cursor: 'pointer',
-                                                transition: 'transform 0.2s',
-                                                transform: newTournament.themeColor === c ? 'scale(1.1)' : 'scale(1)'
-                                            }}
-                                        />
-                                    ))}
-                                </div>
-                            </div>
-
-
                             <div className="form-group" style={{ marginTop: '1.5rem' }}>
                                 <label style={{ display: 'block', marginBottom: '0.8rem', fontSize: '0.9rem', color: 'var(--text-secondary)' }}>
                                     Select Teams (Min {newTournament.format === 'LEAGUE_KNOCKOUT' ? (newTournament.numGroups * 2) : 2})
@@ -639,8 +613,7 @@ const TournamentCard = ({ tournament, onClick, onDelete, canManage }) => {
             onClick={onClick}
             style={{
                 marginBottom: '1rem',
-                cursor: 'pointer',
-                borderLeft: `4px solid ${tournament.themeColor || 'var(--primary)'}`
+                cursor: 'pointer'
             }}
         >
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start' }}>

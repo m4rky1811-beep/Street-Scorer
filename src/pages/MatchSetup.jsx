@@ -404,7 +404,7 @@ export const MatchSetup = ({ onStartMatch, onNavigate, initialData, user, userPr
                         totalBalls: 0,
                         balls: [],
                         battingStats: finalBattingPlayers.map(p => ({ id: p.id, name: p.name, runs: 0, balls: 0, fours: 0, sixes: 0, dismissed: false })),
-                        bowlingStats: finalBowlingPlayers.map(p => ({ id: p.id, name: p.name, overs: 0, maidens: 0, runs: 0, wickets: 0 })),
+                        bowlingStats: finalBowlingPlayers.map(p => ({ id: p.id, name: p.name, overs: 0, totalBalls: 0, maidens: 0, currentOverRuns: 0, runs: 0, wickets: 0 })),
                         strikerId,
                         nonStrikerId,
                         currentBowlerId: null,
@@ -602,13 +602,13 @@ export const MatchSetup = ({ onStartMatch, onNavigate, initialData, user, userPr
                                         style={{
                                             display: 'flex', justifyContent: 'space-between', alignItems: 'center',
                                             padding: '11px 14px', borderRadius: 10,
-                                            border: `1px solid ${isSelected ? '#15803D' : '#E5E7EB'}`,
-                                            background: isSelected ? '#EAFCE8' : '#FFFFFF', color: isSelected ? '#15803D' : '#111827',
+                                            border: `1px solid ${isSelected ? 'var(--selected-text)' : 'var(--border-subtle)'}`,
+                                            background: isSelected ? 'var(--selected-bg)' : 'var(--card-bg)', color: isSelected ? 'var(--selected-text)' : 'var(--text-primary)',
                                             opacity: atLimit ? 0.5 : 1, textAlign: 'left', cursor: atLimit ? 'not-allowed' : 'pointer'
                                         }}
                                     >
                                         <span>{player.name || 'Unknown player'}</span>
-                                        <span style={{ color: isSelected ? '#15803D' : '#64748B', fontWeight: 700 }}>{isSelected ? 'Selected' : 'Select'}</span>
+                                        <span style={{ color: isSelected ? 'var(--selected-text)' : 'var(--text-secondary)', fontWeight: 700 }}>{isSelected ? 'Selected' : 'Select'}</span>
                                     </button>
                                 );
                             })}

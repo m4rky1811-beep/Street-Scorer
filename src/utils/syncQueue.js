@@ -109,19 +109,45 @@ export const processSyncQueue = async () => {
     }
 };
 
+let isInitialized = false;
+let onlineHandler = null;
+let syncIntervalId = null;
+
 /**
  * Setup listeners for online/offline events to trigger sync.
  */
 export const initSyncQueue = () => {
+    const cleanup = () => {
+        if (!isInitialized) return;
+        if (onlineHandler) {
+            window.removeEventListener('online', onlineHandler);
+            onlineHandler = null;
+        }
+        if (syncIntervalId !== null) {
+            clearInterval(syncIntervalId);
+            syncIntervalId = null;
+        }
+        isInitialized = false;
+    };
+
+    if (isInitialized) {
+        return cleanup;
+    }
+
+    isInitialized = true;
+
     // Initial run
     processSyncQueue();
 
     // Listen for network changes
-    window.addEventListener('online', () => {
+    onlineHandler = () => {
         console.log("[SyncQueue] Network online. Triggering sync...");
         processSyncQueue();
-    });
+    };
+    window.addEventListener('online', onlineHandler);
 
     // Run periodically as fallback (every 5 minutes)
-    setInterval(processSyncQueue, 5 * 60 * 1000);
+    syncIntervalId = setInterval(processSyncQueue, 5 * 60 * 1000);
+
+    return cleanup;
 };

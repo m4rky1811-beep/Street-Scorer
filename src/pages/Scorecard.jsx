@@ -295,6 +295,51 @@ export const Scorecard = ({ match, selectedTeamId, onBack, downloadOnMount, onDo
         if (innings.strikerId && battingStats[innings.strikerId]) battingStats[innings.strikerId].isBatting = true;
         if (innings.nonStrikerId && battingStats[innings.nonStrikerId]) battingStats[innings.nonStrikerId].isBatting = true;
 
+        const resolveFielderName = (playerId) => {
+            if (!playerId) return '';
+            const bowlerEntryName = bowlingStats[playerId]?.name;
+            if (bowlerEntryName && !/^unknown(\s+player)?$/i.test(String(bowlerEntryName).trim())) {
+                return bowlerEntryName;
+            }
+            const resolved = resolvePlayer(playerId, bowlingTeam?.playerNames)?.name;
+            if (resolved && !/^unknown(\s+player)?$/i.test(String(resolved).trim())) return resolved;
+            return squadNameById.get(playerId) || '';
+        };
+
+        const formatWicketDesc = (ball) => {
+            const bowlerName = bowlingStats[ball.bowlerId]?.name || 'Bowler';
+            const fielderName = resolveFielderName(ball.fielderId);
+            const assistName = resolveFielderName(ball.assistId);
+            const wType = String(ball.wicketType || '').toUpperCase().replace(/\s+/g, '_');
+
+            switch (wType) {
+                case 'BOWLED':
+                    return `b ${bowlerName}`;
+                case 'CAUGHT':
+                    if (ball.fielderId && ball.fielderId === ball.bowlerId) {
+                        return `c & b ${bowlerName}`;
+                    }
+                    return fielderName ? `c ${fielderName} b ${bowlerName}` : `c b ${bowlerName}`;
+                case 'LBW':
+                    return `lbw b ${bowlerName}`;
+                case 'STUMPED':
+                    return fielderName ? `st ${fielderName} b ${bowlerName}` : `st b ${bowlerName}`;
+                case 'RUN_OUT': {
+                    const fielders = [fielderName, assistName && assistName !== fielderName ? assistName : ''].filter(Boolean);
+                    return fielders.length ? `run out (${fielders.join(' / ')})` : 'run out';
+                }
+                case 'HIT_WICKET':
+                    return `hit wicket b ${bowlerName}`;
+                case 'OBSTRUCTING_FIELD':
+                    return 'obstructing the field';
+                case 'RETIRED_HURT':
+                case 'RETIRED_OUT':
+                    return wType.toLowerCase().replace('_', ' ');
+                default:
+                    return `b ${bowlerName}`;
+            }
+        };
+
         innings.balls.forEach((ball) => {
             const isIllegal = ball.extraType === 'WD' || ball.extraType === 'NB';
 
@@ -328,7 +373,7 @@ export const Scorecard = ({ match, selectedTeamId, onBack, downloadOnMount, onDo
                 if (striker) {
                     striker.dismissed = true;
                     striker.isBatting = false;
-                    striker.outDesc = 'b ' + (bowlingStats[ball.bowlerId]?.name || 'Bowler');
+                    striker.outDesc = formatWicketDesc(ball);
                 }
                 const over = `${Math.floor(totalBalls / 6)}.${totalBalls % 6}`;
                 fow.push({ wickets: currentWickets, runs: currentRuns, player: striker?.name || 'Unknown', over });

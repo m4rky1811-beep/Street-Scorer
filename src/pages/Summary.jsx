@@ -38,7 +38,7 @@ export const MatchSummary = ({ match, onHome, onViewScorecard, onDownloadScoreca
                 </div>
                 <h1 style={{
                     fontSize: '3rem',
-                    background: 'linear-gradient(135deg, var(--dark) 0%, var(--primary) 100%)',
+                    background: 'linear-gradient(135deg, var(--text-primary) 0%, var(--primary) 100%)',
                     WebkitBackgroundClip: 'text',
                     WebkitTextFillColor: 'transparent',
                     marginBottom: '0.5rem',
@@ -52,7 +52,7 @@ export const MatchSummary = ({ match, onHome, onViewScorecard, onDownloadScoreca
                     {match.venue} • {new Date(match.date).toLocaleDateString()}
                 </p>
                 {match.tossWinnerTeamId && (
-                    <p style={{ color: '#475569', fontSize: '0.75rem', marginTop: '0.5rem' }}>
+                    <p style={{ color: 'var(--text-secondary)', fontSize: '0.75rem', marginTop: '0.5rem' }}>
                         Toss: {tossWinner.name} won and chose to {match.tossDecision}
                     </p>
                 )}
@@ -65,28 +65,28 @@ export const MatchSummary = ({ match, onHome, onViewScorecard, onDownloadScoreca
                     border: '1px solid rgba(255, 215, 0, 0.25)',
                     background: 'linear-gradient(135deg, rgba(255,215,0,0.14), rgba(255,255,255,0.03))'
                 }}>
-                    <div style={{ fontSize: '0.72rem', color: '#a16207', textTransform: 'uppercase', letterSpacing: '2px', fontWeight: 800, marginBottom: '8px' }}>
+                    <div style={{ fontSize: '0.72rem', color: 'var(--gold-accent, #a16207)', textTransform: 'uppercase', letterSpacing: '2px', fontWeight: 800, marginBottom: '8px' }}>
                         Player of the Match
                     </div>
                     <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '16px', flexWrap: 'wrap' }}>
                         <div>
                             <h3 style={{ margin: 0, fontSize: '1.3rem' }}>{playerOfTheMatch.name}</h3>
-                            <p style={{ margin: '4px 0 0', color: '#475569', fontSize: '0.85rem' }}>
+                            <p style={{ margin: '4px 0 0', color: 'var(--text-secondary)', fontSize: '0.85rem' }}>
                                 {playerOfTheMatch.teamName || 'Match Performer'}
                             </p>
                         </div>
                         <div style={{ display: 'flex', gap: '16px', flexWrap: 'wrap' }}>
                             <div style={{ textAlign: 'center' }}>
-                                <div style={{ fontSize: '0.7rem', color: '#475569', textTransform: 'uppercase' }}>Runs</div>
+                                <div style={{ fontSize: '0.7rem', color: 'var(--text-secondary)', textTransform: 'uppercase' }}>Runs</div>
                                 <div style={{ fontSize: '1.1rem', fontWeight: 800 }}>{playerOfTheMatch.runs}</div>
                             </div>
                             <div style={{ textAlign: 'center' }}>
-                                <div style={{ fontSize: '0.7rem', color: '#475569', textTransform: 'uppercase' }}>Wickets</div>
+                                <div style={{ fontSize: '0.7rem', color: 'var(--text-secondary)', textTransform: 'uppercase' }}>Wickets</div>
                                 <div style={{ fontSize: '1.1rem', fontWeight: 800 }}>{playerOfTheMatch.wickets}</div>
                             </div>
                             <div style={{ textAlign: 'center' }}>
                                 <div style={{ fontSize: '0.7rem', color: 'var(--text-secondary)', textTransform: 'uppercase' }}>Impact</div>
-                                <div style={{ fontSize: '1.1rem', fontWeight: 800, color: '#a16207' }}>{playerOfTheMatch.mvpScore.toFixed(1)}</div>
+                                <div style={{ fontSize: '1.1rem', fontWeight: 800, color: 'var(--gold-accent, #a16207)' }}>{playerOfTheMatch.mvpScore.toFixed(1)}</div>
                             </div>
                         </div>
                     </div>
@@ -116,7 +116,7 @@ export const MatchSummary = ({ match, onHome, onViewScorecard, onDownloadScoreca
                             onMouseOut={(e) => { e.currentTarget.style.transform = 'translateY(0) scale(1)'; e.currentTarget.style.boxShadow = 'none'; }}
                         >
                             <div>
-                                <p style={{ fontSize: '0.7rem', color: '#475569', textTransform: 'uppercase', letterSpacing: '1.5px', marginBottom: '6px', fontWeight: 600 }}>
+                                <p style={{ fontSize: '0.7rem', color: 'var(--text-secondary)', textTransform: 'uppercase', letterSpacing: '1.5px', marginBottom: '6px', fontWeight: 600 }}>
                                     {idx === 0 ? 'First Innings' : 'Second Innings'}
                                 </p>
                                 <h3 style={{ margin: 0, fontSize: '1.25rem', fontWeight: '900', letterSpacing: '-0.5px' }}>{team.name}</h3>
