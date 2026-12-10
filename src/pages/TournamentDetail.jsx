@@ -547,7 +547,7 @@ export const TournamentDetail = ({ tournamentId, user, userProfile, onBack, onSt
     const playerOfTheSeries = isCompleted ? (leaderboards.mvp?.[0] || null) : null;
 
     const fixtureIsInArea = (fixture, associatedMatch) => {
-        if (!user) return true;
+        if (!user || isOrganizer) return true;
         const targetArea = normalizeAreaText(areaCity);
         if (!targetArea) return false;
         const venues = [fixture.venue, associatedMatch?.venue, tournament?.groundLocation, tournament?.venue]
@@ -1253,7 +1253,7 @@ export const TournamentDetail = ({ tournamentId, user, userProfile, onBack, onSt
                         })()}
 
                         {(tournament.fixtures || []).length > 0 &&
-                            !['GROUP_STAGE', 'LEAGUE', 'QUARTER_FINAL', 'SEMI_FINAL', 'FINAL']
+                            !['GROUP_STAGE', 'LEAGUE', 'KNOCKOUT', 'QUARTER_FINAL', 'SEMI_FINAL', 'FINAL']
                                 .some(stage => {
                                     const allInStage = tournament.fixtures.filter(f => f.stage === stage);
                                     return allInStage.some(f => {
@@ -1270,7 +1270,7 @@ export const TournamentDetail = ({ tournamentId, user, userProfile, onBack, onSt
                                         {fixtureSubTab === 'LIVE' ? (champions ? '🏆' : '🏟️') : fixtureSubTab === 'UPCOMING' ? '📅' : '🏁'}
                                     </div>
                                     <h3 style={{ color: '#475569', fontWeight: 500 }}>
-                                        {user && !normalizeAreaText(areaCity)
+                                        {!isOrganizer && user && !normalizeAreaText(areaCity)
                                             ? 'Add your city to your profile to see matches in your area.'
                                             : fixtureSubTab === 'LIVE'
                                             ? (champions ? "The tournament has concluded." : "There is no live match right now.")
