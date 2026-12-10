@@ -280,7 +280,7 @@ export const AuctionLive = ({ auction, onUpdate, onUndo, onFinish }) => {
             <div style={{ display: 'flex', gap: '1rem', flexDirection: 'column' }}>
                 <div style={{ display: 'flex', gap: '1rem' }}>
                     <Button variant="secondary" onClick={handleUnsold} style={{ flex: 1 }}>Unsold / Pass</Button>
-                    <Button onClick={handleSold} style={{ flex: 2, backgroundColor: 'var(--success)' }} disabled={highestBidderIndex === null}>
+                    <Button onClick={handleSold} style={{ flex: 2, backgroundColor: 'var(--success)', color: '#FFFFFF' }} disabled={highestBidderIndex === null}>
                         SOLD !
                     </Button>
                 </div>

@@ -563,7 +563,7 @@ export const ScoringDashboard = ({ initialMatch, onUpdateMatch }) => {
                                     setPendingNbPrompt(null);
                                     commitBall(runs, extra, isWicket, wicketType, wicketMeta, true);
                                 }} 
-                                style={{ flex: 1, padding: '12px', fontSize: '1rem', background: '#22c55e', color: 'white' }}
+                                style={{ flex: 1, padding: '12px', fontSize: '1rem', background: '#10B981', color: 'white' }}
                             >
                                 YES
                             </Button>
@@ -574,7 +574,7 @@ export const ScoringDashboard = ({ initialMatch, onUpdateMatch }) => {
                                     setPendingNbPrompt(null);
                                     commitBall(runs, extra, isWicket, wicketType, wicketMeta, false);
                                 }} 
-                                style={{ flex: 1, padding: '12px', fontSize: '1rem', background: '#ef4444', color: 'white' }}
+                                style={{ flex: 1, padding: '12px', fontSize: '1rem', background: '#EF4444', color: 'white' }}
                             >
                                 NO
                             </Button>

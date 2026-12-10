@@ -16,3 +16,15 @@ export const generateId = () => {
 
     return `${timestamp}-${randomPart1}-${randomPart2}`;
 };
+
+/**
+ * Formats a match or tournament stage key (e.g., SEMI_FINAL) into Title Case text.
+ */
+export const formatStageLabel = (stage) => {
+    const raw = String(stage || '').trim();
+    if (!raw) return '';
+    return raw
+        .replace(/_/g, ' ')
+        .toLowerCase()
+        .replace(/\b\w/g, (ch) => ch.toUpperCase());
+};

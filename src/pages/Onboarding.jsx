@@ -83,8 +83,8 @@ export const Onboarding = ({ onComplete }) => {
                     <Button
                         onClick={handlePhoneLogin}
                         style={{
-                            background: 'var(--stadium-highlight)',
-                            color: '#000',
+                            background: '#39FF14',
+                            color: '#111827',
                             padding: '16px',
                             fontSize: '1rem',
                             fontWeight: 'bold',

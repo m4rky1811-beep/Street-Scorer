@@ -67,6 +67,10 @@ export const PlayerProfileSetup = ({ user, initialData, onComplete, onSkip }) =>
 
     const handleSave = async () => {
         setFormError('');
+        if (uploadingImage) {
+            setFormError("Please wait for the profile photo upload to finish.");
+            return;
+        }
         if (!formData.fullName || !formData.playerType) {
             setFormError("Name and Player Type are required!");
             return;
@@ -126,6 +130,7 @@ export const PlayerProfileSetup = ({ user, initialData, onComplete, onSkip }) =>
                     ...existingPlayer,
                     name: trimmedName,
                     city: formData.city.trim() || null,
+                    profilePhotoUrl: formData.profilePhotoUrl || null,
                     userUid: user.uid,
                     ownerUid: existingPlayer.ownerUid || user.uid,
                     ...(normalizedMobile ? { phoneNumber: normalizedMobile } : {})
@@ -134,6 +139,7 @@ export const PlayerProfileSetup = ({ user, initialData, onComplete, onSkip }) =>
                     id: targetPlayerId,
                     name: trimmedName,
                     city: formData.city.trim() || null,
+                    profilePhotoUrl: formData.profilePhotoUrl || null,
                     ...(normalizedMobile ? { phoneNumber: normalizedMobile } : {}),
                     isVerified: false,
                     userUid: user.uid,
@@ -234,15 +240,20 @@ export const PlayerProfileSetup = ({ user, initialData, onComplete, onSkip }) =>
     };
 
     const handleImageChange = async (e) => {
-        const file = e.target.files[0];
+        const input = e.target;
+        const file = input.files?.[0];
         if (!file) return;
 
-        if (!file.type.startsWith('image/')) {
+        const isImageFile = file.type.startsWith('image/')
+            || /\.(png|jpe?g|gif|webp|bmp|heic|heif)$/i.test(file.name || '');
+        if (!isImageFile) {
             setFormError('Please select a valid image file.');
+            input.value = '';
             return;
         }
         if (file.size > 5 * 1024 * 1024) {
             setFormError('Image must be under 5MB.');
+            input.value = '';
             return;
         }
 
@@ -252,10 +263,12 @@ export const PlayerProfileSetup = ({ user, initialData, onComplete, onSkip }) =>
             const url = await uploadImage(file, 'profiles');
             setFormData(prev => ({ ...prev, profilePhotoUrl: url }));
         } catch (error) {
-            console.error('Failed to save profile:', error);
+            console.error('Failed to upload profile photo:', error);
+            setFormError('Failed to upload image. Please try again.');
             showToast('Failed to upload image. Please try again.', 'error');
         } finally {
             setUploadingImage(false);
+            input.value = '';
         }
     };
 
@@ -297,7 +310,7 @@ export const PlayerProfileSetup = ({ user, initialData, onComplete, onSkip }) =>
                                     }}
                                     onBlur={() => formData.username && handleCheckUsername(formData.username)}
                                 />
-                                <p style={{ fontSize: '0.72rem', marginTop: '4px', color: usernameStatus.error ? '#f87171' : usernameStatus.message ? '#4ade80' : 'var(--text-secondary)' }}>
+                                <p style={{ fontSize: '0.72rem', marginTop: '4px', color: usernameStatus.error ? 'var(--error, #EF4444)' : usernameStatus.message ? 'var(--selected-text, #15803D)' : 'var(--text-secondary, #64748B)' }}>
                                     {usernameStatus.checking
                                         ? 'Checking availability...'
                                         : usernameStatus.error || usernameStatus.message || 'Letters, numbers, and underscores only (3–20 characters).'}
@@ -336,15 +349,23 @@ export const PlayerProfileSetup = ({ user, initialData, onComplete, onSkip }) =>
                                         width: '64px',
                                         height: '64px',
                                         borderRadius: '50%',
-                                        background: formData.profilePhotoUrl ? `url(${formData.profilePhotoUrl}) center/cover` : 'rgba(255,255,255,0.1)',
-                                        border: '2px solid rgba(255,255,255,0.2)',
+                                        background: 'var(--surface-subtle, #F1F5F9)',
+                                        border: '2px solid var(--card-gray, #E5E7EB)',
                                         display: 'flex',
                                         alignItems: 'center',
                                         justifyContent: 'center',
                                         overflow: 'hidden',
                                         flexShrink: 0
                                     }}>
-                                        {!formData.profilePhotoUrl && <span style={{ fontSize: '1.5rem' }}>📷</span>}
+                                        {formData.profilePhotoUrl ? (
+                                            <img
+                                                src={formData.profilePhotoUrl}
+                                                alt="Profile preview"
+                                                style={{ width: '100%', height: '100%', objectFit: 'cover' }}
+                                            />
+                                        ) : (
+                                            <span style={{ fontSize: '1.5rem' }}>📷</span>
+                                        )}
                                     </div>
                                     <div style={{ flex: 1 }}>
                                         <input
@@ -369,7 +390,7 @@ export const PlayerProfileSetup = ({ user, initialData, onComplete, onSkip }) =>
                             </div>
                             {formError && <p role="alert" style={{ color: 'var(--error)', fontSize: '0.85rem', marginBottom: '0.75rem' }}>{formError}</p>}
                             <div className="setup-actions">
-                                <Button className="btn-block" onClick={async () => {
+                                <Button className="btn-block" disabled={uploadingImage || loading} onClick={async () => {
                                     setFormError('');
                                     if (!formData.fullName.trim()) {
                                         setFormError("Name is required");
@@ -460,8 +481,8 @@ export const PlayerProfileSetup = ({ user, initialData, onComplete, onSkip }) =>
                 .profile-setup-overlay {
                     position: fixed;
                     inset: 0;
-                    background: rgba(10, 10, 12, 0.95);
-                    backdrop-filter: blur(10px);
+                    background: rgba(15, 23, 42, 0.45);
+                    backdrop-filter: blur(8px);
                     z-index: 2000;
                     display: flex;
                     align-items: center;
@@ -469,13 +490,14 @@ export const PlayerProfileSetup = ({ user, initialData, onComplete, onSkip }) =>
                     padding: 1.5rem;
                 }
                 .profile-setup-card {
-                    background: var(--bg-card);
+                    background: var(--card-bg, #FFFFFF);
+                    color: var(--text-primary, #111827);
                     width: 100%;
                     max-width: 450px;
                     border-radius: 24px;
-                    border: 1px solid rgba(255, 255, 255, 0.1);
+                    border: 1px solid var(--card-gray, #E5E7EB);
                     padding: 2rem;
-                    box-shadow: 0 20px 40px rgba(0,0,0,0.4);
+                    box-shadow: 0 20px 45px rgba(17, 24, 39, 0.16);
                     max-height: 90vh;
                     overflow-y: auto;
                 }
@@ -486,10 +508,11 @@ export const PlayerProfileSetup = ({ user, initialData, onComplete, onSkip }) =>
                 .setup-header h2 {
                     font-size: 1.75rem;
                     font-weight: 800;
+                    color: var(--text-primary, #111827);
                     margin-bottom: 0.5rem;
                 }
                 .setup-header p {
-                    color: var(--text-secondary);
+                    color: var(--text-secondary, #64748B);
                     font-size: 0.9rem;
                 }
                 .step-indicator {
@@ -501,19 +524,19 @@ export const PlayerProfileSetup = ({ user, initialData, onComplete, onSkip }) =>
                 .step-dot {
                     width: 24px;
                     height: 4px;
-                    background: rgba(255,255,255,0.1);
+                    background: var(--card-gray, #E5E7EB);
                     border-radius: 2px;
                     transition: all 0.3s;
                 }
                 .step-dot.active {
-                    background: var(--stadium-highlight);
+                    background: var(--primary, #16803D);
                     width: 32px;
                 }
                 .section-title {
                     font-size: 1.1rem;
                     margin-bottom: 1.5rem;
                     font-weight: 700;
-                    color: var(--stadium-highlight);
+                    color: var(--primary, #16803D);
                 }
                 .input-group {
                     margin-bottom: 1.25rem;
@@ -522,28 +545,34 @@ export const PlayerProfileSetup = ({ user, initialData, onComplete, onSkip }) =>
                     display: block;
                     font-size: 0.8rem;
                     margin-bottom: 0.5rem;
-                    color: var(--text-secondary);
+                    color: var(--text-secondary, #64748B);
                     font-weight: 600;
                     text-transform: uppercase;
                     letter-spacing: 0.5px;
                 }
                 .input-group input, .input-group select, .input-group textarea {
                     width: 100%;
-                    background: rgba(255,255,255,0.05);
-                    border: 1px solid rgba(255,255,255,0.1);
+                    background: var(--light, #F8FAFC);
+                    border: 1px solid var(--card-gray, #E5E7EB);
                     border-radius: 12px;
                     padding: 12px 16px;
-                    color: white;
+                    color: var(--text-primary, #111827);
                     font-size: 0.95rem;
-                    transition: border-color 0.2s;
+                    transition: border-color 0.2s, background-color 0.2s, box-shadow 0.2s;
                     font-family: inherit;
+                    color-scheme: light;
+                }
+                .input-group input::placeholder, .input-group textarea::placeholder {
+                    color: var(--text-secondary, #64748B);
                 }
                 .input-group textarea {
                     resize: vertical;
                     min-height: 96px;
                 }
                 .input-group input:focus, .input-group textarea:focus, .input-group select:focus {
-                    border-color: var(--stadium-highlight);
+                    border-color: var(--primary, #16803D);
+                    background: var(--card-bg, #FFFFFF);
+                    box-shadow: 0 0 0 3px rgba(22, 128, 61, 0.14);
                     outline: none;
                 }
                 .roles-grid {
@@ -553,8 +582,9 @@ export const PlayerProfileSetup = ({ user, initialData, onComplete, onSkip }) =>
                     margin-bottom: 1.5rem;
                 }
                 .role-card {
-                    background: rgba(255,255,255,0.05);
-                    border: 1px solid rgba(255,255,255,0.1);
+                    background: var(--light, #F8FAFC);
+                    border: 1px solid var(--card-gray, #E5E7EB);
+                    color: var(--text-primary, #111827);
                     border-radius: 16px;
                     padding: 1.25rem;
                     display: flex;
@@ -565,21 +595,22 @@ export const PlayerProfileSetup = ({ user, initialData, onComplete, onSkip }) =>
                     transition: all 0.2s;
                 }
                 .role-card:hover {
-                    background: rgba(255,255,255,0.08);
+                    background: var(--selected-bg, #EAFCE8);
                 }
                 .role-card.selected {
-                    background: rgba(74, 222, 128, 0.1);
-                    border-color: var(--stadium-highlight);
-                    box-shadow: 0 0 15px rgba(74, 222, 128, 0.2);
+                    background: var(--selected-bg, #EAFCE8);
+                    border-color: var(--selected-text, #15803D);
+                    color: var(--selected-text, #15803D);
+                    box-shadow: 0 4px 12px rgba(21, 128, 61, 0.15);
                 }
                 .role-icon { font-size: 1.5rem; }
                 .role-label { font-size: 0.85rem; font-weight: 600; }
                 .role-details {
-                    background: rgba(0,0,0,0.2);
+                    background: var(--light, #F8FAFC);
                     padding: 1.25rem;
                     border-radius: 16px;
                     margin-bottom: 1.5rem;
-                    border: 1px solid rgba(255,255,255,0.05);
+                    border: 1px solid var(--card-gray, #E5E7EB);
                 }
                 .input-row {
                     display: grid;
@@ -595,13 +626,13 @@ export const PlayerProfileSetup = ({ user, initialData, onComplete, onSkip }) =>
                 .skip-btn, .back-btn {
                     background: transparent;
                     border: none;
-                    color: var(--text-secondary);
+                    color: var(--text-secondary, #64748B);
                     font-size: 0.85rem;
                     padding: 8px;
                     cursor: pointer;
                     text-decoration: underline;
                 }
-                .skip-btn:hover, .back-btn:hover { color: white; }
+                .skip-btn:hover, .back-btn:hover { color: var(--text-primary, #111827); }
                 .fade-in {
                     animation: fadeIn 0.4s ease-out;
                 }

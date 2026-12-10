@@ -809,6 +809,27 @@ export const matchesDB = {
                 }
             }
 
+            // Keep parent tournament fixture status & matchId in sync when match starts or completes
+            if (!skipSync && match.tournamentId && match.fixtureId && ['LIVE', 'COMPLETED'].includes(match.status)) {
+                try {
+                    const tournament = await db.get('tournaments', match.tournamentId);
+                    if (writeEpoch === scopeEpoch && tournament && Array.isArray(tournament.fixtures)) {
+                        let changed = false;
+                        const nextFixtures = tournament.fixtures.map(fixture => {
+                            if (fixture?.id !== match.fixtureId) return fixture;
+                            if (fixture.status === match.status && fixture.matchId === match.id) return fixture;
+                            changed = true;
+                            return { ...fixture, status: match.status, matchId: match.id };
+                        });
+                        if (changed) {
+                            await tournamentsDB.save({ ...tournament, fixtures: nextFixtures });
+                        }
+                    }
+                } catch {
+                    // Best-effort fixture status sync
+                }
+            }
+
             // Mirroring: Sync to cloud
             if (!skipSync) {
                 syncMatch(match).then((synced) => {

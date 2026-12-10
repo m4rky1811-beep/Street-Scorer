@@ -1,5 +1,41 @@
 import React, { useEffect, useId, useState } from 'react';
 
+export const StreetScorerLogoMark = ({ size = 22 }) => {
+    const uid = useId();
+    const topGradId = `ss-logo-top-${uid}`;
+    const bottomGradId = `ss-logo-bottom-${uid}`;
+    return (
+        <svg
+            width={size}
+            height={size}
+            viewBox="0 0 32 32"
+            fill="none"
+            aria-hidden="true"
+            style={{ flexShrink: 0, display: 'block' }}
+        >
+            <defs>
+                <linearGradient id={topGradId} x1="0%" y1="0%" x2="100%" y2="100%">
+                    <stop offset="0%" stopColor="#9EF935" />
+                    <stop offset="55%" stopColor="#39FF14" />
+                    <stop offset="100%" stopColor="#16A34A" />
+                </linearGradient>
+                <linearGradient id={bottomGradId} x1="0%" y1="0%" x2="100%" y2="100%">
+                    <stop offset="0%" stopColor="#15803D" />
+                    <stop offset="100%" stopColor="#16803D" />
+                </linearGradient>
+            </defs>
+            <path
+                d="M7 26H19.5C23.5 26 25.8 23.8 26.4 20.6C27 17.6 25.2 15.2 21.8 14.8L15.2 14L13.5 18.1L19.6 18.9C21.4 19.1 21.9 20.1 21.6 21.2C21.3 22.2 20.3 22.6 18.8 22.6H8.4Z"
+                fill={`url(#${bottomGradId})`}
+            />
+            <path
+                d="M25 6H12.5C8.5 6 6.2 8.2 5.6 11.4C5 14.4 6.8 16.8 10.2 17.2L18.8 18.2L20.5 14.1L12.4 13.1C10.6 12.9 10.1 11.9 10.4 10.8C10.7 9.8 11.7 9.4 13.2 9.4H23.6Z"
+                fill={`url(#${topGradId})`}
+            />
+        </svg>
+    );
+};
+
 export const Button = ({ children, onClick, variant = 'primary', className = '', ...props }) => {
     const baseClass = variant === 'primary' ? 'btn-primary' : 'btn-secondary';
     return (

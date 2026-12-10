@@ -75,6 +75,23 @@ export const getMatchPlayerIds = (match) => {
     return Array.from(ids);
 };
 
+export const playerParticipatedInMatch = (match, playerId) => {
+    if (!match || !playerId) return false;
+    return (match.innings || []).some(innings => {
+        const batted = (innings.battingStats || []).some(stat =>
+            stat.id === playerId && (Number(stat.balls) > 0 || Number(stat.runs) > 0 || stat.dismissed)
+        ) || innings.strikerId === playerId || innings.nonStrikerId === playerId;
+        const bowled = (innings.bowlingStats || []).some(stat =>
+            stat.id === playerId && (Number(stat.overs) > 0 || Number(stat.totalBalls) > 0 || Number(stat.wickets) > 0)
+        ) || innings.currentBowlerId === playerId;
+        const fielded = (innings.balls || []).some(ball =>
+            ball.strikerId === playerId || ball.bowlerId === playerId ||
+            ball.fielderId === playerId || ball.assistId === playerId
+        );
+        return batted || bowled || fielded;
+    });
+};
+
 const calculateBadges = (stats, existingBadges) => {
     const badgeSet = new Set(existingBadges);
     const { batting, bowling } = stats;

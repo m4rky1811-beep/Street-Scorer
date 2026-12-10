@@ -122,10 +122,10 @@ export const MatchSummary = ({ match, onHome, onViewScorecard, onDownloadScoreca
                                 <h3 style={{ margin: 0, fontSize: '1.25rem', fontWeight: '900', letterSpacing: '-0.5px' }}>{team.name}</h3>
                             </div>
                             <div style={{ textAlign: 'right' }}>
-                                <div style={{ fontSize: '1.6rem', fontWeight: '900', color: '#0f1113' }}>
+                                <div style={{ fontSize: '1.6rem', fontWeight: '900', color: 'var(--text-primary)' }}>
                                     {inn.totalRuns}<span style={{ color: 'var(--accent)', fontSize: '1.1rem' }}>/{inn.totalWickets}</span>
                                 </div>
-                                <div style={{ fontSize: '0.75rem', color: '#475569', fontWeight: '600' }}>
+                                <div style={{ fontSize: '0.75rem', color: 'var(--text-secondary)', fontWeight: '600' }}>
                                     {Math.floor(inn.totalBalls / 6)}.{inn.totalBalls % 6} Overs
                                 </div>
                             </div>
@@ -138,14 +138,14 @@ export const MatchSummary = ({ match, onHome, onViewScorecard, onDownloadScoreca
                 {onBackToTournament && (
                     <Button
                         onClick={onBackToTournament}
-                        style={{ padding: '1.2rem', fontSize: '1.1rem', background: 'var(--primary)', border: 'none' }}
+                        style={{ padding: '1.2rem', fontSize: '1.1rem', background: 'var(--primary)', color: '#FFFFFF', border: 'none' }}
                     >
                         🏆 Back to Tournament
                     </Button>
                 )}
                 <Button
                     onClick={onDownloadScorecard}
-                    style={{ padding: '1.2rem', fontSize: '1.1rem', background: 'var(--success)', border: 'none' }}
+                    style={{ padding: '1.2rem', fontSize: '1.1rem', background: 'var(--success)', color: '#FFFFFF', border: 'none' }}
                 >
                     📥 Download Scorecard (PDF)
                 </Button>

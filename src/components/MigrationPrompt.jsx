@@ -105,7 +105,7 @@ export const MigrationPrompt = ({ user, userProfile, onComplete }) => {
                     <Button
                         onClick={handleLinkData}
                         disabled={isMigrating}
-                        style={{ backgroundColor: 'var(--primary)', padding: '16px', fontWeight: 'bold' }}
+                        style={{ padding: '16px', fontWeight: 'bold' }}
                     >
                         {isMigrating ? 'Linking My Data...' : 'Yes, Link My Data'}
                     </Button>

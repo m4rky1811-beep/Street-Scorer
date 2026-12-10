@@ -18,10 +18,11 @@ import { JoinTeam } from './pages/JoinTeam';
 import { SignIn } from './pages/SignIn';
 import { AppTour } from './components/AppTour';
 import { MigrationPrompt } from './components/MigrationPrompt';
-import { ConfirmDialog } from './components/Common';
+import { ConfirmDialog, StreetScorerLogoMark } from './components/Common';
 import { useToast } from './components/Feedback';
 import { SideMenu } from './components/SideMenu';
 import { matchesDB, playersDB, teamsDB, tournamentsDB, mergeUserData, initDB, setDatabaseScope, recoverLegacyAccountData, getGuestUnlinkedData } from './utils/db';
+import { playerParticipatedInMatch } from './utils/playerStats';
 import { subscribeToAuthChanges } from './utils/authService';
 import { pullUserData, fetchMatchById, fetchPublicTournaments } from './utils/syncService';
 import { initSyncQueue, processSyncQueue } from './utils/syncQueue';
@@ -406,19 +407,7 @@ function App() {
             if (match.status !== 'COMPLETED') return false;
             if (!user) return !match.ownerUid;
             if (!playerId) return false;
-            return (match.innings || []).some(innings => {
-              const batted = (innings.battingStats || []).some(stat =>
-                stat.id === playerId && (Number(stat.balls) > 0 || Number(stat.runs) > 0 || stat.dismissed)
-              ) || innings.strikerId === playerId || innings.nonStrikerId === playerId;
-              const bowled = (innings.bowlingStats || []).some(stat =>
-                stat.id === playerId && (Number(stat.overs) > 0 || Number(stat.totalBalls) > 0 || Number(stat.wickets) > 0)
-              ) || innings.currentBowlerId === playerId;
-              const fielded = (innings.balls || []).some(ball =>
-                ball.strikerId === playerId || ball.bowlerId === playerId ||
-                ball.fielderId === playerId || ball.assistId === playerId
-              );
-              return batted || bowled || fielded;
-            });
+            return playerParticipatedInMatch(match, playerId);
           })
           .sort((a, b) => new Date(b.date) - new Date(a.date))
           .slice(0, 3);
@@ -431,7 +420,7 @@ function App() {
     return () => {
       mounted = false;
     };
-  }, [authReady, dbScopeKey, user, userProfile]);
+  }, [authReady, dbScopeKey, user, userProfile, currentScreen]);
 
   useEffect(() => {
     if (!authReady || !pendingSharedMatchId) return;
@@ -1219,7 +1208,7 @@ function App() {
             </svg>
           </button>
           <h1 className="logo" onClick={() => setCurrentScreen('welcome')} style={{ cursor: 'pointer', display: 'flex', alignItems: 'center', gap: '8px' }}>
-            <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"><path d="m3 9 9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"></path><polyline points="9 22 9 12 15 12 15 22"></polyline></svg>
+            <StreetScorerLogoMark size={24} />
             <div>Street<span>Scorer</span></div>
           </h1>
         </div>

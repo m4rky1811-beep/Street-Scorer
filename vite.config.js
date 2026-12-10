@@ -12,8 +12,8 @@ export default defineConfig({
         name: 'StreetScorer',
         short_name: 'StScorer',
         description: 'Mobile-first Cricket Scoring App',
-        theme_color: '#1a1a1a',
-        background_color: '#1a1a1a',
+        theme_color: '#FFFFFF',
+        background_color: '#F8FAFC',
         display: 'standalone',
         orientation: 'portrait',
         icons: [

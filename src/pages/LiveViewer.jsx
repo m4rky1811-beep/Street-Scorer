@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useMemo } from 'react';
 import { db } from '../firebase';
 import { doc, onSnapshot, collection, query, where } from 'firebase/firestore';
-import { EmptyState, Button } from '../components/Common';
+import { EmptyState, Button, StreetScorerLogoMark } from '../components/Common';
 
 // Viewer Components
 import { ViewerNavigation } from '../components/viewer/ViewerNavigation';
@@ -300,7 +300,8 @@ export const LiveViewer = ({ tournamentId, matchId = null, initialMatchId = null
     return (
         <div className={`lv2-standalone ${isStandaloneMatch ? 'is-standalone' : ''}`}>
             <header className="main-header lv2-standalone-header">
-                <div className="logo" onClick={onHome} style={{ cursor: 'pointer' }}>
+                <div className="logo" onClick={onHome} style={{ cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: '6px' }}>
+                    <StreetScorerLogoMark size={22} />
                     <span className="logo-street">Street</span>
                     <span className="logo-scorer">Scorer</span>
                     <span className="lv2-brand-live">LIVE</span>
