@@ -8,6 +8,7 @@ import { generateId, formatStageLabel } from '../utils/utils';
 import { ConfirmDialog, StreetScorerLogoMark } from './Common';
 import { AchievementCategoryIcon, AchievementBadgeIcon, AchievementTrailingIcon } from './AchievementIcons';
 import { useToast } from './Feedback';
+import { LEGAL_EMAIL } from '../utils/legalConstants';
 
 const APP_VERSION = import.meta.env.VITE_APP_VERSION || '1.0.3';
 
@@ -2040,7 +2041,7 @@ export const SideMenu = ({
             <div className="side-modal-body">
               <div style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
                 <a
-                  href="mailto:support@streetscorer.com"
+                  href={`mailto:${LEGAL_EMAIL}`}
                   style={{ textDecoration: 'none', color: 'inherit' }}
                   className="glass-card"
                 >
@@ -2048,24 +2049,10 @@ export const SideMenu = ({
                     <span style={{ fontSize: '1.5rem' }}>✉️</span>
                     <div>
                       <div style={{ fontWeight: 'bold' }}>Email Support</div>
-                      <div style={{ fontSize: '0.8rem', color: '#94a3b8' }}>support@streetscorer.com</div>
+                      <div style={{ fontSize: '0.8rem', color: '#94a3b8' }}>{LEGAL_EMAIL}</div>
                     </div>
                   </div>
                 </a>
-
-                <div
-                  className="glass-card"
-                  style={{ padding: '14px', display: 'flex', alignItems: 'center', gap: '12px', cursor: 'pointer' }}
-                  onClick={() => {
-                    window.open('https://api.whatsapp.com/send?text=Hi%20Street%20Scorer%20Team!%20I%20have%20a%20question.', '_blank');
-                  }}
-                >
-                  <span style={{ fontSize: '1.5rem' }}>💬</span>
-                  <div>
-                    <div style={{ fontWeight: 'bold' }}>WhatsApp Community & Helpdesk</div>
-                    <div style={{ fontSize: '0.8rem', color: '#94a3b8' }}>Chat directly with match admins</div>
-                  </div>
-                </div>
               </div>
             </div>
           </div>
