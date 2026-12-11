@@ -4063,10 +4063,17 @@ button:disabled {
   border-radius: 24px;
   padding: 1.25rem;
   background:
-    radial-gradient(circle at top right, rgba(37, 99, 235, 0.2), transparent 60%),
-    linear-gradient(180deg, rgba(5, 5, 8, 0.8), rgba(5, 10, 18, 0.95));
-  border: 1px solid rgba(255, 255, 255, 0.08);
-  box-shadow: 0 20px 45px rgba(0, 0, 0, 0.45);
+    radial-gradient(circle at top right, rgba(22, 128, 61, 0.08), transparent 60%),
+    linear-gradient(180deg, var(--card-bg, #FFFFFF), var(--selected-bg, #EAFCE8));
+  border: 1px solid var(--card-gray, #E5E7EB);
+  box-shadow: var(--shadow-card, 0 8px 24px rgba(15, 23, 42, 0.06));
+}
+
+:root[data-theme="dark"] .player-profile-hero {
+  background:
+    radial-gradient(circle at top right, rgba(34, 197, 94, 0.16), transparent 60%),
+    linear-gradient(180deg, var(--card-bg, #111827), var(--surface, #0F172A));
+  border-color: var(--border-subtle, rgba(148, 163, 184, 0.18));
 }
 
 .player-profile-top-bar {
@@ -4080,9 +4087,9 @@ button:disabled {
   width: 42px;
   height: 42px;
   border-radius: 999px;
-  border: 1px solid rgba(255, 255, 255, 0.2);
-  background: rgba(255, 255, 255, 0.04);
-  color: white;
+  border: 1px solid var(--card-gray, #E5E7EB);
+  background: var(--card-bg, #FFFFFF);
+  color: var(--text-primary, #111827);
   font-size: 1.1rem;
   display: inline-flex;
   align-items: center;
@@ -4101,7 +4108,8 @@ button:disabled {
   width: 92px;
   height: 92px;
   border-radius: 50%;
-  background: rgba(255, 255, 255, 0.06);
+  background: var(--selected-bg, #EAFCE8);
+  border: 2px solid rgba(22, 128, 61, 0.25);
   display: flex;
   align-items: center;
   justify-content: center;
@@ -4118,8 +4126,8 @@ button:disabled {
   width: 88px;
   height: 88px;
   border-radius: 50%;
-  background: linear-gradient(135deg, #2dd4bf, #14b8a6);
-  color: #0f172a;
+  background: linear-gradient(135deg, var(--primary, #16803D), #22C55E);
+  color: #FFFFFF;
   font-size: 2rem;
   font-weight: 800;
   display: flex;
@@ -4129,20 +4137,21 @@ button:disabled {
 
 .player-profile-role {
   font-size: 0.75rem;
+  font-weight: 700;
   letter-spacing: 0.2em;
   text-transform: uppercase;
-  color: var(--stadium-highlight);
+  color: var(--selected-text, #15803D);
 }
 
 .player-profile-hero-body h2 {
   margin: 0.2rem 0 0;
   font-size: 2rem;
-  color: #f8fafc;
+  color: var(--text-primary, #111827);
 }
 
 .player-profile-location {
   margin: 0;
-  color: #cbd5e1;
+  color: var(--text-secondary, #64748B);
   font-size: 0.85rem;
   letter-spacing: 0.1em;
 }
@@ -4170,37 +4179,37 @@ button:disabled {
 
 .player-profile-stat-card {
   border-radius: 20px;
-  border: 1px solid rgba(255, 255, 255, 0.08);
+  border: 1px solid var(--card-gray, #E5E7EB);
   padding: 1rem;
-  background: rgba(15, 23, 42, 0.7);
+  background: var(--card-bg, #FFFFFF);
   text-align: center;
-  box-shadow: inset 0 0 20px rgba(255, 255, 255, 0.04);
+  box-shadow: var(--shadow-card, 0 8px 24px rgba(15, 23, 42, 0.06));
 }
 
 .player-profile-stat-value {
   font-size: 1.8rem;
   font-weight: 800;
-  color: #f8fafc;
+  color: var(--text-primary, #111827);
 }
 
 .player-profile-stat-label {
   margin-top: 0.35rem;
   font-size: 0.75rem;
   letter-spacing: 0.2em;
-  color: #cbd5e1;
+  color: var(--text-secondary, #64748B);
 }
 
 .player-profile-section {
-  background: rgba(15, 15, 20, 0.9);
+  background: var(--card-bg, #FFFFFF);
   border-radius: 20px;
-  border: 1px solid rgba(255, 255, 255, 0.06);
+  border: 1px solid var(--card-gray, #E5E7EB);
   padding: 1rem 1.1rem;
-  box-shadow: 0 16px 30px rgba(0, 0, 0, 0.35);
-  color: #f8fafc;
+  box-shadow: var(--shadow-card, 0 8px 24px rgba(15, 23, 42, 0.06));
+  color: var(--text-primary, #111827);
 }
 
 .player-profile-section-heading h3 {
-  color: #f8fafc;
+  color: var(--text-primary, #111827);
 }
 
 .player-profile-section-heading {
@@ -4217,8 +4226,8 @@ button:disabled {
 }
 
 .player-profile-recent-card {
-  background: rgba(255, 255, 255, 0.02);
-  border: 1px solid rgba(255, 255, 255, 0.06);
+  background: var(--surface-subtle, var(--light, #F8FAFC));
+  border: 1px solid var(--card-gray, #E5E7EB);
   border-radius: 16px;
   padding: 0.95rem 1rem;
   display: flex;
@@ -4235,30 +4244,30 @@ button:disabled {
 .recent-score {
   font-size: 1.8rem;
   font-weight: 800;
-  color: #f8fafc;
+  color: var(--text-primary, #111827);
 }
 
 .recent-score-sub {
   font-size: 0.8rem;
-  color: #cbd5e1;
+  color: var(--text-secondary, #64748B);
   letter-spacing: 0.2em;
 }
 
 .recent-detail {
   font-size: 0.9rem;
-  color: #cbd5e1;
+  color: var(--text-secondary, #64748B);
 }
 
 .recent-meta {
   display: flex;
   justify-content: space-between;
   font-size: 0.8rem;
-  color: #cbd5e1;
+  color: var(--text-secondary, #64748B);
 }
 
 .recent-note {
   font-size: 0.75rem;
-  color: #cbd5e1;
+  color: var(--text-secondary, #64748B);
   text-transform: uppercase;
   letter-spacing: 0.15em;
 }
@@ -4274,21 +4283,25 @@ button:disabled {
 }
 
 .recent-result-win {
-  background: rgba(16, 185, 129, 0.15);
-  color: #10B981;
-  border: 1px solid rgba(16, 185, 129, 0.4);
+  background: var(--selected-bg, #EAFCE8);
+  color: var(--selected-text, #15803D);
+  border: 1px solid rgba(22, 128, 61, 0.35);
 }
 
 .recent-result-loss {
-  background: rgba(239, 68, 68, 0.15);
+  background: rgba(239, 68, 68, 0.12);
   color: var(--error);
-  border: 1px solid rgba(239, 68, 68, 0.4);
+  border: 1px solid rgba(239, 68, 68, 0.35);
 }
 
 .recent-result-other {
   background: rgba(59, 130, 246, 0.12);
+  color: #1D4ED8;
+  border: 1px solid rgba(59, 130, 246, 0.35);
+}
+
+:root[data-theme="dark"] .recent-result-other {
   color: #60a5fa;
-  border: 1px solid rgba(96, 165, 250, 0.4);
 }
 
 .player-profile-bio-grid {
@@ -4298,28 +4311,28 @@ button:disabled {
 }
 
 .player-profile-bio-grid div {
-  padding: 0.75rem 0.5rem;
+  padding: 0.75rem 0.75rem;
   border-radius: 12px;
-  background: rgba(255, 255, 255, 0.02);
-  border: 1px solid rgba(255, 255, 255, 0.06);
+  background: var(--surface-subtle, var(--light, #F8FAFC));
+  border: 1px solid var(--card-gray, #E5E7EB);
 }
 
 .player-profile-bio-grid span {
   display: block;
   font-size: 0.7rem;
-  color: #cbd5e1;
+  color: var(--text-secondary, #64748B);
   letter-spacing: 0.2em;
   margin-bottom: 0.25rem;
 }
 
 .player-profile-bio-grid strong {
   font-size: 0.9rem;
-  color: #f8fafc;
+  color: var(--text-primary, #111827);
 }
 
 .player-profile-description {
   margin-top: 1rem;
-  color: rgba(255, 255, 255, 0.85);
+  color: var(--text-secondary, #64748B);
   font-size: 0.9rem;
   line-height: 1.6;
 }
@@ -4327,10 +4340,10 @@ button:disabled {
 .player-profile-empty {
   padding: 1.25rem;
   border-radius: 16px;
-  background: rgba(255, 255, 255, 0.02);
-  border: 1px dashed rgba(255, 255, 255, 0.2);
+  background: var(--surface-subtle, var(--light, #F8FAFC));
+  border: 1px dashed var(--card-gray, #E5E7EB);
   text-align: center;
-  color: #cbd5e1;
+  color: var(--text-secondary, #64748B);
 }
 
 @media (max-width: 720px) {

@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, Suspense } from 'react';
 import './SideMenu.css';
 import { groundsDB, matchesDB, playersDB, teamsDB, tournamentsDB, getScopeEpoch } from '../utils/db';
 import { fetchPublicGrounds, fetchPublicMatches, fetchPublicPlayersByIds } from '../utils/syncService';
@@ -8,6 +8,60 @@ import { generateId, formatStageLabel } from '../utils/utils';
 import { ConfirmDialog, StreetScorerLogoMark } from './Common';
 import { AchievementCategoryIcon, AchievementBadgeIcon, AchievementTrailingIcon } from './AchievementIcons';
 import { useToast } from './Feedback';
+
+const APP_VERSION = import.meta.env.VITE_APP_VERSION || '1.0.3';
+
+const AboutModal = React.lazy(() =>
+  import('./AboutModal').then((module) => ({ default: module.AboutModal }))
+);
+const CricketRulesModal = React.lazy(() =>
+  import('./CricketRulesModal').then((module) => ({ default: module.CricketRulesModal }))
+);
+const PrivacyPolicyModal = React.lazy(() =>
+  import('./PrivacyPolicyModal').then((module) => ({ default: module.PrivacyPolicyModal }))
+);
+const TermsOfServiceModal = React.lazy(() =>
+  import('./TermsOfServiceModal').then((module) => ({ default: module.TermsOfServiceModal }))
+);
+
+class ModalErrorBoundary extends React.Component {
+  constructor(props) {
+    super(props);
+    this.state = { hasError: false };
+  }
+
+  static getDerivedStateFromError() {
+    return { hasError: true };
+  }
+
+  render() {
+    if (this.state.hasError) {
+      return (
+        <div className="side-modal-overlay" onClick={this.props.onClose}>
+          <div className="side-modal-card" onClick={(e) => e.stopPropagation()} role="alertdialog" aria-modal="true">
+            <div className="side-modal-header">
+              <h3>Unable to Open Section</h3>
+              <button type="button" className="side-modal-close" onClick={this.props.onClose}>Close</button>
+            </div>
+            <div className="side-modal-body">
+              <div className="about-feedback-status error">
+                This screen could not be loaded right now. Please try again.
+              </div>
+              <button
+                type="button"
+                className="about-action-btn primary"
+                onClick={() => this.setState({ hasError: false })}
+              >
+                Retry
+              </button>
+            </div>
+          </div>
+        </div>
+      );
+    }
+    return this.props.children;
+  }
+}
 
 const ChevronRight = () => (
   <span className="side-menu-chevron">
@@ -61,7 +115,8 @@ export const SideMenu = ({
   onSearchActionHandled
 }) => {
   const { showToast: showGlobalToast } = useToast();
-  const [activeModal, setActiveModal] = useState(null); // 'pro', 'schedule', 'leaderboards', 'achievements', 'grounds', 'records', 'store', 'contact', 'rate'
+  const [activeModal, setActiveModal] = useState(null); // 'pro', 'schedule', 'leaderboards', 'achievements', 'grounds', 'records', 'store', 'contact', 'rate', 'about', 'privacy', 'terms'
+  const [legalReturnModal, setLegalReturnModal] = useState(null);
   const [isMoreExpanded, setIsMoreExpanded] = useState(false);
   const [toastMessage, setToastMessage] = useState(null);
   const [rating, setRating] = useState(5);
@@ -934,20 +989,20 @@ export const SideMenu = ({
         setIsMoreExpanded(!isMoreExpanded);
         break;
       case 'about':
-        onClose();
-        showToast('Street Scorer v1.3.0 (Cricket Pro Edition)');
+        setLegalReturnModal(null);
+        setActiveModal('about');
         break;
       case 'rules':
-        onClose();
-        showToast('Cricket Rules & Over Regulations Loaded');
+        setLegalReturnModal(null);
+        setActiveModal('rules');
         break;
       case 'privacy':
-        onClose();
-        showToast('Privacy Policy: All match data stored locally & synced securely.');
+        setLegalReturnModal(null);
+        setActiveModal('privacy');
         break;
       case 'terms':
-        onClose();
-        showToast('Terms of Service: Free for all street & club cricketers.');
+        setLegalReturnModal(null);
+        setActiveModal('terms');
         break;
       default:
         break;
@@ -960,13 +1015,13 @@ export const SideMenu = ({
   });
 
   useEffect(() => {
-    if (!searchAction || !isOpen) return undefined;
+    if (!searchAction) return undefined;
     const timer = setTimeout(() => {
       handleItemClickRef.current(searchAction);
       onSearchActionHandled?.();
     }, 0);
     return () => clearTimeout(timer);
-  }, [searchAction, isOpen, onSearchActionHandled]);
+  }, [searchAction, onSearchActionHandled]);
 
   useEffect(() => {
     let cancelled = false;
@@ -1248,26 +1303,6 @@ export const SideMenu = ({
             <ChevronRight />
           </button>
 
-          {/* 12. Statistics & Records - Sky Blue / Royal Blue Open Book */}
-          <button
-            type="button"
-            className="side-menu-item"
-            onClick={() => handleItemClick('records')}
-          >
-            <div className="side-menu-icon" style={{ color: '#111827' }}>
-              <svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-                <path d="M2 3h6a4 4 0 0 1 4 4v14a3 3 0 0 0-3-3H2z"></path>
-                <path d="M22 3h-6a4 4 0 0 0-4 4v14a3 3 0 0 1 3-3h7z"></path>
-              </svg>
-            </div>
-            <div className="side-menu-content">
-              <div className="side-menu-title">Statistics & Records</div>
-            </div>
-            <ChevronRight />
-          </button>
-
-          <div className="side-menu-divider" />
-
           <div className="side-menu-divider" />
 
           {/* 14. Contact Us - Teal Phone */}
@@ -1379,40 +1414,28 @@ export const SideMenu = ({
               <button
                 type="button"
                 className="side-menu-subitem"
-                onClick={() => {
-                  onClose();
-                  showToast('Street Scorer v1.3.0 (Cricket Pro Edition)');
-                }}
+                onClick={() => handleItemClick('about')}
               >
-                ℹ️ About Street Scorer v1.3.0
+                ℹ️ About Street Scorer v{APP_VERSION}
               </button>
               <button
                 type="button"
                 className="side-menu-subitem"
-                onClick={() => {
-                  onClose();
-                  showToast('Cricket Rules & Over Regulations Loaded');
-                }}
+                onClick={() => handleItemClick('rules')}
               >
                 📜 Cricket Rules & Laws
               </button>
               <button
                 type="button"
                 className="side-menu-subitem"
-                onClick={() => {
-                  onClose();
-                  showToast('Privacy Policy: All match data stored locally & synced securely.');
-                }}
+                onClick={() => handleItemClick('privacy')}
               >
                 🔒 Privacy Policy
               </button>
               <button
                 type="button"
                 className="side-menu-subitem"
-                onClick={() => {
-                  onClose();
-                  showToast('Terms of Service: Free for all street & club cricketers.');
-                }}
+                onClick={() => handleItemClick('terms')}
               >
                 📄 Terms of Service
               </button>
@@ -1828,7 +1851,7 @@ export const SideMenu = ({
                   </select>
                 </label>
                 <label style={{ display: 'grid', gap: 6, color: '#64748B', fontSize: '.8rem' }}>
-                  Pitchનો પ્રકાર *
+                  Pitch type *
                   <select aria-label="Pitch type" value={groundForm.pitchType} onChange={event => setGroundForm(current => ({ ...current, pitchType: event.target.value }))} required style={groundInputStyle}>
                     <option value="" disabled>Select pitch type</option>
                     <option value="Cement Pitch">Cement Pitch</option>
@@ -2117,6 +2140,98 @@ export const SideMenu = ({
             </div>
           </div>
         </div>
+      )}
+
+      {(activeModal === 'about' || activeModal === 'rules' || activeModal === 'privacy' || activeModal === 'terms') && (
+        <ModalErrorBoundary
+          key={activeModal}
+          onClose={() => {
+            setLegalReturnModal(null);
+            setActiveModal(null);
+          }}
+        >
+          <Suspense
+            fallback={(
+              <div className="side-modal-overlay" onClick={() => setActiveModal(null)}>
+                <div className="side-modal-card" onClick={(e) => e.stopPropagation()}>
+                  <div className="side-modal-header">
+                    <h3>Loading...</h3>
+                    <button type="button" className="side-modal-close" onClick={() => setActiveModal(null)}>Close</button>
+                  </div>
+                  <div className="side-modal-body" style={{ textAlign: 'center', color: 'var(--text-secondary)' }}>
+                    Loading section...
+                  </div>
+                </div>
+              </div>
+            )}
+          >
+            {activeModal === 'about' && (
+              <AboutModal
+                onClose={() => {
+                  setLegalReturnModal(null);
+                  setActiveModal(null);
+                }}
+                onOpenRules={() => {
+                  setLegalReturnModal('about');
+                  setActiveModal('rules');
+                }}
+                onOpenPrivacy={() => {
+                  setLegalReturnModal('about');
+                  setActiveModal('privacy');
+                }}
+                onOpenTerms={() => {
+                  setLegalReturnModal('about');
+                  setActiveModal('terms');
+                }}
+              />
+            )}
+            {activeModal === 'rules' && (
+              <CricketRulesModal
+                onBack={() => {
+                  const target = legalReturnModal === 'about' ? 'about' : null;
+                  setLegalReturnModal(null);
+                  setActiveModal(target);
+                }}
+                onClose={() => {
+                  setLegalReturnModal(null);
+                  setActiveModal(null);
+                }}
+              />
+            )}
+            {activeModal === 'privacy' && (
+              <PrivacyPolicyModal
+                onBack={
+                  legalReturnModal === 'about'
+                    ? () => {
+                        setLegalReturnModal(null);
+                        setActiveModal('about');
+                      }
+                    : undefined
+                }
+                onClose={() => {
+                  setLegalReturnModal(null);
+                  setActiveModal(null);
+                }}
+              />
+            )}
+            {activeModal === 'terms' && (
+              <TermsOfServiceModal
+                onBack={
+                  legalReturnModal === 'about'
+                    ? () => {
+                        setLegalReturnModal(null);
+                        setActiveModal('about');
+                      }
+                    : undefined
+                }
+                onClose={() => {
+                  setLegalReturnModal(null);
+                  setActiveModal(null);
+                }}
+              />
+            )}
+          </Suspense>
+        </ModalErrorBoundary>
       )}
 
       <ConfirmDialog
