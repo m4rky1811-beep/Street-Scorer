@@ -50,8 +50,6 @@ export const LegalModalShell = ({ title, titleId, onClose, onBack, children }) =
       </div>
       <div className="side-modal-body" style={{ gap: '12px' }}>
         <div style={legalStyles.infoCard}>
-          <div><strong style={legalStyles.label}>Effective Date:</strong> 10 December 2026</div>
-          <div><strong style={legalStyles.label}>Last Updated:</strong> 10 December 2026</div>
           <div><strong style={legalStyles.label}>App Name:</strong> Street Scorer</div>
           <div><strong style={legalStyles.label}>Developer:</strong> Independent Developer</div>
           <div><strong style={legalStyles.label}>Contact Email:</strong> <LegalEmailLink /></div>
