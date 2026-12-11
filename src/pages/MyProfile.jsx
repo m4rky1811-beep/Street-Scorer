@@ -1,6 +1,8 @@
 import React, { useEffect, useState, useCallback } from 'react';
 import { EmptyState, Button } from '../components/Common';
-import { playersDB, teamsDB } from '../utils/db';
+import { playersDB, teamsDB, matchesDB } from '../utils/db';
+import { fetchPublicMatches } from '../utils/syncService';
+import { computeCareerStatsFromMatches } from '../utils/playerStats';
 
 const formatRole = (profile = {}) => {
     const { playerType, battingStyle, bowlingStyle } = profile;
@@ -53,10 +55,51 @@ export const MyProfile = ({ user, userProfile, onBack, onEdit }) => {
             }
 
             const player = await playersDB.resolveForUser(user, userProfile);
-            setLinkedPlayer(player || null);
 
             if (player?.id) {
-                const allTeams = await teamsDB.getAll();
+                const [allTeams, localMatches, cloudMatches] = await Promise.all([
+                    teamsDB.getAll(),
+                    matchesDB.getAll().catch(() => []),
+                    fetchPublicMatches().catch(() => null)
+                ]);
+                const cloudFetchSucceeded = Array.isArray(cloudMatches);
+                let effectivePlayer = player;
+
+                if (cloudFetchSucceeded) {
+                    const mergedMap = new Map();
+                    cloudMatches.forEach(m => {
+                        if (m?.id) mergedMap.set(m.id, m);
+                    });
+                    (localMatches || []).forEach(m => {
+                        if (m?.id) mergedMap.set(m.id, m);
+                    });
+
+                    const { stats, badges } = computeCareerStatsFromMatches(
+                        Array.from(mergedMap.values()),
+                        player.id,
+                        player.badges || []
+                    );
+                    effectivePlayer = { ...player, stats, badges };
+                    playersDB.save({ ...effectivePlayer, isDirty: 0 }, true).catch(() => { });
+                } else {
+                    const hasCachedStats = Boolean(
+                        player?.stats && (
+                            Number(player.stats.matches) > 0 ||
+                            Number(player.stats.batting?.innings) > 0 ||
+                            Number(player.stats.bowling?.innings) > 0
+                        )
+                    );
+                    if (!hasCachedStats && (localMatches || []).length > 0) {
+                        const { stats, badges } = computeCareerStatsFromMatches(
+                            localMatches,
+                            player.id,
+                            player.badges || []
+                        );
+                        effectivePlayer = { ...player, stats, badges };
+                    }
+                }
+                setLinkedPlayer(effectivePlayer);
+
                 const linkedTeams = (allTeams || []).filter(team =>
                     (team.players || []).some(playerRef => {
                         const playerId = typeof playerRef === 'string' ? playerRef : playerRef?.id;
@@ -65,6 +108,7 @@ export const MyProfile = ({ user, userProfile, onBack, onEdit }) => {
                 );
                 setTeams(linkedTeams);
             } else {
+                setLinkedPlayer(player || null);
                 setTeams([]);
             }
         } catch (error) {
@@ -112,7 +156,7 @@ export const MyProfile = ({ user, userProfile, onBack, onEdit }) => {
     const locationLabel = userProfile?.city ? userProfile.city.toUpperCase() : 'PLAYER PROFILE';
     const heroImage = userProfile?.profilePhotoUrl || user?.photoURL || '';
     const aboutText = userProfile?.about || `${profileName} plays as a ${formatRole(userProfile).toLowerCase()}. Match history and career stats are linked using the mobile number saved in profile details.`;
-    const careerMatches = Math.max(batting.innings, bowling.innings);
+    const careerMatches = linkedPlayer?.stats?.matches ?? Math.max(batting.innings, bowling.innings);
     const tabs = [
         { id: 'bio', label: 'Bio' },
         { id: 'batting', label: 'Batting' },

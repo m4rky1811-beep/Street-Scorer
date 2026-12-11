@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useCallback } from 'react';
 import { matchesDB, playersDB, teamsDB, tournamentsDB, groundsDB, getScopeEpoch } from '../utils/db';
 import { playerParticipatedInMatch } from '../utils/playerStats';
+import { fetchPublicMatchesByPlayerId, extractMatchParticipantIds } from '../utils/syncService';
 import { EmptyState, ConfirmDialog } from '../components/Common';
 import { useToast } from '../components/Feedback';
 
@@ -131,7 +132,7 @@ const buildShareLink = (match) => {
     }
 };
 
-export const History = ({ onSelectMatch, user, userProfile, viewMode = 'area' }) => {
+export const History = ({ onSelectMatch, user, userProfile, viewMode = 'area', targetPlayerId = null, onBack = null }) => {
     const [matches, setMatches] = useState([]);
     const [activeTab, setActiveTab] = useState('LIVE');
     const [areaCity, setAreaCity] = useState(userProfile?.city || '');
@@ -147,10 +148,20 @@ export const History = ({ onSelectMatch, user, userProfile, viewMode = 'area' })
         const fetchEpoch = getScopeEpoch();
         setLoading(true);
         try {
-            const [allMatches, tournaments, grounds, localPlayers, localTeams] = await Promise.all([
-                matchesDB.getAll(), tournamentsDB.getAll(), groundsDB.getAll(),
+            const [localMatches, cloudPlayerMatches, tournaments, grounds, localPlayers, localTeams] = await Promise.all([
+                matchesDB.getAll(),
+                viewMode === 'played' && targetPlayerId ? fetchPublicMatchesByPlayerId(targetPlayerId).catch(() => []) : Promise.resolve([]),
+                tournamentsDB.getAll(), groundsDB.getAll(),
                 playersDB.getAll().catch(() => []), teamsDB.getAll().catch(() => [])
             ]);
+            const mergedMatchMap = new Map();
+            (Array.isArray(cloudPlayerMatches) ? cloudPlayerMatches : []).forEach(m => {
+                if (m?.id) mergedMatchMap.set(m.id, m);
+            });
+            (localMatches || []).forEach(m => {
+                if (m?.id) mergedMatchMap.set(m.id, m);
+            });
+            const allMatches = Array.from(mergedMatchMap.values());
             if (getScopeEpoch() !== fetchEpoch) return;
 
             if (user?.uid) {
@@ -196,16 +207,19 @@ export const History = ({ onSelectMatch, user, userProfile, viewMode = 'area' })
             const player = user ? await playersDB.resolveForUser(user, userProfile) : null;
             if (getScopeEpoch() !== fetchEpoch) return;
             const currentPlayerId = player?.id || userProfile?.linkedPlayerId || null;
-            setResolvedPlayerId(currentPlayerId);
+            const effectivePlayedId = targetPlayerId || currentPlayerId;
+            setResolvedPlayerId(effectivePlayedId);
 
             const isOwnedOrUnowned = (match) => !user?.uid || !match.ownerUid || match.ownerUid === user.uid;
 
             if (viewMode === 'played') {
                 visibleMatches = visibleMatches.filter(match =>
                     match.status === 'COMPLETED' && (
-                        !user?.uid
-                            ? !match.ownerUid
-                            : Boolean(currentPlayerId && playerParticipatedInMatch(match, currentPlayerId))
+                        targetPlayerId
+                            ? (extractMatchParticipantIds(match).includes(targetPlayerId) || playerParticipatedInMatch(match, targetPlayerId))
+                            : !user?.uid
+                                ? !match.ownerUid
+                                : Boolean(currentPlayerId && (extractMatchParticipantIds(match).includes(currentPlayerId) || playerParticipatedInMatch(match, currentPlayerId)))
                     )
                 );
             } else if (viewMode === 'player') {
@@ -247,7 +261,7 @@ export const History = ({ onSelectMatch, user, userProfile, viewMode = 'area' })
                 setLoading(false);
             }
         }
-    }, [user, userProfile, viewMode]);
+    }, [user, userProfile, viewMode, targetPlayerId]);
 
     useEffect(() => {
         fetchMatches();
@@ -361,18 +375,43 @@ export const History = ({ onSelectMatch, user, userProfile, viewMode = 'area' })
 
     return (
         <div className="history-screen" style={{ animation: 'fadeIn 0.6s ease-out' }}>
-            <h2 style={{
-                marginBottom: '2rem',
-                fontSize: '2.2rem',
-                fontFamily: 'var(--neo-font-ui)',
-                fontWeight: 800,
-                background: 'linear-gradient(135deg, var(--text-primary, #111827) 0%, var(--primary, #16803D) 100%)',
-                WebkitBackgroundClip: 'text',
-                WebkitTextFillColor: 'transparent',
-                letterSpacing: '-1px'
-            }}>
-                {showPlayedOnly ? 'Recent Matches' : viewMode === 'player' ? 'My Matches' : 'Matches'}
-            </h2>
+            <div style={{ display: 'flex', alignItems: 'center', gap: '12px', marginBottom: '2rem' }}>
+                {onBack && (
+                    <button
+                        type="button"
+                        onClick={onBack}
+                        aria-label="Back to player profile"
+                        style={{
+                            width: '38px',
+                            height: '38px',
+                            borderRadius: '50%',
+                            border: '1px solid var(--glass-border, #E5E7EB)',
+                            background: 'var(--card-bg, #FFFFFF)',
+                            color: 'var(--text-primary, #111827)',
+                            fontSize: '1.1rem',
+                            cursor: 'pointer',
+                            display: 'inline-flex',
+                            alignItems: 'center',
+                            justifyContent: 'center',
+                            flexShrink: 0
+                        }}
+                    >
+                        ←
+                    </button>
+                )}
+                <h2 style={{
+                    margin: 0,
+                    fontSize: '2.2rem',
+                    fontFamily: 'var(--neo-font-ui)',
+                    fontWeight: 800,
+                    background: 'linear-gradient(135deg, var(--text-primary, #111827) 0%, var(--primary, #16803D) 100%)',
+                    WebkitBackgroundClip: 'text',
+                    WebkitTextFillColor: 'transparent',
+                    letterSpacing: '-1px'
+                }}>
+                    {showPlayedOnly ? 'Recent Matches' : viewMode === 'player' ? 'My Matches' : 'Matches'}
+                </h2>
+            </div>
             {!showPlayedOnly && <div role="tablist" aria-label="Match categories" style={{ display: 'flex', gap: 8, marginBottom: 20 }}>
                 {[
                     ['LIVE', 'Live'],

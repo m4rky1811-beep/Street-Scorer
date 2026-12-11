@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { playersDB, matchesDB, teamsDB } from '../utils/db';
-import { fetchPublicPlayersByIds } from '../utils/syncService';
+import { fetchPublicPlayersByIds, fetchPublicMatchesByPlayerId } from '../utils/syncService';
+import { computeCareerStatsFromMatches } from '../utils/playerStats';
 import { Button, EmptyState } from '../components/Common';
 
 const defaultStats = {
@@ -64,7 +65,7 @@ const buildRecentMatchCard = (match, playerId) => {
     };
 };
 
-export const PlayerProfile = ({ playerId, onBack }) => {
+export const PlayerProfile = ({ playerId, onBack, onViewAllMatches }) => {
     const [player, setPlayer] = useState(null);
     const [loading, setLoading] = useState(true);
     const [recentMatches, setRecentMatches] = useState([]);
@@ -76,16 +77,20 @@ export const PlayerProfile = ({ playerId, onBack }) => {
             if (!playerId) return;
             setLoading(true);
             try {
-                let data = await playersDB.getById(playerId);
+                let [data, publicMap, localMatches, cloudMatches] = await Promise.all([
+                    playersDB.getById(playerId),
+                    fetchPublicPlayersByIds([playerId]).catch(() => ({})),
+                    matchesDB.getAll().catch(() => []),
+                    fetchPublicMatchesByPlayerId(playerId).catch(() => null)
+                ]);
 
-                if (!data) {
-                    const publicMap = await fetchPublicPlayersByIds([playerId]).catch(() => ({}));
-                    if (publicMap[playerId]) {
-                        data = {
-                            ...publicMap[playerId],
-                            stats: defaultStats
-                        };
-                    }
+                const publicPlayer = publicMap?.[playerId];
+                if (!data && publicPlayer) {
+                    data = {
+                        ...publicPlayer,
+                        stats: defaultStats,
+                        badges: []
+                    };
                 }
 
                 if (!data) {
@@ -100,6 +105,41 @@ export const PlayerProfile = ({ playerId, onBack }) => {
                                 isPublicProfile: true
                             };
                             break;
+                        }
+                    }
+                }
+
+                if (data) {
+                    const cloudFetchSucceeded = Array.isArray(cloudMatches);
+                    if (cloudFetchSucceeded) {
+                        const mergedMap = new Map();
+                        cloudMatches.forEach(m => {
+                            if (m?.id) mergedMap.set(m.id, m);
+                        });
+                        (localMatches || []).forEach(m => {
+                            if (m?.id) mergedMap.set(m.id, m);
+                        });
+                        const { stats, badges } = computeCareerStatsFromMatches(
+                            Array.from(mergedMap.values()),
+                            playerId,
+                            data.badges || []
+                        );
+                        data = { ...data, stats, badges };
+                    } else {
+                        const hasCachedStats = Boolean(
+                            data?.stats && (
+                                Number(data.stats.matches) > 0 ||
+                                Number(data.stats.batting?.innings) > 0 ||
+                                Number(data.stats.bowling?.innings) > 0
+                            )
+                        );
+                        if (!hasCachedStats && (localMatches || []).length > 0) {
+                            const { stats, badges } = computeCareerStatsFromMatches(
+                                localMatches,
+                                playerId,
+                                data.badges || []
+                            );
+                            data = { ...data, stats, badges };
                         }
                     }
                 }
@@ -120,13 +160,24 @@ export const PlayerProfile = ({ playerId, onBack }) => {
         const loadRecentGames = async () => {
             if (!playerId) return;
             try {
-                const allMatches = await matchesDB.getAll();
-                const completedMatches = (allMatches || [])
+                const [localMatches, cloudMatches] = await Promise.all([
+                    matchesDB.getAll(),
+                    fetchPublicMatchesByPlayerId(playerId).catch(() => [])
+                ]);
+                const mergedMap = new Map();
+                [...(cloudMatches || []), ...(localMatches || [])].forEach(m => {
+                    if (m?.id) mergedMap.set(m.id, m);
+                });
+                const completedMatches = Array.from(mergedMap.values())
                     .filter(match => match.status === 'COMPLETED' && Array.isArray(match.innings))
                     .sort((a, b) => (Number(b.date) || 0) - (Number(a.date) || 0));
 
                 const filteredMatches = completedMatches
-                    .filter(match => includesPlayer(match.teamA, playerId) || includesPlayer(match.teamB, playerId))
+                    .filter(match => {
+                        if (includesPlayer(match.teamA, playerId) || includesPlayer(match.teamB, playerId)) return true;
+                        const { batting, bowling } = findPlayerStatsInMatch(match, playerId);
+                        return Boolean(batting || bowling);
+                    })
                     .slice(0, 3)
                     .map(match => buildRecentMatchCard(match, playerId));
 
@@ -160,7 +211,7 @@ export const PlayerProfile = ({ playerId, onBack }) => {
     const dismissals = Math.max(batting.innings - batting.notOuts, 0);
     const average = dismissals > 0 ? (batting.runs / dismissals).toFixed(2) : batting.runs > 0 ? batting.runs.toFixed(2) : '0.00';
     const strikeRate = batting.balls > 0 ? ((batting.runs / batting.balls) * 100).toFixed(2) : '0.00';
-    const matchesPlayed = Math.max(batting.innings, bowling.innings);
+    const matchesPlayed = player.stats?.matches ?? Math.max(batting.innings, bowling.innings);
     const heroRole = player.role || (batting.runs >= bowling.wickets ? 'Batsman' : 'Bowler');
     const heroCountry = player.country || player.location || 'India';
     const heroImage = player.profilePhotoUrl || player.photoUrl || player.avatarUrl || player.imageUrl;
@@ -260,7 +311,7 @@ export const PlayerProfile = ({ playerId, onBack }) => {
             <section className="player-profile-section">
                 <div className="player-profile-section-heading">
                     <h3>Recent Form</h3>
-                    <button className="text-link" type="button" onClick={onBack}>View All</button>
+                    <button className="text-link" type="button" onClick={() => (onViewAllMatches ? onViewAllMatches(playerId) : onBack())}>View All</button>
                 </div>
                 {recentMatches.length === 0 ? (
                     <div className="player-profile-empty">

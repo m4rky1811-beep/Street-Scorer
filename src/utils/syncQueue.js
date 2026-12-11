@@ -1,5 +1,5 @@
 import { initDB, getScopeEpoch, getActiveScope } from './db';
-import { syncPlayer, syncTeam, syncMatch, syncTournament, syncGround } from './syncService';
+import { syncPlayer, syncTeam, syncMatch, syncTournament, syncGround, deleteMatchFromCloud, getPendingMatchDeletes, removePendingMatchDelete } from './syncService';
 import { auth } from '../firebase';
 
 let activeRun = null; // { id: number, epoch: number } | null
@@ -80,11 +80,18 @@ export const processSyncQueue = async () => {
                             if (synced === true) {
                                 const latest = await db.get(store.name, item.id);
                                 if (!isCurrentRunValid()) return;
-                                if (latest && (latest.isDirty === 1 || latest.isDirty === true)) {
-                                    // Preserve dirty state if record changed locally while sync was in flight
-                                    const changedLocally = JSON.stringify({ ...latest, isDirty: 0 }) !== JSON.stringify({ ...item, isDirty: 0 });
-                                    if (!changedLocally) {
-                                        await db.put(store.name, { ...latest, isDirty: 0 });
+                                if (latest) {
+                                    const extraFields = store.name === 'matches' ? { cloudSynced: true } : {};
+                                    if (latest.isDirty === 1 || latest.isDirty === true) {
+                                        // Preserve dirty state if record changed locally while sync was in flight
+                                        const changedLocally = JSON.stringify({ ...latest, isDirty: 0, ...extraFields }) !== JSON.stringify({ ...item, isDirty: 0, ...extraFields });
+                                        if (!changedLocally) {
+                                            await db.put(store.name, { ...latest, isDirty: 0, ...extraFields });
+                                        } else if (store.name === 'matches' && latest.cloudSynced !== true) {
+                                            await db.put(store.name, { ...latest, cloudSynced: true });
+                                        }
+                                    } else if (store.name === 'matches' && latest.cloudSynced !== true) {
+                                        await db.put(store.name, { ...latest, cloudSynced: true });
                                     }
                                 }
                             }
@@ -97,6 +104,29 @@ export const processSyncQueue = async () => {
                 // Catch errors specific to this store (e.g. index access failure)
                 // so that other stores can still be processed.
                 console.error(`[SyncQueue] Store "${store.name}" processing failed:`, storeError);
+            }
+        }
+
+        const pendingMatchDeletes = getPendingMatchDeletes(runUid);
+        for (const matchId of pendingMatchDeletes) {
+            if (!isCurrentRunValid()) {
+                console.log("[SyncQueue] Auth or scope changed; stopping pending match deletes.");
+                return;
+            }
+            try {
+                const deleted = await deleteMatchFromCloud(matchId);
+                if (deleted) {
+                    removePendingMatchDelete(runUid, matchId);
+                }
+            } catch (deleteErr) {
+                const code = deleteErr?.code || '';
+                if (code === 'not-found') {
+                    removePendingMatchDelete(runUid, matchId);
+                } else if (code === 'permission-denied') {
+                    console.warn(`[SyncQueue] Permission denied deleting match ${matchId}; keeping queued:`, deleteErr.message);
+                } else {
+                    console.warn(`[SyncQueue] Failed to delete match ${matchId} from cloud:`, deleteErr.message);
+                }
             }
         }
     } catch (err) {

@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { teamsDB, playersDB } from '../utils/db';
+import { teamsDB, playersDB, tournamentsDB } from '../utils/db';
 import { Button, Card, Input, EmptyState, TeamAvatar, ConfirmDialog } from '../components/Common';
 import { useToast } from '../components/Feedback';
 import { generateId } from '../utils/utils';
@@ -7,7 +7,7 @@ import { usePlayerMap } from '../hooks/usePlayers';
 
 import { uploadImage } from '../utils/uploadImage';
 import { auth } from '../firebase';
-import { fetchTeamById, dedupeTeamPlayers, getPlayerRefId } from '../utils/syncService';
+import { fetchTeamById, dedupeTeamPlayers, getPlayerRefId, assertUniqueRegisteredTournamentPlayers } from '../utils/syncService';
 import { lookupRegisteredPlayerByPhone, searchRegisteredPlayerByUsername, searchRegisteredPlayersByPrefix } from '../utils/playerDirectory';
 
 export const TeamList = ({ onAddTeam, onEditTeam, onSelectPlayer, selectedTeamId, playerOnly = false, userProfile }) => {
@@ -769,6 +769,22 @@ export const TeamForm = ({ onSave, onCancel, teamToEdit = null }) => {
                 memberUids: mergedMemberUids,
                 updatedAt: Date.now()
             };
+
+            if (teamToEdit) {
+                const [localTournaments, localPlayers] = await Promise.all([
+                    tournamentsDB.getAll().catch(() => []),
+                    playersDB.getAll().catch(() => [])
+                ]);
+                for (const tour of localTournaments || []) {
+                    if ((tour.teams || []).some(t => t.id === team.id)) {
+                        const candidateTour = {
+                            ...tour,
+                            teams: (tour.teams || []).map(t => (t.id === team.id ? team : t))
+                        };
+                        await assertUniqueRegisteredTournamentPlayers(candidateTour, localPlayers);
+                    }
+                }
+            }
 
             if (!teamToEdit) {
                 team.createdAt = Date.now();

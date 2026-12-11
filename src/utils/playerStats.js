@@ -1,4 +1,76 @@
 import { playersDB, matchesDB, getScopeEpoch } from './db';
+import { extractMatchParticipantIds } from './syncService';
+
+/**
+ * Returns true only for completed official tournament matches.
+ * Quick / independent matches (without tournamentId) remain in history
+ * but do not contribute to career statistics.
+ */
+export const isCareerEligibleMatch = (match) => (
+    match?.status === 'COMPLETED' &&
+    Boolean(match?.tournamentId) &&
+    Array.isArray(match?.innings)
+);
+
+/**
+ * Pure helper to compute career stats and badges for a player from a list of matches.
+ */
+export const computeCareerStatsFromMatches = (matches, playerId, existingBadges = []) => {
+    const careerStats = {
+        matches: 0,
+        batting: { innings: 0, runs: 0, balls: 0, fours: 0, sixes: 0, notOuts: 0 },
+        bowling: { innings: 0, wickets: 0, runsConceded: 0, ballsBowled: 0, maidens: 0 }
+    };
+
+    if (!playerId || !Array.isArray(matches)) {
+        return { stats: careerStats, badges: Array.from(new Set(existingBadges)) };
+    }
+
+    const eligibleMatches = matches.filter(isCareerEligibleMatch);
+
+    eligibleMatches.forEach(match => {
+        if (extractMatchParticipantIds(match).includes(playerId)) {
+            careerStats.matches += 1;
+        }
+        (match.innings || []).forEach(inn => {
+            // Batting
+            const batStat = (inn?.battingStats || []).find(s => s?.id === playerId);
+            if (batStat && (Number(batStat.balls) > 0 || batStat.dismissed)) {
+                careerStats.batting.innings += 1;
+                careerStats.batting.runs += Number(batStat.runs) || 0;
+                careerStats.batting.balls += Number(batStat.balls) || 0;
+                careerStats.batting.fours += Number(batStat.fours) || 0;
+                careerStats.batting.sixes += Number(batStat.sixes) || 0;
+                if (!batStat.dismissed) careerStats.batting.notOuts += 1;
+            }
+
+            // Bowling
+            const bowlStat = (inn?.bowlingStats || []).find(s => s?.id === playerId);
+            const resolvedBalls = bowlStat
+                ? (typeof bowlStat.totalBalls === 'number' && !Number.isNaN(bowlStat.totalBalls)
+                    ? bowlStat.totalBalls
+                    : (() => {
+                        const overs = Number(bowlStat.overs) || 0;
+                        if (overs <= 0) return 0;
+                        const completed = Math.floor(overs);
+                        return Math.max(0, completed * 6 + Math.round((overs - completed) * 10));
+                    })())
+                : 0;
+            if (bowlStat && resolvedBalls > 0) {
+                careerStats.bowling.innings += 1;
+                careerStats.bowling.wickets += Number(bowlStat.wickets) || 0;
+                careerStats.bowling.runsConceded += Number(bowlStat.runs) || 0;
+                careerStats.bowling.ballsBowled += resolvedBalls;
+                careerStats.bowling.maidens += Number(bowlStat.maidens) || 0;
+            }
+        });
+    });
+
+    return {
+        stats: careerStats,
+        badges: calculateBadges(careerStats, existingBadges)
+    };
+};
 
 /**
  * Recomputes career stats for a list of players by scanning match history.
@@ -14,48 +86,23 @@ export const recomputePlayersCareerStats = async (playerIds, expectedEpoch = nul
         if (getScopeEpoch() !== runEpoch) return;
         const allMatches = await matchesDB.getAll();
         if (getScopeEpoch() !== runEpoch) return;
-        const completedMatches = allMatches.filter(m => m.status === 'COMPLETED');
 
         for (const playerId of playerIds) {
             if (getScopeEpoch() !== runEpoch) return;
             const player = await playersDB.getById(playerId);
             if (!player || getScopeEpoch() !== runEpoch) continue;
 
-            const careerStats = {
-                batting: { innings: 0, runs: 0, balls: 0, fours: 0, sixes: 0, notOuts: 0 },
-                bowling: { innings: 0, wickets: 0, runsConceded: 0, ballsBowled: 0, maidens: 0 }
-            };
-
-            completedMatches.forEach(match => {
-                match.innings.forEach(inn => {
-                    // Batting
-                    const batStat = inn.battingStats.find(s => s.id === playerId);
-                    if (batStat && (batStat.balls > 0 || batStat.dismissed)) {
-                        careerStats.batting.innings += 1;
-                        careerStats.batting.runs += batStat.runs;
-                        careerStats.batting.balls += batStat.balls;
-                        careerStats.batting.fours += batStat.fours;
-                        careerStats.batting.sixes += batStat.sixes;
-                        if (!batStat.dismissed) careerStats.batting.notOuts += 1;
-                    }
-
-                    // Bowling
-                    const bowlStat = inn.bowlingStats.find(s => s.id === playerId);
-                    if (bowlStat && bowlStat.totalBalls > 0) {
-                        careerStats.bowling.innings += 1;
-                        careerStats.bowling.wickets += bowlStat.wickets;
-                        careerStats.bowling.runsConceded += bowlStat.runs;
-                        careerStats.bowling.ballsBowled += bowlStat.totalBalls;
-                        careerStats.bowling.maidens += bowlStat.maidens;
-                    }
-                });
-            });
+            const { stats: careerStats, badges } = computeCareerStatsFromMatches(
+                allMatches,
+                playerId,
+                player.badges || []
+            );
 
             if (getScopeEpoch() !== runEpoch) return;
             await playersDB.save({
                 ...player,
                 stats: careerStats,
-                badges: calculateBadges(careerStats, player.badges || [])
+                badges
             });
         }
     } catch (err) {
@@ -64,16 +111,9 @@ export const recomputePlayersCareerStats = async (playerIds, expectedEpoch = nul
 };
 
 /**
- * Helper to get all player IDs involved in a match.
+ * Helper to get all unique canonical player IDs who participated in a match.
  */
-export const getMatchPlayerIds = (match) => {
-    const ids = new Set();
-    match.innings.forEach(inn => {
-        inn.battingStats.forEach(s => ids.add(s.id));
-        inn.bowlingStats.forEach(s => ids.add(s.id));
-    });
-    return Array.from(ids);
-};
+export const getMatchPlayerIds = (match) => extractMatchParticipantIds(match);
 
 export const playerParticipatedInMatch = (match, playerId) => {
     if (!match || !playerId) return false;

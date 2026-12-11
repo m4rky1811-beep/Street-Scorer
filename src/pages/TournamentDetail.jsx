@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { matchesDB, tournamentsDB, teamsDB, groundsDB, playersDB } from '../utils/db';
-import { syncTournament, syncMatch, syncTeam, fetchTournamentById, fetchPublicMatches } from '../utils/syncService';
+import { syncTournament, syncMatch, syncTeam, fetchTournamentById, fetchPublicMatches, assertUniqueRegisteredTournamentPlayers, releaseTournamentFixtureLock } from '../utils/syncService';
 import { calculatePointsTable, generateKnockoutFixtures, generateRoundRobinFixtures, calculateTournamentLeaderboards } from '../utils/tournamentUtils';
 import { Button, Card, EmptyState, TeamAvatar, ConfirmDialog } from '../components/Common';
 import { useToast } from '../components/Feedback';
@@ -587,9 +587,13 @@ export const TournamentDetail = ({ tournamentId, user, userProfile, onBack, onSt
             // 2. Delete any associated incomplete match records
             // (Completed matches are usually not deletable from here as they have 'completed' class and different UI,
             // but we filter just in case or for started matches)
+            const hasCompletedMatch = matches.some(m => m.fixtureId === fixtureIdPendingDelete && m.status === 'COMPLETED');
             const matchesToDelete = matches.filter(m => m.fixtureId === fixtureIdPendingDelete && m.status !== 'COMPLETED');
             for (const m of matchesToDelete) {
                 await matchesDB.delete(m.id);
+            }
+            if (!hasCompletedMatch) {
+                await releaseTournamentFixtureLock(tournament.id, fixtureIdPendingDelete);
             }
 
             setFixtureIdPendingDelete(null);
@@ -1014,9 +1018,28 @@ export const TournamentDetail = ({ tournamentId, user, userProfile, onBack, onSt
             teams: [...tournament.teams, team]
         };
 
-        await tournamentsDB.save(updatedTournament);
-        setTournament(updatedTournament);
-        setShowAddTeamModal(false);
+        try {
+            const localPlayers = await playersDB.getAll().catch(() => []);
+            await assertUniqueRegisteredTournamentPlayers(updatedTournament, localPlayers);
+
+            let syncedOnCloud = false;
+            if (updatedTournament.ownerUid) {
+                try {
+                    syncedOnCloud = await syncTournament(updatedTournament);
+                } catch (syncErr) {
+                    if (/already registered in this tournament/i.test(syncErr?.message || '')) {
+                        showToast('This player is already registered in this tournament.', 'error');
+                        return;
+                    }
+                }
+            }
+
+            await tournamentsDB.save({ ...updatedTournament, isDirty: syncedOnCloud ? 0 : 1 }, syncedOnCloud);
+            setTournament(updatedTournament);
+            setShowAddTeamModal(false);
+        } catch (err) {
+            showToast(err?.message || 'Could not add team to tournament.', 'error');
+        }
     };
 
     const handleSaveTeamRoster = async (updatedTeam) => {
@@ -1027,11 +1050,7 @@ export const TournamentDetail = ({ tournamentId, user, userProfile, onBack, onSt
             throw new Error('Could not save team roster: missing team data.');
         }
 
-        // 1. Update global registry
-        await teamsDB.update(updatedTeam);
-        syncTeam(updatedTeam).catch(() => { });
-
-        // 2. Update tournament snapshot (teams list and any group copies)
+        // 2. Validate tournament-wide player uniqueness before persisting roster update
         const updatedTeams = (tournament.teams || []).map(t => t.id === updatedTeam.id ? updatedTeam : t);
         const updatedGroups = Array.isArray(tournament.groups)
             ? tournament.groups.map(group => ({
@@ -1045,7 +1064,25 @@ export const TournamentDetail = ({ tournamentId, user, userProfile, onBack, onSt
             ...(Array.isArray(updatedGroups) ? { groups: updatedGroups } : {})
         };
 
-        await tournamentsDB.save(updatedTournament);
+        const localPlayers = await playersDB.getAll().catch(() => []);
+        await assertUniqueRegisteredTournamentPlayers(updatedTournament, localPlayers);
+
+        let syncedOnCloud = false;
+        if (updatedTournament.ownerUid) {
+            try {
+                syncedOnCloud = await syncTournament(updatedTournament);
+            } catch (syncErr) {
+                if (/already registered in this tournament/i.test(syncErr?.message || '')) {
+                    throw new Error('This player is already registered in this tournament.');
+                }
+            }
+        }
+
+        // 3. Update global registry and tournament snapshot
+        await teamsDB.update(updatedTeam);
+        syncTeam(updatedTeam).catch(() => { });
+
+        await tournamentsDB.save({ ...updatedTournament, isDirty: syncedOnCloud ? 0 : 1 }, syncedOnCloud);
         setTournament(updatedTournament);
         setRegistryTeams(prev => prev.map(t => t.id === updatedTeam.id ? updatedTeam : t));
         setSelectedTeamForPlayers(prev => (prev?.id === updatedTeam.id ? updatedTeam : prev));

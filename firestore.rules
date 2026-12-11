@@ -26,6 +26,41 @@ service cloud.firestore {
         && get(teamPath).data.get('ownerUid', null) == request.auth.uid;
     }
 
+    function ownsTournament(tournamentId) {
+      let tourPath = /databases/$(database)/documents/tournaments/$(tournamentId);
+      return isSignedIn()
+        && exists(tourPath)
+        && get(tourPath).data.get('ownerUid', null) == request.auth.uid;
+    }
+
+    function hasValidFixtureLockForMatch(matchId, tournamentId, fixtureId) {
+      let lockPath = /databases/$(database)/documents/tournaments/$(tournamentId)/fixtureLocks/$(fixtureId);
+      return existsAfter(lockPath)
+        && getAfter(lockPath).data.get('matchId', null) == matchId
+        && getAfter(lockPath).data.get('tournamentId', null) == tournamentId
+        && getAfter(lockPath).data.get('fixtureId', null) == fixtureId
+        && getAfter(lockPath).data.get('ownerUid', null) == request.auth.uid;
+    }
+
+    function isValidMatchCreate(matchId) {
+      let reqTournamentId = request.resource.data.get('tournamentId', null);
+      let reqFixtureId = request.resource.data.get('fixtureId', null);
+      let isIndependentMatch = reqTournamentId == null && reqFixtureId == null;
+      let isTournamentMatch = reqTournamentId is string
+        && reqTournamentId.size() > 0
+        && reqFixtureId is string
+        && reqFixtureId.size() > 0;
+      return isSignedIn()
+        && request.resource.data.get('ownerUid', null) == request.auth.uid
+        && (
+          isIndependentMatch
+          || (
+            isTournamentMatch
+            && hasValidFixtureLockForMatch(matchId, reqTournamentId, reqFixtureId)
+          )
+        );
+    }
+
     function isTeamMemberByPlayer(teamData) {
       let userPath = /databases/$(database)/documents/users/$(request.auth.uid);
       let linkedId = exists(userPath) ? get(userPath).data.get('linkedPlayerId', null) : null;
@@ -145,6 +180,11 @@ service cloud.firestore {
           'profilePhotoUrl', 'profileCompleted', 'searchable', 'updatedAt'
         ]);
       allow delete: if false;
+
+      // Trusted server-only per-match career stat contributions.
+      match /matchContributions/{matchId} {
+        allow read, write: if false;
+      }
     }
 
     // Private player records: owner-only read/create/update/delete.
@@ -253,11 +293,11 @@ service cloud.firestore {
     }
 
     // Matches: owner access, public read only when isPublic == true (LiveViewer).
+    // Tournament fixture matches require a matching atomic fixtureLocks/{fixtureId} reservation.
     match /matches/{matchId} {
       allow read: if resource.data.get('isPublic', false) == true
         || isOwner(resource.data.get('ownerUid', null));
-      allow create: if isSignedIn()
-        && request.resource.data.get('ownerUid', null) == request.auth.uid;
+      allow create: if isValidMatchCreate(matchId);
       allow update: if isSignedIn()
         && resource.data.get('ownerUid', null) == request.auth.uid
         && request.resource.data.get('ownerUid', null) == resource.data.get('ownerUid', null);
@@ -276,6 +316,44 @@ service cloud.firestore {
         && request.resource.data.get('ownerUid', null) == resource.data.get('ownerUid', null);
       allow delete: if isSignedIn()
         && resource.data.get('ownerUid', null) == request.auth.uid;
+
+      // Trusted server-only tournament player uniqueness lock registry.
+      match /registeredPlayers/{playerId} {
+        allow read, write: if false;
+      }
+
+      // Atomic per-fixture lock preventing duplicate official matches across devices.
+      match /fixtureLocks/{fixtureId} {
+        allow read: if ownsTournament(tournamentId);
+        allow create: if ownsTournament(tournamentId)
+          && !exists(/databases/$(database)/documents/tournaments/$(tournamentId)/fixtureLocks/$(fixtureId))
+          && request.resource.data.tournamentId == tournamentId
+          && request.resource.data.fixtureId == fixtureId
+          && request.resource.data.ownerUid == request.auth.uid
+          && request.resource.data.matchId is string
+          && request.resource.data.status in ['LIVE', 'COMPLETED']
+          && existsAfter(/databases/$(database)/documents/matches/$(request.resource.data.matchId))
+          && getAfter(/databases/$(database)/documents/matches/$(request.resource.data.matchId)).data.get('tournamentId', null) == tournamentId
+          && getAfter(/databases/$(database)/documents/matches/$(request.resource.data.matchId)).data.get('fixtureId', null) == fixtureId
+          && getAfter(/databases/$(database)/documents/matches/$(request.resource.data.matchId)).data.get('ownerUid', null) == request.auth.uid;
+        allow update: if ownsTournament(tournamentId)
+          && resource.data.get('status', '') != 'COMPLETED'
+          && request.resource.data.tournamentId == resource.data.tournamentId
+          && request.resource.data.fixtureId == resource.data.fixtureId
+          && request.resource.data.ownerUid == resource.data.ownerUid
+          && request.resource.data.matchId is string
+          && request.resource.data.status in ['LIVE', 'COMPLETED']
+          && (
+            request.resource.data.matchId == resource.data.matchId
+            || !exists(/databases/$(database)/documents/matches/$(resource.data.matchId))
+          )
+          && existsAfter(/databases/$(database)/documents/matches/$(request.resource.data.matchId))
+          && getAfter(/databases/$(database)/documents/matches/$(request.resource.data.matchId)).data.get('tournamentId', null) == tournamentId
+          && getAfter(/databases/$(database)/documents/matches/$(request.resource.data.matchId)).data.get('fixtureId', null) == fixtureId
+          && getAfter(/databases/$(database)/documents/matches/$(request.resource.data.matchId)).data.get('ownerUid', null) == request.auth.uid;
+        allow delete: if ownsTournament(tournamentId)
+          && resource.data.get('status', '') != 'COMPLETED';
+      }
     }
 
     // Grounds: readable by anyone when public or signed in; only the registering owner can create/update/delete.

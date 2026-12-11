@@ -1,5 +1,5 @@
 import { openDB } from 'idb';
-import { syncTournament, syncMatch, syncPlayer, syncTeam, syncGround, deleteTeamFromCloud, deleteGroundFromCloud, deleteTournamentFromCloud, deleteMatchFromCloud, fetchPlayerById, fetchPlayerByUserUid } from './syncService';
+import { syncTournament, syncMatch, syncPlayer, syncTeam, syncGround, deleteTeamFromCloud, deleteGroundFromCloud, deleteTournamentFromCloud, deleteMatchFromCloud, fetchPlayerById, fetchPlayerByUserUid, extractMatchParticipantIds, enqueuePendingMatchDelete, removePendingMatchDelete } from './syncService';
 import { auth } from '../firebase';
 
 const ensureOwnerUid = (data) => {
@@ -26,10 +26,17 @@ const clearDirtyFlag = async (storeName, id, syncedSnapshot, expectedEpoch, targ
     if (expectedEpoch !== scopeEpoch || !targetDb) return;
     const latest = await targetDb.get(storeName, id);
     if (expectedEpoch !== scopeEpoch) return;
-    if (latest && (latest.isDirty === 1 || latest.isDirty === true)) {
-        const changedLocally = JSON.stringify({ ...latest, isDirty: 0 }) !== JSON.stringify({ ...syncedSnapshot, isDirty: 0 });
-        if (!changedLocally) {
-            await targetDb.put(storeName, { ...latest, isDirty: 0 });
+    if (latest) {
+        const extraFields = storeName === 'matches' ? { cloudSynced: true } : {};
+        if (latest.isDirty === 1 || latest.isDirty === true) {
+            const changedLocally = JSON.stringify({ ...latest, isDirty: 0, ...extraFields }) !== JSON.stringify({ ...syncedSnapshot, isDirty: 0, ...extraFields });
+            if (!changedLocally) {
+                await targetDb.put(storeName, { ...latest, isDirty: 0, ...extraFields });
+            } else if (storeName === 'matches' && latest.cloudSynced !== true) {
+                await targetDb.put(storeName, { ...latest, cloudSynced: true });
+            }
+        } else if (storeName === 'matches' && latest.cloudSynced !== true) {
+            await targetDb.put(storeName, { ...latest, cloudSynced: true });
         }
     }
 };
@@ -756,6 +763,8 @@ export const matchesDB = {
         try {
             ensureOwnerUid(match);
             const db = await initDB();
+            const existing = await db.get('matches', match.id);
+            match.cloudSynced = Boolean(match.cloudSynced || existing?.cloudSynced || skipSync);
             if (!skipSync) {
                 match.updatedAt = Date.now();
                 try {
@@ -797,7 +806,11 @@ export const matchesDB = {
                 }
             }
             match.isDirty = !skipSync ? 1 : 0;
-            match.isPublic = true; // Ensure matches are viewable in LiveViewer
+            match.isPublic = match.isPublic !== false;
+            match.participantPlayerIds = extractMatchParticipantIds(match);
+            if (match.ownerUid) {
+                removePendingMatchDelete(match.ownerUid, match.id);
+            }
             const writeEpoch = scopeEpoch;
             const snapshot = { ...match };
             const result = await db.put('matches', match);
@@ -866,8 +879,16 @@ export const matchesDB = {
             if (publicDb) {
                 await publicDb.delete('matches', id).catch(() => { });
             }
-            if (uid && (!match?.ownerUid || match.ownerUid === uid)) {
-                await deleteMatchFromCloud(id).catch(() => { });
+            if (uid && match?.ownerUid && match.ownerUid === uid) {
+                if (match.cloudSynced === false) {
+                    removePendingMatchDelete(uid, id);
+                } else if (typeof navigator !== 'undefined' && !navigator.onLine) {
+                    enqueuePendingMatchDelete(uid, id);
+                } else {
+                    await deleteMatchFromCloud(id).catch(() => {
+                        enqueuePendingMatchDelete(uid, id);
+                    });
+                }
             }
 
             // If it was a completed match, recompute affected players

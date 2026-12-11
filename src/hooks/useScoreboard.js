@@ -3,6 +3,18 @@ import { matchesDB } from '../utils/db';
 
 const NON_BOWLER_WICKET_TYPES = new Set(['RUN_OUT', 'OBSTRUCTING_FIELD']);
 
+const getEffectiveLineupSize = (team) => {
+    if (!team) return 0;
+    if (Array.isArray(team.playingXI) && team.playingXI.length > 0) {
+        return Math.min(team.playingXI.length, 11);
+    }
+    if (Array.isArray(team.selectedXI) && team.selectedXI.length > 0) {
+        return Math.min(team.selectedXI.length, 11);
+    }
+    const rosterLength = Array.isArray(team.players) ? team.players.length : 0;
+    return Math.min(rosterLength, 11);
+};
+
 const resolveBowlerTotalBalls = (bowler) => {
     if (typeof bowler.totalBalls === 'number' && !Number.isNaN(bowler.totalBalls)) {
         return bowler.totalBalls;
@@ -147,10 +159,12 @@ export const useScoreboard = (initialMatch, onUpdate) => {
         };
         if (wicketMeta?.fielderId) ballRecord.fielderId = wicketMeta.fielderId;
         if (wicketMeta?.assistId) ballRecord.assistId = wicketMeta.assistId;
+        if (wicketMeta?.dismissedPlayerId) ballRecord.dismissedPlayerId = wicketMeta.dismissedPlayerId;
         innings.balls.push(ballRecord);
 
         // 2. Update Batsman Stats
         const batsmanRuns = (extraType === 'NB' || extraType === 'NONE') ? runs : 0;
+        const dismissedBatterId = isWicket ? (wicketMeta?.dismissedPlayerId || innings.strikerId) : null;
         const striker = innings.battingStats.find(p => p.id === innings.strikerId);
         if (striker) {
             striker.runs += batsmanRuns;
@@ -158,7 +172,10 @@ export const useScoreboard = (initialMatch, onUpdate) => {
             if (extraType !== 'WD') striker.balls += 1;
             if (batsmanRuns === 4) striker.fours += 1;
             if (batsmanRuns === 6) striker.sixes += 1;
-            if (isWicket) striker.dismissed = true;
+        }
+        if (isWicket && dismissedBatterId) {
+            const dismissedBatter = innings.battingStats.find(p => p.id === dismissedBatterId);
+            if (dismissedBatter) dismissedBatter.dismissed = true;
         }
 
         // 3. Update Bowler Stats
@@ -191,7 +208,13 @@ export const useScoreboard = (initialMatch, onUpdate) => {
             bowler.overs = ballsInOver === 0 ? completedOvers : parseFloat(`${completedOvers}.${ballsInOver}`);
         }
 
-        // 4. Strike Rotation & Over Change
+        // 4. Clear dismissed batter BEFORE strike/over rotations so the surviving batter
+        // moves to the correct end and the empty slot prompts for the incoming batter.
+        if (isWicket && dismissedBatterId) {
+            if (innings.strikerId === dismissedBatterId) innings.strikerId = null;
+            if (innings.nonStrikerId === dismissedBatterId) innings.nonStrikerId = null;
+        }
+
         if (runs % 2 !== 0) {
             const temp = innings.strikerId;
             innings.strikerId = innings.nonStrikerId;
@@ -205,8 +228,6 @@ export const useScoreboard = (initialMatch, onUpdate) => {
             innings.currentBowlerId = null;
         }
 
-        if (isWicket) innings.strikerId = null;
-
         // Persist Free Hit state on active innings
         if (extraType === 'NB') {
             innings.isFreeHit = Boolean(isNextFreeHit);
@@ -219,8 +240,10 @@ export const useScoreboard = (initialMatch, onUpdate) => {
         const isOversDone = innings.totalBalls >= (oversLimit * 6);
 
         // A team is All Out if they have no more batsmen left to bat.
-        // totalWickets count should be totalPlayers - 1 (since you need 2 players to play, or 1 to remain not out)
-        const isAllOut = innings.totalWickets >= (battingTeam.players.length - 1) || (battingTeam.players.length > 0 && innings.totalWickets === battingTeam.players.length);
+        // totalWickets count should be effectiveLineupSize - 1 (capped at 10 wickets for 11+ squad rosters).
+        const effectiveLineupSize = getEffectiveLineupSize(battingTeam);
+        const totalWicketsPossible = Math.max(0, effectiveLineupSize - 1);
+        const isAllOut = innings.totalWickets >= totalWicketsPossible || (effectiveLineupSize > 0 && innings.totalWickets === effectiveLineupSize);
 
         if (newMatch.currentInningsIndex === 1) {
             const target = newMatch.innings[0].totalRuns + 1;
@@ -228,7 +251,6 @@ export const useScoreboard = (initialMatch, onUpdate) => {
                 newMatch.status = 'COMPLETED';
                 newMatch.completedAt = Date.now();
                 newMatch.winnerId = battingTeam.id;
-                const totalWicketsPossible = battingTeam.players.length - 1;
                 const wicketsLeft = Math.max(0, totalWicketsPossible - innings.totalWickets);
                 newMatch.result = `${battingTeam.name} won by ${wicketsLeft} wicket${wicketsLeft !== 1 ? 's' : ''}`;
             } else if (isAllOut || isOversDone) {

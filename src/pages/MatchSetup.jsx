@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { teamsDB, matchesDB, playersDB, initDB, getScopeEpoch } from '../utils/db';
+import { reserveTournamentFixtureMatch } from '../utils/syncService';
 import { Button, Input } from '../components/Common';
 import { generateId } from '../utils/utils';
 import { usePlayerMap } from '../hooks/usePlayers';
@@ -273,10 +274,39 @@ export const MatchSetup = ({ onStartMatch, onNavigate, initialData, user, userPr
         }
         setStepError('');
 
+        if (initialData?.fixtureId && initialData?.tournamentId && !scheduleOnly) {
+            if (!user?.uid || (typeof navigator !== 'undefined' && !navigator.onLine)) {
+                showToast('Please reconnect to the internet before starting this tournament match.', 'error');
+                return;
+            }
+        }
+
         const startEpoch = getScopeEpoch();
         isSubmittingRef.current = true;
         setStartingMatch(true);
         try {
+            if (initialData?.fixtureId) {
+                const localMatches = await matchesDB.getAll().catch(() => []);
+                const existingLocal = (localMatches || []).find(
+                    m => m?.fixtureId === initialData.fixtureId && (m.status === 'LIVE' || m.status === 'COMPLETED')
+                );
+                if (getScopeEpoch() !== startEpoch) {
+                    isSubmittingRef.current = false;
+                    setStartingMatch(false);
+                    return;
+                }
+                if (existingLocal) {
+                    isSubmittingRef.current = false;
+                    setStartingMatch(false);
+                    if (existingLocal.status === 'COMPLETED') {
+                        showToast('This tournament fixture has already been completed.', 'info');
+                        return;
+                    }
+                    showToast('Resuming existing live match for this fixture.', 'info');
+                    onStartMatch(existingLocal);
+                    return;
+                }
+            }
             const localPlayers = await playersDB.getAll().catch(() => []);
             const localNameById = Object.fromEntries(
                 (localPlayers || [])
@@ -419,7 +449,35 @@ export const MatchSetup = ({ onStartMatch, onNavigate, initialData, user, userPr
                 setStartingMatch(false);
                 return;
             }
-            await matchesDB.save(match);
+            let finalMatchToStart = match;
+            if (match.fixtureId && match.tournamentId && !scheduleOnly) {
+                const reservation = await reserveTournamentFixtureMatch({
+                    tournamentId: match.tournamentId,
+                    fixtureId: match.fixtureId,
+                    candidateMatch: match
+                });
+                if (getScopeEpoch() !== startEpoch) {
+                    isSubmittingRef.current = false;
+                    setStartingMatch(false);
+                    return;
+                }
+                if (reservation.action === 'completed') {
+                    await matchesDB.save({ ...reservation.match, cloudSynced: true, isDirty: 0 }, true).catch(() => { });
+                    showToast('This tournament fixture has already been completed.', 'info');
+                    isSubmittingRef.current = false;
+                    setStartingMatch(false);
+                    return;
+                }
+                finalMatchToStart = { ...reservation.match, cloudSynced: true, isDirty: 0 };
+                await matchesDB.save(finalMatchToStart, true);
+                if (reservation.action === 'resume') {
+                    showToast('Resuming existing live match for this fixture.', 'info');
+                    onStartMatch(finalMatchToStart);
+                    return;
+                }
+            } else {
+                await matchesDB.save(match);
+            }
             if (getScopeEpoch() !== startEpoch) {
                 isSubmittingRef.current = false;
                 setStartingMatch(false);
@@ -434,14 +492,14 @@ export const MatchSetup = ({ onStartMatch, onNavigate, initialData, user, userPr
                 trackEvent(ANALYTICS_EVENTS.MATCH_STARTED, {
                     teamA: finalTeamA.name,
                     teamB: finalTeamB.name,
-                    overs: match.oversPerInnings,
+                    overs: finalMatchToStart.oversPerInnings,
                     mode: setupMode
                 });
-                onStartMatch(match);
+                onStartMatch(finalMatchToStart);
             }
         } catch (error) {
             console.error('Failed to save match:', error);
-            showToast('Could not save match. Please try again.', 'error');
+            showToast(error?.message || 'Could not save match. Please try again.', 'error');
             isSubmittingRef.current = false;
             setStartingMatch(false);
         }

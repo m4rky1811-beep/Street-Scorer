@@ -1,4 +1,4 @@
-import { doc, setDoc, getDoc, updateDoc, deleteDoc, arrayUnion, collection, query, where, getDocs, limit, startAfter, serverTimestamp } from "firebase/firestore";
+import { doc, setDoc, getDoc, updateDoc, deleteDoc, arrayUnion, collection, query, where, getDocs, limit, startAfter, runTransaction, serverTimestamp } from "firebase/firestore";
 import { db, auth } from "../firebase";
 
 const PUBLIC_QUERY_LIMIT = 250;
@@ -88,7 +88,11 @@ export const pullUserData = async (user) => {
             const seenIds = new Set();
             querySnapshot.forEach((d) => {
                 seenIds.add(d.id);
-                results[colName].push({ id: d.id, ...d.data() });
+                results[colName].push(
+                    colName === "matches"
+                        ? { id: d.id, ...d.data(), cloudSynced: true }
+                        : { id: d.id, ...d.data() }
+                );
             });
 
             // Also pull teams where this user is a joined member
@@ -121,6 +125,56 @@ export const pullUserData = async (user) => {
     }
 };
 
+export const findDuplicateTournamentPlayerIds = (tournamentOrTeams) => {
+    const teams = Array.isArray(tournamentOrTeams)
+        ? tournamentOrTeams
+        : (tournamentOrTeams?.teams || []);
+    const seenTeamByPlayer = new Map();
+    const duplicates = new Set();
+
+    for (const team of teams) {
+        if (!team?.id) continue;
+        const seenInTeam = new Set();
+        for (const ref of team.players || []) {
+            const pid = getPlayerRefId(ref);
+            if (!pid) continue;
+            if (seenInTeam.has(pid) || (seenTeamByPlayer.has(pid) && seenTeamByPlayer.get(pid) !== team.id)) {
+                duplicates.add(pid);
+            } else {
+                seenInTeam.add(pid);
+                seenTeamByPlayer.set(pid, team.id);
+            }
+        }
+    }
+
+    return Array.from(duplicates);
+};
+
+export const assertUniqueRegisteredTournamentPlayers = async (tournamentOrTeams, localPlayers = []) => {
+    const duplicateIds = findDuplicateTournamentPlayerIds(tournamentOrTeams);
+    if (duplicateIds.length === 0) return;
+
+    const localById = new Map((localPlayers || []).map(p => [p?.id, p]));
+    const unresolvedIds = [];
+
+    for (const pid of duplicateIds) {
+        const localPlayer = localById.get(pid);
+        if (localPlayer && (localPlayer.userUid || localPlayer.isPublicProfile)) {
+            throw new Error("This player is already registered in this tournament.");
+        }
+        unresolvedIds.push(pid);
+    }
+
+    if (unresolvedIds.length > 0 && auth.currentUser) {
+        const publicMap = await fetchPublicPlayersByIds(unresolvedIds).catch(() => ({}));
+        for (const pid of unresolvedIds) {
+            if (publicMap[pid]) {
+                throw new Error("This player is already registered in this tournament.");
+            }
+        }
+    }
+};
+
 /**
  * Mirror a tournament to Firestore.
  * @returns {Promise<boolean>} true if written to Firestore, false if skipped
@@ -128,12 +182,278 @@ export const pullUserData = async (user) => {
 export const syncTournament = async (tournament) => {
     if (!canSync(tournament, "tournament")) return false;
     try {
-        await setDoc(doc(db, "tournaments", tournament.id), tournament, { merge: true });
+        const teamIds = (tournament.teams || []).map(t => t?.id).filter(Boolean);
+        await setDoc(doc(db, "tournaments", tournament.id), { ...tournament, teamIds }, { merge: true });
         console.log(`[Sync] Tournament mirrored: ${tournament.id}`);
         return true;
     } catch (error) {
         console.warn(`[Sync] Tournament failed:`, error.message);
         throw error;
+    }
+};
+
+/**
+ * Extract all unique canonical player IDs who participated in a match.
+ * Prefers playingXI/selectedXI over unselected squad arrays on teams,
+ * and includes substitutes, batting/bowling stats, active crease/bowler slots,
+ * and ball-by-ball fielder/assist/keeper/substitute references.
+ */
+export const extractMatchParticipantIds = (match) => {
+    const ids = new Set();
+    if (!match || typeof match !== "object") return [];
+
+    const addRefs = (list) => {
+        if (!Array.isArray(list)) return;
+        list.forEach((ref) => {
+            const id = getPlayerRefId(ref);
+            if (id) ids.add(id);
+        });
+    };
+
+    const isTournamentMatch = Boolean(match.tournamentId);
+    [match.teamA, match.teamB].forEach((team) => {
+        if (!team) return;
+        if (Array.isArray(team.playingXI) && team.playingXI.length > 0) {
+            addRefs(team.playingXI);
+        } else if (Array.isArray(team.selectedXI) && team.selectedXI.length > 0) {
+            addRefs(team.selectedXI);
+        } else if (Array.isArray(team.players) && (isTournamentMatch || team.players.length <= 11)) {
+            addRefs(team.players);
+        }
+    });
+
+    addRefs(match.playingXI);
+    addRefs(match.substitutes);
+    addRefs(match.replacementPlayers);
+
+    (match.innings || []).forEach((inn) => {
+        if (!inn) return;
+        (inn.battingStats || []).forEach((s) => {
+            if (s?.id && (Number(s.balls) > 0 || Boolean(s.dismissed) || Number(s.runs) > 0)) {
+                ids.add(s.id);
+            }
+        });
+        (inn.bowlingStats || []).forEach((s) => {
+            if (s?.id && (Number(s.totalBalls) > 0 || Number(s.overs) > 0 || Number(s.wickets) > 0 || Number(s.runs) > 0)) {
+                ids.add(s.id);
+            }
+        });
+        if (inn.strikerId) ids.add(inn.strikerId);
+        if (inn.nonStrikerId) ids.add(inn.nonStrikerId);
+        if (inn.currentBowlerId) ids.add(inn.currentBowlerId);
+
+        (inn.balls || []).forEach((ball) => {
+            if (!ball) return;
+            [
+                ball.strikerId,
+                ball.nonStrikerId,
+                ball.bowlerId,
+                ball.fielderId,
+                ball.assistId,
+                ball.wicketkeeperId,
+                ball.keeperId,
+                ball.substituteId
+            ].forEach((id) => {
+                if (id) ids.add(id);
+            });
+        });
+    });
+
+    return Array.from(ids);
+};
+
+const getPendingDeletesKey = (uid) => `streetscorer_pending_match_deletes_${uid}`;
+
+export const getPendingMatchDeletes = (uid) => {
+    if (!uid || typeof localStorage === "undefined") return [];
+    try {
+        const raw = localStorage.getItem(getPendingDeletesKey(uid));
+        const parsed = raw ? JSON.parse(raw) : [];
+        return Array.isArray(parsed) ? parsed.filter(Boolean) : [];
+    } catch {
+        return [];
+    }
+};
+
+export const enqueuePendingMatchDelete = (uid, matchId) => {
+    if (!uid || !matchId || typeof localStorage === "undefined") return;
+    try {
+        const next = Array.from(new Set([...getPendingMatchDeletes(uid), matchId]));
+        localStorage.setItem(getPendingDeletesKey(uid), JSON.stringify(next));
+    } catch {
+        // Ignore storage errors
+    }
+};
+
+export const removePendingMatchDelete = (uid, matchId) => {
+    if (!uid || !matchId || typeof localStorage === "undefined") return;
+    try {
+        const next = getPendingMatchDeletes(uid).filter((id) => id !== matchId);
+        if (next.length === 0) {
+            localStorage.removeItem(getPendingDeletesKey(uid));
+        } else {
+            localStorage.setItem(getPendingDeletesKey(uid), JSON.stringify(next));
+        }
+    } catch {
+        // Ignore storage errors
+    }
+};
+
+/**
+ * Atomically reserve a tournament fixture using a Firestore transaction over
+ * `tournaments/{tournamentId}/fixtureLocks/{fixtureId}` so at most one official
+ * match record can be created per fixture across devices.
+ *
+ * Returns:
+ *  - { action: 'created', match }
+ *  - { action: 'resume', match }
+ *  - { action: 'completed', match }
+ */
+export const reserveTournamentFixtureMatch = async ({ tournamentId, fixtureId, candidateMatch }) => {
+    const uid = auth.currentUser?.uid;
+    if (!uid) {
+        throw new Error("Please sign in and reconnect to the internet before starting a tournament match.");
+    }
+    if (typeof navigator !== "undefined" && !navigator.onLine) {
+        throw new Error("Please reconnect to the internet before starting this tournament match.");
+    }
+    if (!tournamentId || !fixtureId || !candidateMatch?.id) {
+        throw new Error("Invalid tournament fixture reservation request.");
+    }
+
+    const tourRef = doc(db, "tournaments", tournamentId);
+    const lockRef = doc(db, "tournaments", tournamentId, "fixtureLocks", fixtureId);
+    const participantPlayerIds = extractMatchParticipantIds(candidateMatch);
+    const preparedMatch = {
+        ...candidateMatch,
+        ownerUid: candidateMatch.ownerUid || uid,
+        participantPlayerIds,
+        cloudSynced: true
+    };
+
+    const readMatchIfExists = async (matchId) => {
+        if (!matchId) return null;
+        try {
+            const snap = await getDoc(doc(db, "matches", matchId));
+            return snap.exists() ? { id: snap.id, ...snap.data() } : null;
+        } catch {
+            return null;
+        }
+    };
+
+    // Pre-check existing lock or legacy fixture.matchId outside the transaction
+    // (Firestore rules reject tx.get() on missing matches/{id} docs).
+    let missingMatchIdToRecover = null;
+    let legacyMatchToBackfill = null;
+
+    const existingLockSnap = await getDoc(lockRef);
+    if (existingLockSnap.exists()) {
+        const lockData = existingLockSnap.data() || {};
+        const existingMatch = await readMatchIfExists(lockData.matchId);
+        if (existingMatch) {
+            if (existingMatch.status === "COMPLETED" || lockData.status === "COMPLETED") {
+                return { action: "completed", match: existingMatch };
+            }
+            return { action: "resume", match: existingMatch };
+        }
+        // Lock exists but its match doc is missing: allow recovery replacement inside transaction
+        missingMatchIdToRecover = lockData.matchId || "__missing__";
+    } else {
+        const tourSnap = await getDoc(tourRef);
+        if (!tourSnap.exists()) {
+            throw new Error("Tournament is not synced to the cloud yet. Please reconnect and try again.");
+        }
+        if (tourSnap.data()?.ownerUid !== uid) {
+            throw new Error("Only the tournament organizer can start this fixture match.");
+        }
+        const legacyFixture = (tourSnap.data()?.fixtures || []).find((f) => f?.id === fixtureId);
+        if (legacyFixture?.matchId) {
+            const legacyMatch = await readMatchIfExists(legacyFixture.matchId);
+            if (legacyMatch && (legacyMatch.status === "LIVE" || legacyMatch.status === "COMPLETED")) {
+                legacyMatchToBackfill = legacyMatch;
+            }
+        }
+    }
+
+    const txResult = await runTransaction(db, async (tx) => {
+        const [txTourSnap, txLockSnap] = await Promise.all([tx.get(tourRef), tx.get(lockRef)]);
+        if (!txTourSnap.exists()) {
+            throw new Error("Tournament not found in cloud. Please reconnect and try again.");
+        }
+        if (txTourSnap.data()?.ownerUid !== uid) {
+            throw new Error("Only the tournament organizer can start this fixture match.");
+        }
+
+        const now = Date.now();
+        if (txLockSnap.exists()) {
+            const txLockData = txLockSnap.data() || {};
+            if (!missingMatchIdToRecover || txLockData.matchId !== missingMatchIdToRecover) {
+                return { action: "conflict", matchId: txLockData.matchId };
+            }
+        }
+
+        if (legacyMatchToBackfill && !txLockSnap.exists()) {
+            tx.set(lockRef, {
+                tournamentId,
+                fixtureId,
+                matchId: legacyMatchToBackfill.id,
+                status: legacyMatchToBackfill.status === "COMPLETED" ? "COMPLETED" : "LIVE",
+                ownerUid: uid,
+                createdAt: now,
+                updatedAt: now
+            });
+            return {
+                action: legacyMatchToBackfill.status === "COMPLETED" ? "completed" : "resume",
+                match: legacyMatchToBackfill
+            };
+        }
+
+        const newMatchRef = doc(db, "matches", preparedMatch.id);
+        tx.set(newMatchRef, preparedMatch, { merge: true });
+        tx.set(lockRef, {
+            tournamentId,
+            fixtureId,
+            matchId: preparedMatch.id,
+            status: preparedMatch.status === "COMPLETED" ? "COMPLETED" : "LIVE",
+            ownerUid: uid,
+            createdAt: txLockSnap.exists() ? (txLockSnap.data()?.createdAt || now) : now,
+            updatedAt: now
+        });
+
+        const currentFixtures = Array.isArray(txTourSnap.data()?.fixtures) ? txTourSnap.data().fixtures : [];
+        const updatedFixtures = currentFixtures.map((f) =>
+            f?.id === fixtureId
+                ? { ...f, status: preparedMatch.status, matchId: preparedMatch.id }
+                : f
+        );
+        tx.update(tourRef, { fixtures: updatedFixtures, updatedAt: now });
+
+        return { action: "created", match: preparedMatch };
+    });
+
+    if (txResult.action === "conflict") {
+        const winningMatch = await readMatchIfExists(txResult.matchId);
+        if (winningMatch) {
+            return {
+                action: winningMatch.status === "COMPLETED" ? "completed" : "resume",
+                match: winningMatch
+            };
+        }
+        throw new Error("This fixture is already reserved by another device. Please refresh and try again.");
+    }
+
+    return txResult;
+};
+
+/**
+ * Best-effort cleanup when an organizer deletes an incomplete fixture.
+ */
+export const releaseTournamentFixtureLock = async (tournamentId, fixtureId) => {
+    if (!tournamentId || !fixtureId || !auth.currentUser) return;
+    try {
+        await deleteDoc(doc(db, "tournaments", tournamentId, "fixtureLocks", fixtureId));
+    } catch {
+        // Ignore if lock does not exist or offline
     }
 };
 
@@ -144,7 +464,19 @@ export const syncTournament = async (tournament) => {
 export const syncMatch = async (match) => {
     if (!canSync(match, "match")) return false;
     try {
-        await setDoc(doc(db, "matches", match.id), match, { merge: true });
+        const participantPlayerIds = extractMatchParticipantIds(match);
+        await setDoc(doc(db, "matches", match.id), { ...match, participantPlayerIds }, { merge: true });
+        if (match.tournamentId && match.fixtureId && (match.status === "LIVE" || match.status === "COMPLETED")) {
+            const lockRef = doc(db, "tournaments", match.tournamentId, "fixtureLocks", match.fixtureId);
+            await setDoc(lockRef, {
+                tournamentId: match.tournamentId,
+                fixtureId: match.fixtureId,
+                matchId: match.id,
+                status: match.status,
+                ownerUid: match.ownerUid,
+                updatedAt: Date.now()
+            }, { merge: true }).catch(() => { });
+        }
         console.log(`[Sync] Match mirrored: ${match.id}`);
         return true;
     } catch (error) {
@@ -381,6 +713,9 @@ export const fetchPublicPlayersByIds = async (playerIds = []) => {
                 displayName: data.displayName || null,
                 username: data.username || null,
                 profilePhotoUrl: data.profilePhotoUrl || null,
+                stats: data.stats || null,
+                badges: Array.isArray(data.badges) ? data.badges : [],
+                statsUpdatedAt: Number(data.statsUpdatedAt) || 0,
                 isPublicProfile: true
             }];
         } catch {
@@ -475,6 +810,23 @@ export const fetchPublicMatches = async () => {
 };
 
 /**
+ * Fetch public matches in which a specific canonical playerId participated.
+ * Returns null when the underlying cloud fetch fails so callers can distinguish
+ * a failed request from a successful query with zero matches ([]).
+ */
+export const fetchPublicMatchesByPlayerId = async (playerId) => {
+    if (!playerId) return [];
+    try {
+        const publicMatches = await fetchPublicMatches();
+        if (!Array.isArray(publicMatches)) return null;
+        return publicMatches.filter(m => extractMatchParticipantIds(m).includes(playerId));
+    } catch (error) {
+        console.warn("[Sync] Fetch public matches by player skipped:", error.message);
+        return null;
+    }
+};
+
+/**
  * Delete a tournament owned by the current user from Firestore.
  */
 export const deleteTournamentFromCloud = async (tournamentId) => {
@@ -487,7 +839,26 @@ export const deleteTournamentFromCloud = async (tournamentId) => {
  * Delete a match owned by the current user from Firestore.
  */
 export const deleteMatchFromCloud = async (matchId) => {
-    if (!matchId || !auth.currentUser) return false;
-    await deleteDoc(doc(db, "matches", matchId));
+    const uid = auth.currentUser?.uid;
+    if (!matchId || !uid) return false;
+    const matchRef = doc(db, "matches", matchId);
+    try {
+        const snap = await getDoc(matchRef);
+        if (!snap.exists()) {
+            return true;
+        }
+        if (snap.data()?.ownerUid !== uid) {
+            const err = new Error("Not authorized to delete this match.");
+            err.code = "permission-denied";
+            throw err;
+        }
+    } catch (readErr) {
+        // Private or missing documents return permission-denied under current rules;
+        // only abort early on explicit non-owner read confirmation.
+        if (readErr?.message === "Not authorized to delete this match.") {
+            throw readErr;
+        }
+    }
+    await deleteDoc(matchRef);
     return true;
 };

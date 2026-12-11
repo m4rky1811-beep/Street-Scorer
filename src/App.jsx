@@ -320,6 +320,8 @@ function App() {
   const [pendingMigration, setPendingMigration] = useState(false);
   const [recentMatches, setRecentMatches] = useState([]);
   const [historyViewMode, setHistoryViewMode] = useState('area');
+  const [historyTargetPlayerId, setHistoryTargetPlayerId] = useState(null);
+  const [historyReturnScreen, setHistoryReturnScreen] = useState(null);
   const [matchesReturnScreen, setMatchesReturnScreen] = useState('history');
   const [teamsForCurrentPlayer, setTeamsForCurrentPlayer] = useState(false);
   const [shouldDownloadScorecard, setShouldDownloadScorecard] = useState(false);
@@ -702,7 +704,18 @@ function App() {
   };
 
   const renderMatchesPage = (viewMode) => (
-    <History user={user} userProfile={userProfile} viewMode={viewMode} onSelectMatch={(match, teamId) => {
+    <History
+      user={user}
+      userProfile={userProfile}
+      viewMode={viewMode}
+      targetPlayerId={historyTargetPlayerId}
+      onBack={historyReturnScreen ? () => {
+        const target = historyReturnScreen;
+        setHistoryTargetPlayerId(null);
+        setHistoryReturnScreen(null);
+        setCurrentScreen(target);
+      } : null}
+      onSelectMatch={(match, teamId) => {
       setMatchesReturnScreen(currentScreen);
       setViewedMatch(match);
       setSelectedTeamId(teamId || null);
@@ -815,7 +828,7 @@ function App() {
             <section className="home-recent-section">
               <div className="home-section-heading">
                 <h3>Recent Matches</h3>
-                <button type="button" className="text-link" onClick={() => { setHistoryViewMode('played'); setCurrentScreen('history'); }}>View All</button>
+                <button type="button" className="text-link" onClick={() => { setHistoryTargetPlayerId(null); setHistoryReturnScreen(null); setHistoryViewMode('played'); setCurrentScreen('history'); }}>View All</button>
               </div>
               <div className="home-recent-list">
                 {recentMatches.length === 0 ? (
@@ -866,6 +879,12 @@ function App() {
           playerId={viewedPlayerId}
           onBack={() => {
             setCurrentScreen(playerProfileReturnScreen);
+          }}
+          onViewAllMatches={(targetId) => {
+            setHistoryTargetPlayerId(targetId || viewedPlayerId);
+            setHistoryReturnScreen('player-profile');
+            setHistoryViewMode('played');
+            setCurrentScreen('history');
           }}
         />;
       case 'teams':
@@ -1177,6 +1196,8 @@ function App() {
         onRequireAuth={requireAuth}
         onNavigate={(screen) => {
           if (screen === 'history') {
+            setHistoryTargetPlayerId(null);
+            setHistoryReturnScreen(null);
             setHistoryViewMode('player');
             navigateScreen('my-matches');
             return;
@@ -1416,7 +1437,7 @@ function App() {
             </svg>
             <span>Home</span>
           </button>
-          <button className={`nav-item ${currentScreen === 'history' ? 'active' : ''}`} onClick={() => { setTournamentMatchData(null); setHistoryViewMode('area'); setCurrentScreen('history'); }}>
+          <button className={`nav-item ${currentScreen === 'history' ? 'active' : ''}`} onClick={() => { setTournamentMatchData(null); setHistoryTargetPlayerId(null); setHistoryReturnScreen(null); setHistoryViewMode('area'); setCurrentScreen('history'); }}>
             <svg className="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><circle cx="12" cy="12" r="10"></circle><polyline points="12 6 12 12 16 14"></polyline></svg>
             <span>Matches</span>
           </button>

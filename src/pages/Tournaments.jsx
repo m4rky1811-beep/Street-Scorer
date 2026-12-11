@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { tournamentsDB, teamsDB, matchesDB, groundsDB, playersDB } from '../utils/db';
-import { fetchPublicTournaments, fetchPublicMatches } from '../utils/syncService';
+import { fetchPublicTournaments, fetchPublicMatches, assertUniqueRegisteredTournamentPlayers, syncTournament } from '../utils/syncService';
 import { splitTeamsIntoGroups } from '../utils/tournamentUtils';
 import { Button, Card, Input, EmptyState, TeamAvatar, ConfirmDialog } from '../components/Common';
 import { useToast } from '../components/Feedback';
@@ -171,7 +171,22 @@ export const Tournaments = ({ onSelectTournament, user, userProfile, initialCrea
             createdAt: new Date().toISOString()
             };
 
-            await tournamentsDB.save(tournament);
+            await assertUniqueRegisteredTournamentPlayers(tournament, localPlayers);
+
+            let syncedOnCloud = false;
+            if (user?.uid) {
+                try {
+                    syncedOnCloud = await syncTournament(tournament);
+                } catch (syncErr) {
+                    if (/already registered in this tournament/i.test(syncErr?.message || '')) {
+                        setFormError('This player is already registered in this tournament.');
+                        return;
+                    }
+                    // Offline or transient cloud failure falls back to local dirty save
+                }
+            }
+
+            await tournamentsDB.save({ ...tournament, isDirty: syncedOnCloud ? 0 : 1 }, syncedOnCloud);
             if (isUploadingBanner) {
                 // Banner images are optional; a slow upload should not block tournament creation.
                 bannerUploadVersion.current += 1;
@@ -187,7 +202,11 @@ export const Tournaments = ({ onSelectTournament, user, userProfile, initialCrea
             }
         } catch (error) {
             console.error('Tournament creation failed:', error);
-            showToast('Could not create the tournament. Please try again.', 'error');
+            if (/already registered in this tournament/i.test(error?.message || '')) {
+                setFormError('This player is already registered in this tournament.');
+            } else {
+                showToast('Could not create the tournament. Please try again.', 'error');
+            }
         } finally {
             setIsCreatingTournament(false);
         }

@@ -57,7 +57,13 @@ export const ScoringDashboard = ({ initialMatch, onUpdateMatch }) => {
     const currentBattingTeam = innings
         ? (innings.battingTeamId === match.teamA?.id ? match.teamA : match.teamB)
         : null;
-    const totalPlayers = currentBattingTeam?.players?.length || 0;
+    const totalPlayers = currentBattingTeam
+        ? (Array.isArray(currentBattingTeam.playingXI) && currentBattingTeam.playingXI.length > 0
+            ? Math.min(currentBattingTeam.playingXI.length, 11)
+            : Array.isArray(currentBattingTeam.selectedXI) && currentBattingTeam.selectedXI.length > 0
+                ? Math.min(currentBattingTeam.selectedXI.length, 11)
+                : Math.min(currentBattingTeam.players?.length || 0, 11))
+        : 0;
 
     const SCORING_COOLDOWN = 800; // ms
 
@@ -187,7 +193,7 @@ export const ScoringDashboard = ({ initialMatch, onUpdateMatch }) => {
     const initiateWicketFlow = () => {
         if (!innings || !innings.currentBowlerId || match.status === 'COMPLETED') return;
         if (isFreeHit) {
-            handleAddBall(0, 'NONE', true, 'RUN_OUT');
+            openWicketExtraPrompt('RUN_OUT', 0, 'NONE');
             return;
         }
         setWicketTrigger({ runs: 0, extra: 'NONE' });
@@ -197,12 +203,14 @@ export const ScoringDashboard = ({ initialMatch, onUpdateMatch }) => {
     const openWicketExtraPrompt = (type, runs, extra) => {
         const defaultFielderId = fieldingPlayers[0]?.id || '';
         const defaultAssistId = fieldingPlayers[1]?.id || defaultFielderId;
+        const defaultDismissedId = type === 'RUN_OUT' ? (innings?.strikerId || innings?.nonStrikerId || '') : '';
         setWicketExtraPrompt({
             type,
             runs,
             extra,
             fielderId: defaultFielderId,
-            assistId: defaultAssistId
+            assistId: defaultAssistId,
+            dismissedPlayerId: defaultDismissedId
         });
     };
 
@@ -222,10 +230,14 @@ export const ScoringDashboard = ({ initialMatch, onUpdateMatch }) => {
 
     const handleWicketExtraConfirm = () => {
         if (!wicketExtraPrompt) return;
-        const { runs, extra, type, fielderId, assistId } = wicketExtraPrompt;
+        const { runs, extra, type, fielderId, assistId, dismissedPlayerId } = wicketExtraPrompt;
+        if (type === 'RUN_OUT' && !dismissedPlayerId && (innings?.strikerId || innings?.nonStrikerId)) {
+            return;
+        }
         const meta = {};
         if (fielderId) meta.fielderId = fielderId;
         if (type === 'RUN_OUT' && assistId) meta.assistId = assistId;
+        if (type === 'RUN_OUT' && dismissedPlayerId) meta.dismissedPlayerId = dismissedPlayerId;
         setWicketExtraPrompt(null);
         handleAddBall(runs, extra, true, type, Object.keys(meta).length ? meta : null, { skipCooldown: true, ignoreFreeHitPrompt: true });
     };
@@ -603,6 +615,56 @@ export const ScoringDashboard = ({ initialMatch, onUpdateMatch }) => {
                             {wicketExtraPrompt.type === 'RUN_OUT' ? 'Record Run Out' : wicketExtraPrompt.type === 'CAUGHT' ? 'Record Catch' : 'Record Stumping'}
                         </h2>
                         <div style={{ display: 'flex', flexDirection: 'column', gap: '12px', marginBottom: '12px' }}>
+                            {wicketExtraPrompt.type === 'RUN_OUT' && (
+                                <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-start', gap: '6px' }}>
+                                    <span style={{ fontSize: '0.85rem', fontWeight: 600, color: 'var(--text-secondary)' }}>
+                                        Runs Completed
+                                    </span>
+                                    <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: '8px', width: '100%' }}>
+                                        {[0, 1, 2, 3].map(runOption => {
+                                            const isSelected = (Number(wicketExtraPrompt.runs) || 0) === runOption;
+                                            return (
+                                                <Button
+                                                    key={runOption}
+                                                    type="button"
+                                                    variant={isSelected ? 'primary' : 'secondary'}
+                                                    onClick={() => setWicketExtraPrompt(prev => ({ ...prev, runs: runOption }))}
+                                                    style={{ padding: '10px 6px', fontSize: '0.95rem', fontWeight: 700 }}
+                                                >
+                                                    {runOption}
+                                                </Button>
+                                            );
+                                        })}
+                                    </div>
+                                </div>
+                            )}
+                            {wicketExtraPrompt.type === 'RUN_OUT' && (innings?.strikerId || innings?.nonStrikerId) && (
+                                <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-start', gap: '6px' }}>
+                                    <span style={{ fontSize: '0.85rem', fontWeight: 600, color: 'var(--text-secondary)' }}>
+                                        Who got run out?
+                                    </span>
+                                    <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '8px', width: '100%' }}>
+                                        {[
+                                            { id: innings?.strikerId, name: striker?.name || 'Striker', role: 'Striker' },
+                                            { id: innings?.nonStrikerId, name: nonStriker?.name || 'Non-Striker', role: 'Non-Striker' }
+                                        ].filter(b => Boolean(b.id)).map(batter => {
+                                            const isSelected = wicketExtraPrompt.dismissedPlayerId === batter.id;
+                                            return (
+                                                <Button
+                                                    key={batter.id}
+                                                    type="button"
+                                                    variant={isSelected ? 'primary' : 'secondary'}
+                                                    onClick={() => setWicketExtraPrompt(prev => ({ ...prev, dismissedPlayerId: batter.id }))}
+                                                    style={{ padding: '10px 8px', fontSize: '0.85rem', display: 'flex', flexDirection: 'column', gap: '2px', alignItems: 'center' }}
+                                                >
+                                                    <span style={{ fontWeight: 700 }}>{batter.name}</span>
+                                                    <span style={{ fontSize: '0.72rem', opacity: 0.85 }}>{batter.role}</span>
+                                                </Button>
+                                            );
+                                        })}
+                                    </div>
+                                </div>
+                            )}
                             {(wicketExtraPrompt.type === 'CAUGHT' || wicketExtraPrompt.type === 'RUN_OUT' || wicketExtraPrompt.type === 'STUMPED') && (
                                 <label style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-start', fontSize: '0.85rem', color: 'var(--text-secondary)' }}>
                                     {wicketExtraPrompt.type === 'STUMPED' ? 'Keeper' : 'Fielder'}
