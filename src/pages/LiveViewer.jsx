@@ -15,6 +15,8 @@ import { commentaryService } from '../utils/commentaryService';
 // Styles
 import '../components/viewer/ViewerMode.css';
 
+const VIEWER_PRESENTATION_DELAY_MS = 2000;
+
 export const LiveViewer = ({ tournamentId, matchId = null, initialMatchId = null, onHome, backLabel = 'Home', embedded = false }) => {
     const [tournament, setTournament] = useState(null);
     const [matches, setMatches] = useState([]);
@@ -27,23 +29,104 @@ export const LiveViewer = ({ tournamentId, matchId = null, initialMatchId = null
     const [activeTab, setActiveTab] = useState('MATCHES'); // Default to MATCHES to avoid blank screen
     const [commentaryEnabled, setCommentaryEnabled] = useState(false);
 
-    // Refs for synchronization
+    // Refs for synchronization and 3-second viewer presentation queue
     const lastBallTimestampRef = React.useRef(0);
+    const presentationQueueRef = React.useRef([]);
+    const presentationTimerRef = React.useRef(null);
+    const subscriptionEpochRef = React.useRef(0);
+    const lastQueuedSignatureRef = React.useRef(null);
 
     useEffect(() => {
         setSelectedMatchId(initialMatchId || null);
     }, [initialMatchId]);
 
     useEffect(() => {
+        const epoch = ++subscriptionEpochRef.current;
+        let hasInitialSnapshot = false;
+        lastQueuedSignatureRef.current = null;
+        presentationQueueRef.current = [];
+        if (presentationTimerRef.current) {
+            clearTimeout(presentationTimerRef.current);
+            presentationTimerRef.current = null;
+        }
+
+        const clearPresentationQueue = () => {
+            subscriptionEpochRef.current += 1;
+            if (presentationTimerRef.current) {
+                clearTimeout(presentationTimerRef.current);
+                presentationTimerRef.current = null;
+            }
+            presentationQueueRef.current = [];
+            lastQueuedSignatureRef.current = null;
+            lastBallTimestampRef.current = 0;
+        };
+
+        const flushPresentationQueue = () => {
+            presentationTimerRef.current = null;
+            if (subscriptionEpochRef.current !== epoch) return;
+
+            const now = Date.now();
+            let nextToApply = null;
+            while (presentationQueueRef.current.length > 0 && presentationQueueRef.current[0].readyAt <= now) {
+                nextToApply = presentationQueueRef.current.shift();
+            }
+
+            if (nextToApply) {
+                if (nextToApply.isStandalone) {
+                    setStandaloneMatch(nextToApply.standaloneMatch);
+                }
+                setMatches(nextToApply.matches);
+                setError(null);
+            }
+
+            if (presentationQueueRef.current.length > 0 && subscriptionEpochRef.current === epoch) {
+                const waitMs = Math.max(0, presentationQueueRef.current[0].readyAt - Date.now());
+                presentationTimerRef.current = setTimeout(flushPresentationQueue, waitMs);
+            }
+        };
+
+        const enqueueOrApplyMatchSnapshot = ({ matchesPayload, standalonePayload = null, isStandalone = false }) => {
+            if (subscriptionEpochRef.current !== epoch) return;
+
+            const signature = JSON.stringify(isStandalone ? standalonePayload : matchesPayload);
+            if (signature === lastQueuedSignatureRef.current) {
+                return;
+            }
+            lastQueuedSignatureRef.current = signature;
+
+            if (!hasInitialSnapshot) {
+                hasInitialSnapshot = true;
+                if (isStandalone) {
+                    setStandaloneMatch(standalonePayload);
+                }
+                setMatches(matchesPayload);
+                setError(null);
+                return;
+            }
+
+            presentationQueueRef.current.push({
+                isStandalone,
+                standaloneMatch: standalonePayload,
+                matches: matchesPayload,
+                readyAt: Date.now() + VIEWER_PRESENTATION_DELAY_MS
+            });
+
+            if (!presentationTimerRef.current) {
+                presentationTimerRef.current = setTimeout(flushPresentationQueue, VIEWER_PRESENTATION_DELAY_MS);
+            }
+        };
+
         if (!tournamentId && matchId) {
             setLoading(true);
             const matchRef = doc(db, "matches", matchId);
             const unsubMatch = onSnapshot(matchRef, (docSnap) => {
                 if (docSnap.exists()) {
                     const data = { id: docSnap.id, ...docSnap.data() };
-                    setStandaloneMatch(data);
-                    setMatches([data]);
-                    setError(null);
+                    enqueueOrApplyMatchSnapshot({
+                        isStandalone: true,
+                        standalonePayload: data,
+                        matchesPayload: [data]
+                    });
                 } else {
                     setError("Match not found.");
                 }
@@ -53,13 +136,16 @@ export const LiveViewer = ({ tournamentId, matchId = null, initialMatchId = null
                 setError(`Connection failed: ${err.message}`);
                 setLoading(false);
             });
-            return () => unsubMatch();
+            return () => {
+                unsubMatch();
+                clearPresentationQueue();
+            };
         }
 
         if (!tournamentId) {
             setError("Invalid Tournament link.");
             setLoading(false);
-            return;
+            return () => clearPresentationQueue();
         }
 
         setLoading(true);
@@ -91,7 +177,10 @@ export const LiveViewer = ({ tournamentId, matchId = null, initialMatchId = null
             querySnap.forEach((docItem) => {
                 matchesData.push({ id: docItem.id, ...docItem.data() });
             });
-            setMatches(matchesData);
+            enqueueOrApplyMatchSnapshot({
+                isStandalone: false,
+                matchesPayload: matchesData
+            });
         }, (err) => {
             console.error("DEBUG: Firestore Matches Error:", err);
             setError("Unable to load match updates right now. Please try again.");
@@ -101,6 +190,7 @@ export const LiveViewer = ({ tournamentId, matchId = null, initialMatchId = null
         return () => {
             unsubTour();
             unsubMatches();
+            clearPresentationQueue();
         };
     }, [tournamentId, matchId]);
 
@@ -180,11 +270,7 @@ export const LiveViewer = ({ tournamentId, matchId = null, initialMatchId = null
         // Only trigger if it's a new ball and not a repeat
         if (lastBall.timestamp > lastBallTimestampRef.current) {
             lastBallTimestampRef.current = lastBall.timestamp;
-            
-            // Sync Delay: wait 1000ms before speaking to allow UI to update and feel natural
-            setTimeout(() => {
-                commentaryService.speakMatchUpdate(currentMatch);
-            }, 1000);
+            commentaryService.speakMatchUpdate(currentMatch);
         }
     }, [activeCommentaryMatch, commentaryEnabled]);
 
