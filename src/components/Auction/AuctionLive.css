@@ -1,0 +1,546 @@
+.auction-live-wrap {
+    max-width: 820px;
+    margin: 0 auto;
+    display: flex;
+    flex-direction: column;
+    gap: 1rem;
+    padding-bottom: 1.5rem;
+}
+
+/* Progress Header */
+.auction-progress-card {
+    padding: 0.9rem 1.1rem;
+    display: flex;
+    flex-direction: column;
+    gap: 0.6rem;
+}
+
+.auction-progress-top {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.75rem;
+    flex-wrap: wrap;
+}
+
+.auction-progress-title {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    flex-wrap: wrap;
+    font-size: 0.92rem;
+    font-weight: 700;
+    color: var(--text-primary);
+}
+
+.auction-mode-pill {
+    font-size: 0.72rem;
+    font-weight: 700;
+    padding: 0.2rem 0.55rem;
+    border-radius: 999px;
+    background: rgba(57, 255, 20, 0.14);
+    color: var(--primary);
+    border: 1px solid rgba(57, 255, 20, 0.3);
+}
+
+[data-theme="light"] .auction-mode-pill {
+    background: rgba(22, 163, 74, 0.12);
+    color: #15803d;
+    border-color: rgba(22, 163, 74, 0.28);
+}
+
+.auction-progress-counts {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    flex-wrap: wrap;
+}
+
+.auction-stat-chip {
+    font-size: 0.74rem;
+    font-weight: 700;
+    padding: 0.22rem 0.55rem;
+    border-radius: 8px;
+    border: 1px solid var(--glass-border);
+    background: var(--card-bg);
+    color: var(--text-secondary);
+}
+
+.auction-stat-chip.sold {
+    color: #22c55e;
+    border-color: rgba(34, 197, 94, 0.35);
+}
+
+.auction-stat-chip.unsold {
+    color: #f59e0b;
+    border-color: rgba(245, 158, 11, 0.35);
+}
+
+.auction-progress-bar-track {
+    width: 100%;
+    height: 6px;
+    border-radius: 999px;
+    background: var(--glass-border);
+    overflow: hidden;
+}
+
+.auction-progress-bar-fill {
+    height: 100%;
+    border-radius: 999px;
+    background: var(--primary);
+    transition: width 0.25s ease;
+}
+
+/* Player Spotlight */
+.auction-spotlight-card {
+    padding: 1.2rem;
+    border: 1.5px solid var(--glass-border);
+    transition: transform 0.2s ease, border-color 0.2s ease;
+}
+
+.auction-spotlight-card.celebrating {
+    transform: scale(1.01);
+    border-color: #22c55e;
+}
+
+.auction-spotlight-top {
+    display: flex;
+    align-items: center;
+    gap: 1rem;
+    flex-wrap: wrap;
+}
+
+.auction-spotlight-identity {
+    flex: 1;
+    min-width: 180px;
+}
+
+.auction-spotlight-badges {
+    display: flex;
+    align-items: center;
+    gap: 0.45rem;
+    flex-wrap: wrap;
+    margin-bottom: 0.35rem;
+}
+
+.auction-status-badge {
+    font-size: 0.7rem;
+    font-weight: 800;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+    padding: 0.2rem 0.55rem;
+    border-radius: 6px;
+}
+
+.auction-status-badge.live {
+    background: rgba(57, 255, 20, 0.16);
+    color: var(--primary);
+    border: 1px solid rgba(57, 255, 20, 0.35);
+}
+
+[data-theme="light"] .auction-status-badge.live {
+    background: rgba(22, 163, 74, 0.12);
+    color: #15803d;
+    border-color: rgba(22, 163, 74, 0.3);
+}
+
+.auction-status-badge.sold {
+    background: rgba(34, 197, 94, 0.18);
+    color: #22c55e;
+    border: 1px solid rgba(34, 197, 94, 0.4);
+}
+
+.auction-status-badge.unsold {
+    background: rgba(245, 158, 11, 0.16);
+    color: #f59e0b;
+    border: 1px solid rgba(245, 158, 11, 0.35);
+}
+
+.auction-base-pill {
+    font-size: 0.74rem;
+    font-weight: 700;
+    padding: 0.2rem 0.55rem;
+    border-radius: 6px;
+    border: 1px solid var(--glass-border);
+    color: var(--text-secondary);
+}
+
+.auction-spotlight-name {
+    margin: 0;
+    font-size: 1.4rem;
+    font-weight: 800;
+    color: var(--text-primary);
+    line-height: 1.2;
+}
+
+.auction-spotlight-username {
+    margin-top: 0.2rem;
+    font-size: 0.85rem;
+    font-weight: 600;
+    color: var(--text-secondary);
+}
+
+.auction-spotlight-stats {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 0.6rem;
+    margin-top: 1rem;
+    padding-top: 0.9rem;
+    border-top: 1px solid var(--glass-border);
+}
+
+.auction-spotlight-stat {
+    padding: 0.55rem 0.65rem;
+    border-radius: 10px;
+    border: 1px solid var(--glass-border);
+    background: var(--card-bg);
+    text-align: center;
+}
+
+.auction-spotlight-stat-val {
+    font-size: 1.15rem;
+    font-weight: 800;
+    color: var(--text-primary);
+}
+
+.auction-spotlight-stat-lbl {
+    font-size: 0.72rem;
+    font-weight: 600;
+    color: var(--text-secondary);
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+}
+
+/* Bid & Timer Row */
+.auction-bid-timer-grid {
+    display: grid;
+    grid-template-columns: 1.35fr 1fr;
+    gap: 0.9rem;
+}
+
+.auction-bid-banner {
+    padding: 1rem 1.1rem;
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+    gap: 0.45rem;
+}
+
+.auction-bid-label {
+    font-size: 0.72rem;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 0.06em;
+    color: var(--text-secondary);
+}
+
+.auction-bid-amount {
+    font-size: 1.85rem;
+    font-weight: 900;
+    color: var(--primary);
+    line-height: 1.1;
+}
+
+[data-theme="light"] .auction-bid-amount {
+    color: #15803d;
+}
+
+.auction-bid-leader {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    font-size: 0.86rem;
+    font-weight: 700;
+    color: var(--text-primary);
+}
+
+.auction-timer-card {
+    padding: 1rem 1.1rem;
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+    gap: 0.55rem;
+}
+
+.auction-timer-top {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.5rem;
+}
+
+.auction-timer-value {
+    font-size: 1.6rem;
+    font-weight: 900;
+    font-variant-numeric: tabular-nums;
+    color: var(--text-primary);
+}
+
+.auction-timer-value.warning {
+    color: #f59e0b;
+}
+
+.auction-timer-value.expired {
+    color: #ef4444;
+}
+
+.auction-timer-controls {
+    display: flex;
+    gap: 0.4rem;
+    flex-wrap: wrap;
+}
+
+.auction-mini-btn {
+    min-height: 36px;
+    padding: 0.35rem 0.7rem;
+    border-radius: 8px;
+    border: 1px solid var(--glass-border);
+    background: var(--card-bg);
+    color: var(--text-primary);
+    font-size: 0.78rem;
+    font-weight: 700;
+    cursor: pointer;
+    transition: border-color 0.15s, background 0.15s;
+}
+
+.auction-mini-btn:hover:not(:disabled) {
+    border-color: var(--primary);
+}
+
+.auction-mini-btn:disabled {
+    opacity: 0.4;
+    cursor: not-allowed;
+}
+
+.auction-mini-btn.active {
+    border-color: var(--primary);
+    background: var(--selected-bg);
+    color: var(--selected-text);
+}
+
+/* Quick Increment Bar */
+.auction-increment-card {
+    padding: 0.95rem 1.1rem;
+    display: flex;
+    flex-direction: column;
+    gap: 0.7rem;
+}
+
+.auction-increment-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.6rem;
+    flex-wrap: wrap;
+}
+
+.auction-increment-buttons {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(84px, 1fr));
+    gap: 0.55rem;
+}
+
+.auction-inc-btn {
+    min-height: 44px;
+    padding: 0.55rem 0.65rem;
+    border-radius: 10px;
+    border: 1.5px solid var(--primary);
+    background: transparent;
+    color: var(--primary);
+    font-size: 0.92rem;
+    font-weight: 800;
+    cursor: pointer;
+    transition: background 0.15s, color 0.15s, transform 0.1s;
+}
+
+[data-theme="light"] .auction-inc-btn {
+    color: #15803d;
+    border-color: #16a34a;
+}
+
+.auction-inc-btn:hover:not(:disabled) {
+    background: var(--primary);
+    color: #0b1220;
+}
+
+[data-theme="light"] .auction-inc-btn:hover:not(:disabled) {
+    background: #16a34a;
+    color: #ffffff;
+}
+
+.auction-inc-btn:active:not(:disabled) {
+    transform: scale(0.97);
+}
+
+.auction-inc-btn:disabled {
+    opacity: 0.35;
+    cursor: not-allowed;
+}
+
+/* Teams Grid */
+.auction-teams-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(230px, 1fr));
+    gap: 0.75rem;
+}
+
+.auction-team-card {
+    padding: 0.9rem;
+    border: 1.5px solid var(--glass-border);
+    cursor: pointer;
+    transition: border-color 0.18s, box-shadow 0.18s, background 0.18s;
+    display: flex;
+    flex-direction: column;
+    gap: 0.65rem;
+}
+
+.auction-team-card.selected {
+    border-color: var(--primary);
+    background: var(--selected-bg);
+}
+
+.auction-team-card.highest {
+    border-color: #22c55e;
+    box-shadow: 0 0 0 1px rgba(34, 197, 94, 0.35);
+}
+
+.auction-team-card-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.6rem;
+}
+
+.auction-team-card-id {
+    display: flex;
+    align-items: center;
+    gap: 0.6rem;
+    min-width: 0;
+}
+
+.auction-team-card-name {
+    margin: 0;
+    font-size: 0.95rem;
+    font-weight: 700;
+    color: var(--text-primary);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.auction-team-card-meta {
+    font-size: 0.78rem;
+    color: var(--text-secondary);
+}
+
+.auction-leading-tag {
+    flex-shrink: 0;
+    font-size: 0.66rem;
+    font-weight: 800;
+    padding: 0.2rem 0.45rem;
+    border-radius: 6px;
+    background: #22c55e;
+    color: #ffffff;
+}
+
+.auction-team-quick-bids {
+    display: flex;
+    gap: 0.4rem;
+}
+
+.auction-team-quick-btn {
+    flex: 1;
+    min-height: 36px;
+    border-radius: 8px;
+    border: 1px solid var(--glass-border);
+    background: var(--card-bg);
+    color: var(--text-primary);
+    font-size: 0.76rem;
+    font-weight: 700;
+    cursor: pointer;
+}
+
+.auction-team-quick-btn:hover:not(:disabled) {
+    border-color: var(--primary);
+}
+
+.auction-team-quick-btn:disabled {
+    opacity: 0.35;
+    cursor: not-allowed;
+}
+
+/* Bid Log */
+.auction-bid-log {
+    display: flex;
+    align-items: center;
+    gap: 0.45rem;
+    overflow-x: auto;
+    padding-bottom: 0.25rem;
+}
+
+.auction-bid-chip {
+    flex-shrink: 0;
+    padding: 0.28rem 0.6rem;
+    border-radius: 8px;
+    border: 1px solid var(--glass-border);
+    background: var(--card-bg);
+    color: var(--text-primary);
+    font-size: 0.76rem;
+    font-weight: 600;
+    white-space: nowrap;
+}
+
+/* Decision & Navigation Bar */
+.auction-actions-card {
+    padding: 1rem 1.1rem;
+    display: flex;
+    flex-direction: column;
+    gap: 0.75rem;
+}
+
+.auction-decision-row {
+    display: grid;
+    grid-template-columns: 1fr 1.6fr;
+    gap: 0.75rem;
+}
+
+.auction-nav-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.5rem;
+    flex-wrap: wrap;
+}
+
+.auction-already-sold-banner {
+    padding: 0.8rem 0.95rem;
+    border-radius: 10px;
+    border: 1px solid rgba(34, 197, 94, 0.4);
+    background: rgba(34, 197, 94, 0.12);
+    color: var(--text-primary);
+    font-size: 0.86rem;
+    font-weight: 600;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.75rem;
+    flex-wrap: wrap;
+}
+
+@media (max-width: 620px) {
+    .auction-bid-timer-grid {
+        grid-template-columns: 1fr;
+    }
+
+    .auction-teams-grid {
+        grid-template-columns: 1fr;
+    }
+
+    .auction-decision-row {
+        grid-template-columns: 1fr 1fr;
+    }
+
+    .auction-spotlight-name {
+        font-size: 1.2rem;
+    }
+}

@@ -802,7 +802,8 @@ function App() {
           { title: 'My Matches', subtitle: 'History & Logs', icon: '📅', color: '#FF7043', onClick: () => navigateScreen('my-matches') },
           { title: 'My Teams', subtitle: 'Roster & Stats', icon: '👥', color: '#8B5CF6', onClick: () => requireAuth('Team Management', () => { setTeamsForCurrentPlayer(true); setCurrentScreen('teams'); }) },
           { title: 'Stats & Performance', subtitle: 'Player Analytics', icon: '📊', color: '#3B82F6', onClick: () => navigateScreen('my-profile') },
-          { title: 'Grounds', subtitle: 'Venues & Turfs', icon: '📍', color: '#0E7A3D', onClick: () => requireAuth('Grounds Management', () => setSideMenuSearchAction('grounds')) }
+          { title: 'Grounds', subtitle: 'Venues & Turfs', icon: '📍', color: '#0E7A3D', onClick: () => requireAuth('Grounds Management', () => setSideMenuSearchAction('grounds')) },
+          { title: 'Auction', subtitle: 'Player Bidding', icon: '🔨', color: '#F59E0B', onClick: () => navigateScreen('auction') }
         ];
 
         return (
@@ -998,7 +999,14 @@ function App() {
       case 'my-matches':
         return renderMatchesPage('player');
       case 'auction':
-        return <Auction onHome={() => setCurrentScreen('welcome')} />;
+        return <Auction
+          onHome={() => setCurrentScreen('welcome')}
+          onOpenTournament={(tour) => {
+            setTournamentReturnScreen('tournaments');
+            setSelectedTournament(tour);
+            setCurrentScreen('tournament-detail');
+          }}
+        />;
       case 'tournaments':
         return <Tournaments
           user={user}

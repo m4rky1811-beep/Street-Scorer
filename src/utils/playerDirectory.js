@@ -1,4 +1,4 @@
-import { collection, doc, endAt, getDoc, getDocs, limit, orderBy, query, runTransaction, serverTimestamp, startAt } from 'firebase/firestore';
+import { collection, doc, endAt, getDoc, getDocs, limit, orderBy, query, runTransaction, serverTimestamp, startAfter, startAt } from 'firebase/firestore';
 import { httpsCallable } from 'firebase/functions';
 import { auth, db, functions } from '../firebase';
 
@@ -194,6 +194,57 @@ export const searchRegisteredPlayersByPrefix = async (rawPrefix, maxResults = 8)
         });
     });
     return matches;
+};
+
+/**
+ * Fetches a bounded page (`limit <= 10`) of searchable registered players from `publicPlayers`,
+ * ordered by `usernameLower`. Supports optional prefix filtering and `startAfter` cursor pagination.
+ */
+export const fetchPublicPlayersPage = async ({ pageSize = 10, cursor = null, prefix = '' } = {}) => {
+    if (!auth.currentUser) {
+        return { players: [], nextCursor: null, hasMore: false };
+    }
+
+    const safeLimit = Math.min(Math.max(1, Number(pageSize) || 10), 10);
+    const normalizedPrefix = normalizeUsername(prefix);
+    const constraints = [orderBy('usernameLower')];
+
+    if (normalizedPrefix) {
+        if (cursor) {
+            constraints.push(startAfter(cursor));
+        } else {
+            constraints.push(startAt(normalizedPrefix));
+        }
+        constraints.push(endAt(`${normalizedPrefix}\uf8ff`));
+    } else if (cursor) {
+        constraints.push(startAfter(cursor));
+    }
+
+    constraints.push(limit(safeLimit));
+
+    const q = query(collection(db, 'publicPlayers'), ...constraints);
+    const snap = await getDocs(q);
+    const players = [];
+
+    snap.forEach((docSnap) => {
+        const data = docSnap.data();
+        const id = data?.playerId || docSnap.id;
+        if (!id || data?.searchable !== true) return;
+        players.push({
+            id,
+            name: data.displayName || data.username || 'Player',
+            displayName: data.displayName || null,
+            username: data.username || null,
+            profilePhotoUrl: data.profilePhotoUrl || null,
+            isVerified: true,
+            isPublicProfile: true
+        });
+    });
+
+    const nextCursor = snap.docs.length > 0 ? snap.docs[snap.docs.length - 1] : null;
+    const hasMore = snap.docs.length === safeLimit;
+
+    return { players, nextCursor, hasMore };
 };
 
 /**
