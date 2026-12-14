@@ -417,7 +417,7 @@ export const MatchSetup = ({ onStartMatch, onNavigate, initialData, user, userPr
                 ballType,
                 tournamentId: initialData?.tournamentId || null,
                 fixtureId: initialData?.fixtureId || null,
-                stage: initialData?.stage || 'LEAGUE',
+                stage: initialData?.tournamentId ? (initialData?.stage || 'LEAGUE') : null,
                 ownerUid: initialData?.ownerUid || user?.uid || null,
                 scheduledByPlayerId: scheduledByPlayer?.id || null,
                 isPublic: initialData?.isPublic ?? true,

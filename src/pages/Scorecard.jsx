@@ -480,7 +480,7 @@ export const Scorecard = ({ match, selectedTeamId, onBack, downloadOnMount, onDo
                         <div><span>Ground / Venue</span><strong>{match.venue || 'Venue not set'}</strong></div>
                         <div><span>Overs</span><strong>{match.oversPerInnings ? `${match.oversPerInnings} ${Number(match.oversPerInnings) === 1 ? 'over' : 'overs'}` : 'Not set'}</strong></div>
                         <div><span>Ball type</span><strong>{match.ballType === 'TENNIS' ? 'Tennis Ball' : match.ballType === 'LEATHER' ? 'Leather Ball' : match.ballType || 'Not set'}</strong></div>
-                        {(match.tournamentName || match.stage) && <div><span>Competition</span><strong>{[match.tournamentName, match.stage].filter(Boolean).join(' · ')}</strong></div>}
+                        <div><span>Competition</span><strong>{(match.tournamentId || match.tournamentName) ? ([match.tournamentName, match.stage].filter(Boolean).join(' · ') || 'Tournament') : 'Quick Match'}</strong></div>
                     </div>
                 </section>
             )}
