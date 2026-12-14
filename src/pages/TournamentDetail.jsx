@@ -1144,11 +1144,25 @@ export const TournamentDetail = ({ tournamentId, user, userProfile, onBack, onSt
             </div>
 
             <div className="tabs">
-                <button className={`tab-item ${activeTab === 'info' ? 'active' : ''}`} onClick={() => setActiveTab('info')}>Info</button>
-                <button className={`tab-item ${activeTab === 'fixtures' ? 'active' : ''}`} onClick={() => setActiveTab('fixtures')}>Fixtures</button>
-                <button className={`tab-item ${activeTab === 'teams' ? 'active' : ''}`} onClick={() => setActiveTab('teams')}>Teams</button>
-                <button className={`tab-item ${activeTab === 'standings' ? 'active' : ''}`} onClick={() => setActiveTab('standings')}>Standings</button>
-                <button className={`tab-item ${activeTab === 'leaderboards' ? 'active' : ''}`} onClick={() => setActiveTab('leaderboards')}>Leaderboards</button>
+                {[
+                    ['info', 'Info'],
+                    ['fixtures', 'Fixtures'],
+                    ['teams', 'Teams'],
+                    ['standings', 'Standings'],
+                    ['leaderboards', 'Leaderboards']
+                ].map(([tabKey, tabLabel]) => (
+                    <button
+                        key={tabKey}
+                        type="button"
+                        className={`tab-item ${activeTab === tabKey ? 'active' : ''}`}
+                        onClick={(event) => {
+                            setActiveTab(tabKey);
+                            event.currentTarget.scrollIntoView({ behavior: 'smooth', block: 'nearest', inline: 'center' });
+                        }}
+                    >
+                        {tabLabel}
+                    </button>
+                ))}
             </div>
 
             <div className="tab-content">

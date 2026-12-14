@@ -402,15 +402,15 @@ export const Scorecard = ({ match, selectedTeamId, onBack, downloadOnMount, onDo
     return (
         <div className="scorecard-screen" style={{ animation: 'fadeIn 0.5s ease-out', paddingBottom: isReadOnly ? '0' : '2rem' }}>
             {!isReadOnly && (
-                <div style={{ display: 'flex', alignItems: 'center', marginBottom: '1.5rem', gap: '1rem' }}>
-                    <Button variant="secondary" onClick={onBack} style={{ width: 'auto', padding: '8px 12px' }}>
+                <div className="scorecard-header-bar">
+                    <Button variant="secondary" onClick={onBack} style={{ width: 'auto', flexShrink: 0, padding: '6px 10px', fontSize: '0.85rem' }}>
                         ← Back
                     </Button>
-                    <h2 style={{ margin: 0 }}>{detailTab === 'scorecard' ? 'Match Scorecard' : 'Match Details'}</h2>
-                    {!isScheduledMatch && detailTab === 'scorecard' && <div style={{ marginLeft: 'auto', display: 'flex', gap: '8px' }}>
+                    <h2 className="scorecard-header-title">{detailTab === 'scorecard' ? 'Match Scorecard' : 'Match Details'}</h2>
+                    {!isScheduledMatch && detailTab === 'scorecard' && <div className="scorecard-header-actions">
                         <Button
                             onClick={() => handleDownloadPDF()}
-                            style={{ width: 'auto', padding: '8px 15px', fontSize: '0.85rem', background: 'var(--success)' }}
+                            style={{ width: 'auto', padding: '6px 10px', fontSize: '0.76rem', lineHeight: 1.2, whiteSpace: 'nowrap', background: 'var(--success)' }}
                         >
                             📥 Download (PDF)
                         </Button>

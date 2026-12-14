@@ -154,22 +154,15 @@ export const TeamList = ({ onAddTeam, onEditTeam, onSelectPlayer, selectedTeamId
                     <Button onClick={onAddTeam}>+ Create My First Team</Button>
                 </EmptyState>
             ) : (
-                <div className="team-list-grid" style={{ display: 'grid', gap: '1.5rem' }}>
+                <div className="team-list-grid">
                     {teams.map(team => {
                         const isExpanded = expandedTeamId === team.id;
                         const roster = team.players || [];
                         const canManageTeam = isTeamOwner(team);
                         return (
-                        <div id={`team-${team.id}`} key={team.id} className="glass-card team-list-card"
-                            style={{
-                                transition: 'all 0.3s ease',
-                                borderLeft: `5px solid ${team.color || 'var(--primary)'}`
-                            }}
-                            onMouseOver={(e) => { e.currentTarget.style.transform = 'translateY(-4px)'; e.currentTarget.style.boxShadow = '0 12px 30px rgba(0,0,0,0.3)'; }}
-                            onMouseOut={(e) => { e.currentTarget.style.transform = 'translateY(0)'; e.currentTarget.style.boxShadow = 'none'; }}
-                        >
+                        <div id={`team-${team.id}`} key={team.id} className="glass-card team-list-card">
                             <div
-                                className="team-list-card-header"
+                                className={`team-list-card-header ${isExpanded ? 'is-expanded' : ''}`}
                                 onClick={() => {
                                     const nextExpanded = isExpanded ? null : team.id;
                                     setExpandedTeamId(nextExpanded);
@@ -177,32 +170,22 @@ export const TeamList = ({ onAddTeam, onEditTeam, onSelectPlayer, selectedTeamId
                                         ensurePlayersLoaded(roster).catch(() => { });
                                     }
                                 }}
-                                style={{
-                                    display: 'flex',
-                                    justifyContent: 'space-between',
-                                    alignItems: 'center',
-                                    flexWrap: 'wrap',
-                                    gap: '10px',
-                                    cursor: 'pointer',
-                                    marginBottom: isExpanded ? '1rem' : 0,
-                                    borderBottom: isExpanded ? '1px solid var(--glass-border)' : 'none',
-                                    paddingBottom: isExpanded ? '0.8rem' : 0
-                                }}
                             >
-                                <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
+                                <div className="team-list-card-identity">
                                     <TeamAvatar name={team.name} logoUrl={team.logoUrl} color={team.color} />
-                                    <div>
-                                        <h3 style={{ margin: 0 }}>{team.name}</h3>
-                                        <div style={{ fontSize: '0.8rem', color: 'var(--text-secondary)', marginTop: '2px' }}>
+                                    <div className="team-list-card-text">
+                                        <h3>{team.name}</h3>
+                                        <div className="team-list-card-count">
                                             {roster.length} {roster.length === 1 ? 'Player' : 'Players'}
                                         </div>
                                     </div>
                                 </div>
-                                <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }} onClick={(e) => e.stopPropagation()}>
+                                <div className="team-list-card-actions" onClick={(e) => e.stopPropagation()}>
                                     <Button
                                         type="button"
-                                        variant="secondary"
+                                        variant="primary"
                                         size="small"
+                                        className="team-card-action-btn team-card-action-primary"
                                         onClick={() => {
                                             const nextExpanded = isExpanded ? null : team.id;
                                             setExpandedTeamId(nextExpanded);
@@ -210,7 +193,6 @@ export const TeamList = ({ onAddTeam, onEditTeam, onSelectPlayer, selectedTeamId
                                                 ensurePlayersLoaded(roster).catch(() => { });
                                             }
                                         }}
-                                        style={{ padding: '4px 10px', fontSize: '0.75rem' }}
                                     >
                                         {isExpanded ? 'Hide Roster' : 'View Roster'}
                                     </Button>
@@ -220,8 +202,8 @@ export const TeamList = ({ onAddTeam, onEditTeam, onSelectPlayer, selectedTeamId
                                                 type="button"
                                                 variant="secondary"
                                                 size="small"
+                                                className="team-card-action-btn team-card-action-edit"
                                                 onClick={() => handleEditTeam(team)}
-                                                style={{ padding: '4px 10px', fontSize: '0.75rem', color: 'var(--primary)', borderColor: 'rgba(14, 122, 61, 0.35)' }}
                                             >
                                                 Edit
                                             </Button>
@@ -229,8 +211,8 @@ export const TeamList = ({ onAddTeam, onEditTeam, onSelectPlayer, selectedTeamId
                                                 type="button"
                                                 variant="secondary"
                                                 size="small"
+                                                className="team-card-action-btn team-card-action-delete"
                                                 onClick={() => handleDeleteTeam(team)}
-                                                style={{ padding: '4px 10px', fontSize: '0.75rem', color: 'var(--error)', borderColor: 'rgba(239, 68, 68, 0.35)' }}
                                             >
                                                 Delete
                                             </Button>
@@ -306,6 +288,8 @@ export const TeamForm = ({ onSave, onCancel, teamToEdit = null }) => {
     const [inviteLink, setInviteLink] = useState('');
     const [isGeneratingInvite, setIsGeneratingInvite] = useState(false);
     const [inviteCopied, setInviteCopied] = useState(false);
+    const [editingPlayerIndex, setEditingPlayerIndex] = useState(null);
+    const [editingPlayerSnapshot, setEditingPlayerSnapshot] = useState(null);
 
     useEffect(() => {
         let cancelled = false;
@@ -426,6 +410,8 @@ export const TeamForm = ({ onSave, onCancel, teamToEdit = null }) => {
                             ? mappedPlayers
                             : [{ method: 'registered', subMethod: 'phone', tempPhone: '', tempUsername: '', tempName: '', lookupStatus: null, lookupError: '', searchResult: null, resolvedPlayer: null }]
                     );
+                    setEditingPlayerIndex(null);
+                    setEditingPlayerSnapshot(null);
                 }
 
                 setDbReady(true);
@@ -540,6 +526,20 @@ export const TeamForm = ({ onSave, onCancel, teamToEdit = null }) => {
 
     const usernameTimersRef = React.useRef({});
 
+    const getSearchErrorMessage = (err) => {
+        const code = String(err?.code || '').toLowerCase();
+        if (code.includes('unauthenticated')) {
+            return 'Please sign in to search registered players.';
+        }
+        if (code.includes('permission-denied')) {
+            return 'Unable to search players right now (permission denied).';
+        }
+        if (code.includes('unavailable') || code.includes('network') || (typeof navigator !== 'undefined' && !navigator.onLine)) {
+            return 'Network unavailable. Please check your connection and try again.';
+        }
+        return err?.message || 'Unable to search registered players right now.';
+    };
+
     const runUsernamePrefixSearch = async (index, rawUsername) => {
         const cleaned = String(rawUsername || '').trim().replace(/^@+/, '');
         if (!cleaned) {
@@ -547,42 +547,72 @@ export const TeamForm = ({ onSave, onCancel, teamToEdit = null }) => {
             return;
         }
 
-        updatePlayer(index, { lookupStatus: 'loading', lookupError: '' });
-        try {
-            let matches = await searchRegisteredPlayersByPrefix(cleaned, 8);
-            if (matches.length === 0 && cleaned.length >= 3) {
-                const exact = await searchRegisteredPlayerByUsername(cleaned);
-                if (exact.found && exact.player) matches = [exact.player];
-            }
-
-            const currentCleaned = String(playersRef.current[index]?.tempUsername || '').trim().replace(/^@+/, '');
-            if (currentCleaned !== cleaned) return;
-
-            if (matches.length === 0) {
-                updatePlayer(index, {
-                    searchResults: [],
-                    searchResult: null,
-                    lookupStatus: 'not_found',
-                    lookupError: 'No registered player found with this username.'
-                });
-                return;
-            }
-
-            updatePlayer(index, {
-                searchResults: matches,
-                searchResult: null,
-                lookupStatus: 'searched',
-                lookupError: ''
-            });
-        } catch (err) {
-            console.warn("Username search failed:", err);
+        if (!auth.currentUser) {
             updatePlayer(index, {
                 searchResults: [],
                 searchResult: null,
                 lookupStatus: 'error',
-                lookupError: 'No registered player found with this username.'
+                lookupError: 'Please sign in to search registered players.'
             });
+            return;
         }
+
+        updatePlayer(index, { lookupStatus: 'loading', lookupError: '' });
+
+        let matches = [];
+        let prefixError = null;
+        try {
+            matches = await searchRegisteredPlayersByPrefix(cleaned, 8);
+        } catch (err) {
+            prefixError = err;
+            console.warn("Prefix username search failed, falling back to exact lookup:", err);
+        }
+
+        let exactError = null;
+        let exactMessage = '';
+        if (matches.length === 0 && cleaned.length >= 3) {
+            try {
+                const exact = await searchRegisteredPlayerByUsername(cleaned);
+                if (exact.found && exact.player) {
+                    matches = [exact.player];
+                } else if (exact.error) {
+                    exactMessage = exact.error;
+                }
+            } catch (err) {
+                exactError = err;
+                console.warn("Exact username lookup failed:", err);
+            }
+        }
+
+        const currentCleaned = String(playersRef.current[index]?.tempUsername || '').trim().replace(/^@+/, '');
+        if (currentCleaned !== cleaned) return;
+
+        if (matches.length === 0) {
+            const failureErr = exactError || prefixError;
+            if (failureErr) {
+                updatePlayer(index, {
+                    searchResults: [],
+                    searchResult: null,
+                    lookupStatus: 'error',
+                    lookupError: getSearchErrorMessage(failureErr)
+                });
+                return;
+            }
+            updatePlayer(index, {
+                searchResults: [],
+                searchResult: null,
+                lookupStatus: 'not_found',
+                lookupError: exactMessage || 'No registered player found with this username.'
+            });
+            return;
+        }
+
+        updatePlayer(index, {
+            searchResults: matches,
+            searchResult: null,
+            lookupStatus: 'searched',
+            lookupError: ''
+        });
     };
 
     const handleUsernameInputChange = (index, value) => {
@@ -835,8 +865,76 @@ export const TeamForm = ({ onSave, onCancel, teamToEdit = null }) => {
                     <h3 style={{ marginBottom: '0.5rem' }}>Players</h3>
                     <p style={{ fontSize: '0.85rem', color: 'var(--text-secondary)', marginBottom: '1.5rem', fontWeight: 500 }}>Add at least 2 players to the team.</p>
 
-                    {players.map((p, index) => (
-                        <div key={index} className="glass-card" style={{ marginBottom: '1.5rem', padding: '20px' }}>
+                    {players.map((p, index) => {
+                        const isExistingReadOnly = Boolean(p.isExisting) && editingPlayerIndex !== index;
+                        const isEditingExisting = Boolean(p.isExisting) && editingPlayerIndex === index;
+                        const displayPlayerName = (p.resolvedPlayer?.name || p.tempName || 'Unnamed Player').trim();
+                        const displayPlayerMeta = p.resolvedPlayer?.username
+                            ? `@${p.resolvedPlayer.username}`
+                            : (p.method === 'registered' || p.method === 'phone')
+                                ? 'Registered Player'
+                                : 'Manual Player';
+
+                        if (isExistingReadOnly) {
+                            return (
+                                <div
+                                    key={p.id || index}
+                                    className="glass-card"
+                                    style={{
+                                        marginBottom: '0.85rem',
+                                        padding: '14px 16px',
+                                        display: 'flex',
+                                        alignItems: 'center',
+                                        justifyContent: 'space-between',
+                                        gap: '12px'
+                                    }}
+                                >
+                                    <div style={{ minWidth: 0, flex: 1 }}>
+                                        <div style={{ fontWeight: 700, fontSize: '0.95rem', color: 'var(--text-primary)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                                            {displayPlayerName}
+                                        </div>
+                                        <div style={{ fontSize: '0.75rem', color: 'var(--text-secondary)', marginTop: '2px' }}>
+                                            {displayPlayerMeta}
+                                        </div>
+                                    </div>
+                                    <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexShrink: 0 }}>
+                                        <Button
+                                            type="button"
+                                            variant="secondary"
+                                            disabled={isSaving || success}
+                                            onClick={() => {
+                                                setEditingPlayerSnapshot({
+                                                    ...p,
+                                                    resolvedPlayer: p.resolvedPlayer ? { ...p.resolvedPlayer } : null
+                                                });
+                                                setEditingPlayerIndex(index);
+                                            }}
+                                            style={{ width: 'auto', padding: '6px 12px', fontSize: '0.78rem' }}
+                                        >
+                                            Edit
+                                        </Button>
+                                        {players.length > 2 && (
+                                            <button
+                                                type="button"
+                                                disabled={isSaving || success}
+                                                onClick={() => {
+                                                    setPlayers(prev => prev.filter((_, i) => i !== index));
+                                                    if (editingPlayerIndex !== null && editingPlayerIndex > index) {
+                                                        setEditingPlayerIndex(prev => prev - 1);
+                                                    }
+                                                }}
+                                                style={{ background: 'rgba(239, 68, 68, 0.1)', border: '1px solid rgba(239, 68, 68, 0.25)', borderRadius: '8px', color: 'var(--error)', fontSize: '0.78rem', fontWeight: 600, padding: '6px 10px', cursor: 'pointer' }}
+                                            >
+                                                Remove
+                                            </button>
+                                        )}
+                                    </div>
+                                </div>
+                            );
+                        }
+
+                        return (
+                        <div key={p.id || index} className="glass-card" style={{ marginBottom: '1.5rem', padding: '20px' }}>
                             <div style={{ display: 'flex', gap: '8px', marginBottom: '1rem' }}>
                                 <button
                                     type="button"
@@ -1039,17 +1137,63 @@ export const TeamForm = ({ onSave, onCancel, teamToEdit = null }) => {
                                 </div>
                             )}
 
+                            {isEditingExisting && (
+                                <div style={{ display: 'flex', gap: '8px', marginTop: '12px' }}>
+                                    <Button
+                                        type="button"
+                                        variant="primary"
+                                        disabled={isSaving || success || ((p.method === 'registered' || p.method === 'phone' || p.method === 'link') ? !p.resolvedPlayer?.id : !(p.tempName || '').trim())}
+                                        onClick={() => {
+                                            if (p.method === 'manual' && p.resolvedPlayer) {
+                                                updatePlayer(index, {
+                                                    resolvedPlayer: { ...p.resolvedPlayer, name: (p.tempName || '').trim() }
+                                                });
+                                            }
+                                            setEditingPlayerIndex(null);
+                                            setEditingPlayerSnapshot(null);
+                                        }}
+                                        style={{ flex: 1, padding: '8px 12px', fontSize: '0.82rem' }}
+                                    >
+                                        Save
+                                    </Button>
+                                    <Button
+                                        type="button"
+                                        variant="secondary"
+                                        disabled={isSaving || success}
+                                        onClick={() => {
+                                            if (editingPlayerSnapshot) {
+                                                updatePlayer(index, editingPlayerSnapshot);
+                                            }
+                                            setEditingPlayerIndex(null);
+                                            setEditingPlayerSnapshot(null);
+                                        }}
+                                        style={{ flex: 1, padding: '8px 12px', fontSize: '0.82rem' }}
+                                    >
+                                        Cancel
+                                    </Button>
+                                </div>
+                            )}
+
                             {players.length > 2 && (
                                 <button
                                     type="button"
-                                    onClick={() => setPlayers(players.filter((_, i) => i !== index))}
-                                    style={{ background: 'none', border: 'none', color: 'var(--error)', fontSize: '0.75rem', marginTop: '10px', cursor: 'pointer' }}
+                                    onClick={() => {
+                                        setPlayers(prev => prev.filter((_, i) => i !== index));
+                                        if (editingPlayerIndex === index) {
+                                            setEditingPlayerIndex(null);
+                                            setEditingPlayerSnapshot(null);
+                                        } else if (editingPlayerIndex !== null && editingPlayerIndex > index) {
+                                            setEditingPlayerIndex(prev => prev - 1);
+                                        }
+                                    }}
+                                    style={{ background: 'none', border: 'none', color: 'var(--error)', fontSize: '0.75rem', marginTop: '12px', cursor: 'pointer' }}
                                 >
                                     Remove Player
                                 </button>
                             )}
                         </div>
-                    ))}
+                        );
+                    })}
 
                     {!isSaving && !success && (
                         <Button

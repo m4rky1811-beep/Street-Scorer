@@ -1778,27 +1778,30 @@ export const SideMenu = ({
             </div>
             <div className="side-modal-body">
               {achievementData.loading ? (
-                <div style={{ textAlign: 'center', color: '#64748B', padding: 20 }}>Loading achievements...</div>
+                <div className="achievements-empty-state">Loading achievements...</div>
               ) : achievementData.groups.length === 0 ? (
-                <div style={{ textAlign: 'center', color: '#64748B', padding: 20 }}>Complete your player profile and play completed matches to track achievements.</div>
+                <div className="achievements-empty-state">Complete your player profile and play completed matches to track achievements.</div>
               ) : achievementData.groups.map(group => (
-                <section key={group.name} style={{ marginBottom: 18 }}>
-                  <h4 style={{ display: 'flex', alignItems: 'center', gap: 8, margin: '4px 0 10px', color: '#111827' }}>
+                <section key={group.name} className="achievements-group">
+                  <h4 className="achievements-group-heading">
                     <AchievementCategoryIcon groupName={group.name} />
                     <span>{group.name}</span>
                   </h4>
-                  <div style={{ display: 'grid', gap: 8 }}>
+                  <div className="achievements-list">
                     {group.achievements.map(item => {
                       const isOpen = openedAchievementId === item.id;
-                      return <div key={item.id} style={{ border: `1px solid ${item.unlocked ? 'rgba(16,185,129,.45)' : '#E5E7EB'}`, borderRadius: 10, background: item.unlocked ? '#EAFCE8' : '#F8FAFC', overflow: 'hidden' }}>
-                        <button type="button" disabled={!item.unlocked} onClick={() => setOpenedAchievementId(isOpen ? null : item.id)} aria-expanded={item.unlocked ? isOpen : undefined} style={{ width: '100%', display: 'flex', alignItems: 'center', gap: 12, padding: 12, textAlign: 'left', background: 'transparent', border: 0, color: item.unlocked ? '#111827' : '#64748B', cursor: item.unlocked ? 'pointer' : 'not-allowed' }}>
+                      return <div key={item.id} className={`achievement-card ${item.unlocked ? 'is-unlocked' : 'is-locked'}`}>
+                        <button type="button" disabled={!item.unlocked} onClick={() => setOpenedAchievementId(isOpen ? null : item.id)} aria-expanded={item.unlocked ? isOpen : undefined} className="achievement-card-trigger">
                           <AchievementBadgeIcon achievementId={item.id} unlocked={item.unlocked} />
-                          <span style={{ flex: 1 }}><strong style={{ display: 'block', fontSize: '.9rem' }}>{item.title}</strong><small style={{ color: item.unlocked ? '#15803D' : '#64748B' }}>{item.unlocked ? 'UNLOCKED' : 'LOCKED'}</small></span>
+                          <span className="achievement-card-meta">
+                            <strong className="achievement-card-title">{item.title}</strong>
+                            <small className="achievement-card-status">{item.unlocked ? 'UNLOCKED' : 'LOCKED'}</small>
+                          </span>
                           <AchievementTrailingIcon unlocked={item.unlocked} isOpen={isOpen} />
                         </button>
-                        {isOpen && item.unlocked && <div style={{ padding: '0 12px 12px 62px', color: '#64748B', fontSize: '.8rem' }}>
+                        {isOpen && item.unlocked && <div className="achievement-card-details">
                           <div>{item.description}</div>
-                          {item.result && <strong style={{ display: 'block', marginTop: 5, color: '#10B981' }}>{item.result}</strong>}
+                          {item.result && <strong className="achievement-card-result">{item.result}</strong>}
                         </div>}
                       </div>;
                     })}

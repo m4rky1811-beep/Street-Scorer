@@ -148,9 +148,14 @@ export const History = ({ onSelectMatch, user, userProfile, viewMode = 'area', t
         const fetchEpoch = getScopeEpoch();
         setLoading(true);
         try {
+            const player = user ? await playersDB.resolveForUser(user, userProfile) : null;
+            if (getScopeEpoch() !== fetchEpoch) return;
+            const currentPlayerId = player?.id || userProfile?.linkedPlayerId || null;
+            const effectivePlayedId = targetPlayerId || currentPlayerId;
+
             const [localMatches, cloudPlayerMatches, tournaments, grounds, localPlayers, localTeams] = await Promise.all([
                 matchesDB.getAll(),
-                viewMode === 'played' && targetPlayerId ? fetchPublicMatchesByPlayerId(targetPlayerId).catch(() => []) : Promise.resolve([]),
+                viewMode === 'played' && effectivePlayedId ? fetchPublicMatchesByPlayerId(effectivePlayedId).catch(() => []) : Promise.resolve([]),
                 tournamentsDB.getAll(), groundsDB.getAll(),
                 playersDB.getAll().catch(() => []), teamsDB.getAll().catch(() => [])
             ]);
@@ -204,10 +209,6 @@ export const History = ({ onSelectMatch, user, userProfile, viewMode = 'area', t
                 .filter(m => m.status === 'LIVE' || m.status === 'SCHEDULED' || m.status === 'UPCOMING' || m.status === 'COMPLETED')
                 .sort((a, b) => new Date(b.date) - new Date(a.date));
 
-            const player = user ? await playersDB.resolveForUser(user, userProfile) : null;
-            if (getScopeEpoch() !== fetchEpoch) return;
-            const currentPlayerId = player?.id || userProfile?.linkedPlayerId || null;
-            const effectivePlayedId = targetPlayerId || currentPlayerId;
             setResolvedPlayerId(effectivePlayedId);
 
             const isOwnedOrUnowned = (match) => !user?.uid || !match.ownerUid || match.ownerUid === user.uid;

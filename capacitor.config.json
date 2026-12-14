@@ -1,0 +1,11 @@
+{
+  "appId": "com.streetscorer.app",
+  "appName": "StreetScorer",
+  "webDir": "dist",
+  "plugins": {
+    "FirebaseAuthentication": {
+      "skipNativeAuth": true,
+      "providers": ["google.com"]
+    }
+  }
+}

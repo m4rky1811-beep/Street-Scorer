@@ -25,7 +25,7 @@ import { SideMenu } from './components/SideMenu';
 import { matchesDB, playersDB, teamsDB, tournamentsDB, mergeUserData, initDB, setDatabaseScope, recoverLegacyAccountData, getGuestUnlinkedData } from './utils/db';
 import { playerParticipatedInMatch } from './utils/playerStats';
 import { subscribeToAuthChanges } from './utils/authService';
-import { pullUserData, fetchMatchById, fetchPublicTournaments } from './utils/syncService';
+import { pullUserData, fetchMatchById, fetchPublicTournaments, fetchPublicMatchesByPlayerId, extractMatchParticipantIds } from './utils/syncService';
 import { initSyncQueue, processSyncQueue } from './utils/syncQueue';
 import { subscribeToPwaUpdate, applyPwaUpdate } from './utils/pwaUpdate';
 import { doc, getDoc } from 'firebase/firestore';
@@ -400,18 +400,31 @@ function App() {
     const loadRecents = async () => {
       try {
         await initDB();
-        const [allMatches, player] = await Promise.all([
+        const [localMatches, player] = await Promise.all([
           matchesDB.getAll(),
           user ? playersDB.resolveForUser(user, userProfile) : Promise.resolve(null)
         ]);
         if (!mounted) return;
         const playerId = player?.id || userProfile?.linkedPlayerId || null;
-        const completed = (allMatches || [])
+        const cloudMatches = (user && playerId)
+          ? await fetchPublicMatchesByPlayerId(playerId).catch(() => null)
+          : [];
+        if (!mounted) return;
+
+        const mergedMap = new Map();
+        (Array.isArray(cloudMatches) ? cloudMatches : []).forEach(m => {
+          if (m?.id) mergedMap.set(m.id, m);
+        });
+        (localMatches || []).forEach(m => {
+          if (m?.id) mergedMap.set(m.id, m);
+        });
+
+        const completed = Array.from(mergedMap.values())
           .filter(match => {
             if (match.status !== 'COMPLETED') return false;
             if (!user) return !match.ownerUid;
             if (!playerId) return false;
-            return playerParticipatedInMatch(match, playerId);
+            return extractMatchParticipantIds(match).includes(playerId) || playerParticipatedInMatch(match, playerId);
           })
           .sort((a, b) => new Date(b.date) - new Date(a.date))
           .slice(0, 3);

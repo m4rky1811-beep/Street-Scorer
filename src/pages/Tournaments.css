@@ -143,22 +143,40 @@
 
 .tabs {
     display: flex;
+    gap: 4px;
     background: rgba(255, 255, 255, 0.03);
     padding: 4px;
     border-radius: 12px;
     margin-bottom: 24px;
+    max-width: 100%;
+    overflow-x: auto;
+    -webkit-overflow-scrolling: touch;
+    scrollbar-width: none;
+}
+
+.tabs::-webkit-scrollbar {
+    display: none;
 }
 
 .tab-item {
-    flex: 1;
-    padding: 10px;
+    flex: 1 0 auto;
+    padding: 9px 12px;
     background: none;
     border: none;
     color: var(--text-secondary);
+    font-size: 0.9rem;
     font-weight: 600;
+    white-space: nowrap;
     cursor: pointer;
     border-radius: 8px;
     transition: all 0.2s;
+}
+
+@media (max-width: 480px) {
+    .tab-item {
+        padding: 8px 11px;
+        font-size: 0.84rem;
+    }
 }
 
 .tab-item.active {

@@ -42,15 +42,14 @@ export default defineConfig({
         ]
       },
       workbox: {
-        cleanupOutdatedCaches: true
+        cleanupOutdatedCaches: true,
+        maximumFileSizeToCacheInBytes: 5 * 1024 * 1024
       }
     })
   ],
   server: {
     host: true,
     allowedHosts: true,
-    hmr: {
-      clientPort: 443
-    }
+    ...(process.env.VITE_HMR_CLIENT_PORT ? { hmr: { clientPort: Number(process.env.VITE_HMR_CLIENT_PORT) } } : {})
   }
 })

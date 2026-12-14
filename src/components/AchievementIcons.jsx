@@ -212,20 +212,7 @@ export const AchievementCategoryIcon = ({ groupName }) => {
 export const AchievementBadgeIcon = ({ achievementId, unlocked }) => {
   const key = ACHIEVEMENT_ICON_MAP[achievementId] || 'trophy';
   return (
-    <span
-      style={{
-        width: 38,
-        height: 38,
-        borderRadius: 11,
-        background: unlocked ? '#FFFFFF' : '#EEF2F7',
-        border: `1px solid ${unlocked ? 'rgba(21, 128, 61, 0.25)' : '#E2E8F0'}`,
-        color: unlocked ? '#15803D' : '#94A3B8',
-        display: 'inline-flex',
-        alignItems: 'center',
-        justifyContent: 'center',
-        flexShrink: 0
-      }}
-    >
+    <span className={`achievement-badge-icon ${unlocked ? 'is-unlocked' : 'is-locked'}`}>
       {ICONS[key]}
     </span>
   );
@@ -234,15 +221,7 @@ export const AchievementBadgeIcon = ({ achievementId, unlocked }) => {
 export const AchievementTrailingIcon = ({ unlocked, isOpen }) => {
   if (!unlocked) {
     return (
-      <span
-        aria-hidden="true"
-        style={{
-          color: '#94A3B8',
-          display: 'inline-flex',
-          alignItems: 'center',
-          justifyContent: 'center',
-          flexShrink: 0
-        }}
+      <span aria-hidden="true" className="achievement-trailing-icon">
       >
         <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
           <rect x="4" y="11" width="16" height="10" rx="2" />
