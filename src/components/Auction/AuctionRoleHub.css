@@ -38,9 +38,16 @@
 }
 
 .auction-roles-panel {
-    padding: 0.35rem 0;
+    padding: 0;
     border: 1.5px solid var(--glass-border);
     overflow: hidden;
+}
+
+.auction-roles-panel:hover,
+.auction-join-card:hover {
+    border-color: var(--glass-border);
+    transform: none;
+    box-shadow: var(--shadow-card);
 }
 
 .auction-role-row {
@@ -54,15 +61,23 @@
     text-align: left;
     cursor: pointer;
     color: var(--text-primary);
+    -webkit-tap-highlight-color: transparent;
     transition: background 0.18s ease, transform 0.12s ease;
 }
 
-.auction-role-row:hover {
-    background: rgba(255, 255, 255, 0.04);
+@media (hover: hover) {
+    .auction-role-row:hover {
+        background: rgba(15, 23, 42, 0.04);
+    }
+
+    [data-theme="dark"] .auction-role-row:hover {
+        background: rgba(255, 255, 255, 0.05);
+    }
 }
 
-[data-theme="light"] .auction-role-row:hover {
-    background: rgba(15, 23, 42, 0.035);
+.auction-role-row:focus-visible {
+    outline: 2px solid var(--primary);
+    outline-offset: -2px;
 }
 
 .auction-role-row:active {

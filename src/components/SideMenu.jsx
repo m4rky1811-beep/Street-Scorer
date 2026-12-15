@@ -9,6 +9,7 @@ import { ConfirmDialog, StreetScorerLogoMark } from './Common';
 import { AchievementCategoryIcon, AchievementBadgeIcon, AchievementTrailingIcon } from './AchievementIcons';
 import { useToast } from './Feedback';
 import { LEGAL_EMAIL } from '../utils/legalConstants';
+import { useBackHandler } from '../utils/backNavigation';
 
 const APP_VERSION = import.meta.env.VITE_APP_VERSION || '1.0.3';
 
@@ -71,7 +72,7 @@ const ChevronRight = () => (
     </svg>
   </span>
 );
-const groundInputStyle = { width: '100%', boxSizing: 'border-box', padding: 10, borderRadius: 8, border: '1px solid #E5E7EB', background: '#FFFFFF', color: '#111827' };
+const groundInputStyle = { width: '100%', boxSizing: 'border-box', padding: 10, borderRadius: 8, border: '1px solid var(--border-subtle)', background: 'var(--surface-subtle)', color: 'var(--text-primary)' };
 const compressGroundImage = file => new Promise((resolve, reject) => {
   if (!file?.type?.startsWith('image/')) return reject(new Error('Choose an image file.'));
   if (file.size > 8 * 1024 * 1024) return reject(new Error('Image must be smaller than 8 MB.'));
@@ -685,6 +686,30 @@ export const SideMenu = ({
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, [isOpen, activeModal, onClose]);
+
+  useBackHandler(Boolean(isOpen || activeModal), () => {
+    if (activeModal === 'grounds' && (showAddGround || editingGroundId)) {
+      resetGroundEditor(userProfile?.city || '');
+      return true;
+    }
+    if (activeModal === 'grounds' && openedGroundId) {
+      setOpenedGroundId(null);
+      return true;
+    }
+    if (activeModal === 'achievements' && openedAchievementId) {
+      setOpenedAchievementId(null);
+      return true;
+    }
+    if (activeModal) {
+      setActiveModal(null);
+      return true;
+    }
+    if (isOpen) {
+      onClose?.();
+      return true;
+    }
+    return false;
+  });
 
   // Lock body scroll when drawer or modal is open
   useEffect(() => {
@@ -1470,35 +1495,35 @@ export const SideMenu = ({
                   <span className="pro-feature-icon">☁️</span>
                   <div>
                     <strong>Cloud Realtime Sync</strong>
-                    <div style={{ fontSize: '0.78rem', color: '#64748B' }}>Live scoring synced across all spectator phones</div>
+                    <div style={{ fontSize: '0.78rem', color: 'var(--text-secondary)' }}>Live scoring synced across all spectator phones</div>
                   </div>
                 </div>
                 <div className="pro-feature-item">
                   <span className="pro-feature-icon">📄</span>
                   <div>
                     <strong>Branded PDF Scorecards</strong>
-                    <div style={{ fontSize: '0.78rem', color: '#64748B' }}>Export official match summaries with team crests</div>
+                    <div style={{ fontSize: '0.78rem', color: 'var(--text-secondary)' }}>Export official match summaries with team crests</div>
                   </div>
                 </div>
                 <div className="pro-feature-item">
                   <span className="pro-feature-icon">📊</span>
                   <div>
                     <strong>Pro Analytics & Wagon Wheels</strong>
-                    <div style={{ fontSize: '0.78rem', color: '#64748B' }}>In-depth strike rates, economy & pitch charts</div>
+                    <div style={{ fontSize: '0.78rem', color: 'var(--text-secondary)' }}>In-depth strike rates, economy & pitch charts</div>
                   </div>
                 </div>
                 <div className="pro-feature-item">
                   <span className="pro-feature-icon">🏆</span>
                   <div>
                     <strong>Unlimited Tournaments & Auctions</strong>
-                    <div style={{ fontSize: '0.78rem', color: '#64748B' }}>Create unlimited leagues with IPL-style auctions</div>
+                    <div style={{ fontSize: '0.78rem', color: 'var(--text-secondary)' }}>Create unlimited leagues with IPL-style auctions</div>
                   </div>
                 </div>
                 <div className="pro-feature-item">
                   <span className="pro-feature-icon">🚫</span>
                   <div>
                     <strong>100% Ad-Free Experience</strong>
-                    <div style={{ fontSize: '0.78rem', color: '#64748B' }}>Pure cricket scoring without distractions</div>
+                    <div style={{ fontSize: '0.78rem', color: 'var(--text-secondary)' }}>Pure cricket scoring without distractions</div>
                   </div>
                 </div>
               </div>
@@ -1569,16 +1594,16 @@ export const SideMenu = ({
                       }}
                       style={{ padding: '14px', borderLeft: '4px solid #16803D', cursor: 'pointer' }}
                     >
-                      <div style={{ display: 'flex', justifyContent: 'space-between', gap: '12px', fontSize: '0.75rem', color: '#15803D', fontWeight: 600 }}>
+                      <div style={{ display: 'flex', justifyContent: 'space-between', gap: '12px', fontSize: '0.75rem', color: 'var(--selected-text)', fontWeight: 600 }}>
                         <span>{[match.competition, match.stage, match.scheduledByYou && 'Scheduled by you'].filter(Boolean).join(' · ')}</span>
                         <span>{[formatScheduleDate(match.date), match.time].filter(Boolean).join(' · ')}</span>
                       </div>
-                      <div style={{ fontSize: '1rem', fontWeight: 700, margin: '8px 0', color: '#111827' }}>
+                      <div style={{ fontSize: '1rem', fontWeight: 700, margin: '8px 0', color: 'var(--text-primary)' }}>
                         {match.title}
                       </div>
-                      {match.venue && <div style={{ fontSize: '0.8rem', color: '#64748B' }}>Venue: {match.venue}</div>}
+                      {match.venue && <div style={{ fontSize: '0.8rem', color: 'var(--text-secondary)' }}>Venue: {match.venue}</div>}
                       {expandedScheduleMatchId === match.id && (
-                        <div style={{ marginTop: 12, paddingTop: 12, borderTop: '1px solid #E5E7EB', color: '#64748B', fontSize: '0.85rem' }}>
+                        <div style={{ marginTop: 12, paddingTop: 12, borderTop: '1px solid var(--border-subtle)', color: 'var(--text-secondary)', fontSize: '0.85rem' }}>
                           <div><strong>Competition:</strong> {match.competition || 'Not set'}</div>
                           <div><strong>Stage:</strong> {match.stage || 'Not set'}</div>
                           <div><strong>Date and time:</strong> {[formatScheduleDate(match.date), match.time].filter(Boolean).join(' · ')}</div>
@@ -1634,20 +1659,20 @@ export const SideMenu = ({
             <div className="side-modal-header">
               <div>
                 <h3>{scheduledMatchSetup.step === 'xi' ? 'Select Playing XI' : 'Toss Selection'}</h3>
-                <div style={{ color: '#64748B', fontSize: '0.78rem', marginTop: 4 }}>{scheduledMatchSetup.match.teamA?.name} vs {scheduledMatchSetup.match.teamB?.name}</div>
+                <div style={{ color: 'var(--text-secondary)', fontSize: '0.78rem', marginTop: 4 }}>{scheduledMatchSetup.match.teamA?.name} vs {scheduledMatchSetup.match.teamB?.name}</div>
               </div>
               <button className="side-modal-close" aria-label="Close" onClick={() => setScheduledMatchSetup(null)}>×</button>
             </div>
             <div className="side-modal-body">
               {scheduledMatchSetup.step === 'xi' ? (
                 <>
-                  <p style={{ color: '#64748B', fontSize: '0.85rem' }}>Choose up to 11 players for each team.</p>
+                  <p style={{ color: 'var(--text-secondary)', fontSize: '0.85rem' }}>Choose up to 11 players for each team.</p>
                   {[
                     ['A', scheduledMatchSetup.match.teamA, scheduledMatchSetup.teamAPlayers],
                     ['B', scheduledMatchSetup.match.teamB, scheduledMatchSetup.teamBPlayers]
                   ].map(([side, team, players]) => (
-                    <section key={side} style={{ padding: 12, border: '1px solid #E5E7EB', borderRadius: 12 }}>
-                      <h4 style={{ margin: '0 0 10px', color: '#15803D' }}>{team?.name || `Team ${side}`} · {scheduledMatchSetup.selectedXI[side].length}/11</h4>
+                    <section key={side} style={{ padding: 12, border: '1px solid var(--border-subtle)', borderRadius: 12 }}>
+                      <h4 style={{ margin: '0 0 10px', color: 'var(--selected-text)' }}>{team?.name || `Team ${side}`} · {scheduledMatchSetup.selectedXI[side].length}/11</h4>
                       <div style={{ display: 'grid', gap: 8 }}>
                         {players.map((player, index) => {
                           const key = player.id || player.name;
@@ -1659,10 +1684,10 @@ export const SideMenu = ({
                             aria-pressed={selected}
                             disabled={limitReached}
                             onClick={() => toggleScheduledXIPlayer(side, player)}
-                            style={{ display: 'flex', justifyContent: 'space-between', padding: '10px 12px', borderRadius: 8, border: `1px solid ${selected ? '#15803D' : '#E5E7EB'}`, background: selected ? '#EAFCE8' : '#FFFFFF', color: selected ? '#15803D' : '#111827', textAlign: 'left', opacity: limitReached ? 0.45 : 1 }}
+                            style={{ display: 'flex', justifyContent: 'space-between', padding: '10px 12px', borderRadius: 8, border: `1px solid ${selected ? 'var(--primary)' : 'var(--border-subtle)'}`, background: selected ? 'var(--selected-bg)' : 'var(--surface-subtle)', color: selected ? 'var(--selected-text)' : 'var(--text-primary)', textAlign: 'left', opacity: limitReached ? 0.45 : 1 }}
                           >
                             <span>{player.name || 'Unknown player'}</span>
-                            <span style={{ color: selected ? '#15803D' : '#64748B' }}>{selected ? 'Selected' : 'Select'}</span>
+                            <span style={{ color: selected ? 'var(--selected-text)' : 'var(--text-secondary)' }}>{selected ? 'Selected' : 'Select'}</span>
                           </button>;
                         })}
                       </div>
@@ -1672,19 +1697,19 @@ export const SideMenu = ({
               ) : (
                 <>
                   <section>
-                    <h4 style={{ margin: '0 0 10px', color: '#111827' }}>Toss winner</h4>
+                    <h4 style={{ margin: '0 0 10px', color: 'var(--text-primary)' }}>Toss winner</h4>
                     <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8 }}>
                       {[[scheduledMatchSetup.match.teamA, 'A'], [scheduledMatchSetup.match.teamB, 'B']].map(([team, side]) => (
-                        <button key={side} type="button" aria-pressed={scheduledMatchSetup.tossWinnerTeamId === team?.id} onClick={() => setScheduledMatchSetup(current => ({ ...current, tossWinnerTeamId: team?.id || '' }))} style={{ padding: '12px 8px', borderRadius: 9, border: `1px solid ${scheduledMatchSetup.tossWinnerTeamId === team?.id ? '#15803D' : '#E5E7EB'}`, background: scheduledMatchSetup.tossWinnerTeamId === team?.id ? '#EAFCE8' : '#FFFFFF', color: scheduledMatchSetup.tossWinnerTeamId === team?.id ? '#15803D' : '#111827' }}>
+                        <button key={side} type="button" aria-pressed={scheduledMatchSetup.tossWinnerTeamId === team?.id} onClick={() => setScheduledMatchSetup(current => ({ ...current, tossWinnerTeamId: team?.id || '' }))} style={{ padding: '12px 8px', borderRadius: 9, border: `1px solid ${scheduledMatchSetup.tossWinnerTeamId === team?.id ? 'var(--primary)' : 'var(--border-subtle)'}`, background: scheduledMatchSetup.tossWinnerTeamId === team?.id ? 'var(--selected-bg)' : 'var(--surface-subtle)', color: scheduledMatchSetup.tossWinnerTeamId === team?.id ? 'var(--selected-text)' : 'var(--text-primary)' }}>
                           {team?.name || `Team ${side}`}
                         </button>
                       ))}
                     </div>
                   </section>
                   <section>
-                    <h4 style={{ margin: '0 0 10px', color: '#111827' }}>Toss decision</h4>
+                    <h4 style={{ margin: '0 0 10px', color: 'var(--text-primary)' }}>Toss decision</h4>
                     <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8 }}>
-                      {['Bat', 'Bowl'].map(decision => <button key={decision} type="button" aria-pressed={scheduledMatchSetup.tossDecision === decision} onClick={() => setScheduledMatchSetup(current => ({ ...current, tossDecision: decision }))} style={{ padding: '12px 8px', borderRadius: 9, border: `1px solid ${scheduledMatchSetup.tossDecision === decision ? '#15803D' : '#E5E7EB'}`, background: scheduledMatchSetup.tossDecision === decision ? '#EAFCE8' : '#FFFFFF', color: scheduledMatchSetup.tossDecision === decision ? '#15803D' : '#111827' }}>Choose to {decision}</button>)}
+                      {['Bat', 'Bowl'].map(decision => <button key={decision} type="button" aria-pressed={scheduledMatchSetup.tossDecision === decision} onClick={() => setScheduledMatchSetup(current => ({ ...current, tossDecision: decision }))} style={{ padding: '12px 8px', borderRadius: 9, border: `1px solid ${scheduledMatchSetup.tossDecision === decision ? 'var(--primary)' : 'var(--border-subtle)'}`, background: scheduledMatchSetup.tossDecision === decision ? 'var(--selected-bg)' : 'var(--surface-subtle)', color: scheduledMatchSetup.tossDecision === decision ? 'var(--selected-text)' : 'var(--text-primary)' }}>Choose to {decision}</button>)}
                     </div>
                   </section>
                 </>
@@ -1693,12 +1718,12 @@ export const SideMenu = ({
               <div style={{ display: 'flex', gap: 10, marginTop: 4 }}>
                 {scheduledMatchSetup.step === 'xi' ? (
                   <>
-                    <button type="button" onClick={() => setScheduledMatchSetup(null)} style={{ flex: 1, padding: 12, borderRadius: 9, border: '1px solid #E5E7EB', background: '#F8FAFC', color: '#111827' }}>Cancel</button>
+                    <button type="button" onClick={() => setScheduledMatchSetup(null)} style={{ flex: 1, padding: 12, borderRadius: 9, border: '1px solid var(--border-subtle)', background: 'var(--bg-surface-muted)', color: 'var(--text-primary)' }}>Cancel</button>
                     <button type="button" disabled={scheduledMatchSetup.selectedXI.A.length < 2 || scheduledMatchSetup.selectedXI.B.length < 2} onClick={() => { setScheduledMatchError(''); setScheduledMatchSetup(current => ({ ...current, step: 'toss' })); }} style={{ flex: 1, padding: 12, borderRadius: 9, border: 0, background: '#39FF14', color: '#111827', fontWeight: 700 }}>Continue to Toss</button>
                   </>
                 ) : (
                   <>
-                    <button type="button" onClick={() => { setScheduledMatchError(''); setScheduledMatchSetup(current => ({ ...current, step: 'xi' })); }} style={{ flex: 1, padding: 12, borderRadius: 9, border: '1px solid #E5E7EB', background: '#F8FAFC', color: '#111827' }}>Back</button>
+                    <button type="button" onClick={() => { setScheduledMatchError(''); setScheduledMatchSetup(current => ({ ...current, step: 'xi' })); }} style={{ flex: 1, padding: 12, borderRadius: 9, border: '1px solid var(--border-subtle)', background: 'var(--bg-surface-muted)', color: 'var(--text-primary)' }}>Back</button>
                     <button type="button" disabled={scheduledMatchSetup.saving || !scheduledMatchSetup.tossWinnerTeamId || !scheduledMatchSetup.tossDecision} onClick={startScheduledMatch} style={{ flex: 1, padding: 12, borderRadius: 9, border: 0, background: '#39FF14', color: '#111827', fontWeight: 700 }}>{scheduledMatchSetup.saving ? 'Starting…' : 'Start Match'}</button>
                   </>
                 )}
@@ -1729,12 +1754,12 @@ export const SideMenu = ({
                   role="tab"
                   aria-selected={activeLeaderboardTab === tab.key}
                   onClick={() => setActiveLeaderboardTab(tab.key)}
-                  style={{ flex: '1 0 auto', minWidth: 64, padding: '10px 14px', borderRadius: 28, border: activeLeaderboardTab === tab.key ? '1px solid #15803D' : '1px solid #E5E7EB', background: activeLeaderboardTab === tab.key ? '#EAFCE8' : '#F8FAFC', color: activeLeaderboardTab === tab.key ? '#15803D' : '#111827', fontWeight: 700, cursor: 'pointer' }}
+                  style={{ flex: '1 0 auto', minWidth: 64, padding: '10px 14px', borderRadius: 28, border: activeLeaderboardTab === tab.key ? '1px solid var(--primary)' : '1px solid var(--border-subtle)', background: activeLeaderboardTab === tab.key ? 'var(--selected-bg)' : 'var(--surface-subtle)', color: activeLeaderboardTab === tab.key ? 'var(--selected-text)' : 'var(--text-primary)', fontWeight: 700, cursor: 'pointer' }}
                 >{tab.label}</button>)}
               </div>
               <div>
-                <label htmlFor="leaderboard-city" style={{ display: 'block', fontSize: '0.8rem', color: '#64748B', marginBottom: 6 }}>Rank players by city</label>
-                <select id="leaderboard-city" value={leaderboardCity} onChange={event => setLeaderboardCity(event.target.value)} style={{ width: '100%', padding: '10px 12px', borderRadius: 8, color: '#111827', background: '#FFFFFF', border: '1px solid #E5E7EB' }}>
+                <label htmlFor="leaderboard-city" style={{ display: 'block', fontSize: '0.8rem', color: 'var(--text-secondary)', marginBottom: 6 }}>Rank players by city</label>
+                <select id="leaderboard-city" value={leaderboardCity} onChange={event => setLeaderboardCity(event.target.value)} style={{ width: '100%', padding: '10px 12px', borderRadius: 8, color: 'var(--text-primary)', background: 'var(--surface-subtle)', border: '1px solid var(--border-subtle)' }}>
                   <option value="all">All cities</option>
                   {leaderboardData.cities.map(city => <option key={city} value={city}>{city}</option>)}
                 </select>
@@ -1822,9 +1847,9 @@ export const SideMenu = ({
               <button className="side-modal-close" onClick={() => setActiveModal(null)}>Close</button>
             </div>
             <div className="side-modal-body">
-              <label htmlFor="ground-city-filter" style={{ display: 'block', fontSize: '.8rem', color: '#64748B', marginBottom: 6 }}>Show grounds in</label>
+              <label htmlFor="ground-city-filter" style={{ display: 'block', fontSize: '.8rem', color: 'var(--text-secondary)', marginBottom: 6 }}>Show grounds in</label>
               <div style={{ display: 'flex', gap: 8, marginBottom: 14 }}>
-                <select id="ground-city-filter" value={groundCity} onChange={event => { setGroundCity(event.target.value); setOpenedGroundId(null); }} style={{ flex: 1, minWidth: 0, padding: 10, borderRadius: 8, color: '#111827', background: '#FFFFFF', border: '1px solid #E5E7EB' }}>
+                <select id="ground-city-filter" value={groundCity} onChange={event => { setGroundCity(event.target.value); setOpenedGroundId(null); }} style={{ flex: 1, minWidth: 0, padding: 10, borderRadius: 8, color: 'var(--text-primary)', background: 'var(--surface-subtle)', border: '1px solid var(--border-subtle)' }}>
                   <option value="all">All cities</option>
                   {[...new Set([...groundsData.items.map(item => item.city), userProfile?.city].filter(Boolean))].sort((a, b) => a.localeCompare(b)).map(city => <option key={city} value={city}>{city}</option>)}
                 </select>
@@ -1842,11 +1867,11 @@ export const SideMenu = ({
                   {showAddGround ? 'Cancel' : 'Add Ground'}
                 </button>
               </div>
-              {showAddGround && <form onSubmit={handleAddGround} style={{ display: 'grid', gap: 8, padding: 12, marginBottom: 14, borderRadius: 10, background: '#F8FAFC', border: '1px solid #E5E7EB' }}>
+              {showAddGround && <form onSubmit={handleAddGround} style={{ display: 'grid', gap: 8, padding: 12, marginBottom: 14, borderRadius: 10, background: 'var(--bg-surface-muted)', border: '1px solid var(--border-subtle)' }}>
                 <input aria-label="Ground name" placeholder="Ground name *" value={groundForm.name} onChange={event => setGroundForm(current => ({ ...current, name: event.target.value }))} required style={groundInputStyle} />
                 <input aria-label="Village" placeholder="Village *" value={groundForm.village} onChange={event => setGroundForm(current => ({ ...current, village: event.target.value }))} required style={groundInputStyle} />
                 <input aria-label="City" placeholder="City *" value={groundForm.city} onChange={event => setGroundForm(current => ({ ...current, city: event.target.value }))} required style={groundInputStyle} />
-                <label style={{ display: 'grid', gap: 6, color: '#64748B', fontSize: '.8rem' }}>
+                <label style={{ display: 'grid', gap: 6, color: 'var(--text-secondary)', fontSize: '.8rem' }}>
                   Ground type *
                   <select aria-label="Ground type" value={groundForm.groundType} onChange={event => setGroundForm(current => ({ ...current, groundType: event.target.value }))} required style={groundInputStyle}>
                     <option value="" disabled>Select ground type</option>
@@ -1854,7 +1879,7 @@ export const SideMenu = ({
                     <option value="Natural Grass">Natural Grass</option>
                   </select>
                 </label>
-                <label style={{ display: 'grid', gap: 6, color: '#64748B', fontSize: '.8rem' }}>
+                <label style={{ display: 'grid', gap: 6, color: 'var(--text-secondary)', fontSize: '.8rem' }}>
                   Pitch type *
                   <select aria-label="Pitch type" value={groundForm.pitchType} onChange={event => setGroundForm(current => ({ ...current, pitchType: event.target.value }))} required style={groundInputStyle}>
                     <option value="" disabled>Select pitch type</option>
@@ -1862,7 +1887,7 @@ export const SideMenu = ({
                     <option value="Matting Pitch">Matting Pitch</option>
                   </select>
                 </label>
-                <label style={{ display: 'grid', gap: 7, color: '#64748B', fontSize: '.8rem' }}>
+                <label style={{ display: 'grid', gap: 7, color: 'var(--text-secondary)', fontSize: '.8rem' }}>
                   Ground image (optional)
                   <input type="file" accept="image/*" aria-label="Choose ground image" onChange={async event => {
                     const file = event.target.files?.[0];
@@ -1874,18 +1899,18 @@ export const SideMenu = ({
                       setGroundError(error.message || 'Could not load this image.');
                       event.target.value = '';
                     }
-                  }} style={{ color: '#64748B', fontSize: '.8rem' }} />
+                  }} style={{ color: 'var(--text-secondary)', fontSize: '.8rem' }} />
                 </label>
                 {groundImage && <div style={{ position: 'relative' }}>
                   <img src={groundImage} alt="Ground preview" style={{ width: '100%', maxHeight: 180, objectFit: 'cover', borderRadius: 8 }} />
-                  <button type="button" onClick={() => setGroundImage('')} style={{ marginTop: 5, padding: '5px 9px', borderRadius: 6, border: '1px solid #E5E7EB', background: '#FFFFFF', color: '#111827', cursor: 'pointer' }}>Remove image</button>
+                  <button type="button" onClick={() => setGroundImage('')} style={{ marginTop: 5, padding: '5px 9px', borderRadius: 6, border: '1px solid var(--border-subtle)', background: 'var(--surface-subtle)', color: 'var(--text-primary)', cursor: 'pointer' }}>Remove image</button>
                 </div>}
                 {groundError && <div role="alert" style={{ color: '#EF4444', fontSize: '.8rem' }}>{groundError}</div>}
                 <button type="submit" style={{ padding: 10, borderRadius: 8, border: 0, background: '#39FF14', color: '#111827', fontWeight: 700, cursor: 'pointer' }}>{editingGroundId ? 'Update Ground' : 'Save Ground'}</button>
               </form>}
-              {groundsData.loading ? <div style={{ color: '#94a3b8', textAlign: 'center', padding: 18 }}>Loading grounds...</div> : (() => {
+              {groundsData.loading ? <div style={{ color: 'var(--text-secondary)', textAlign: 'center', padding: 18 }}>Loading grounds...</div> : (() => {
                 const filteredGrounds = groundsData.items.filter(item => groundCity === 'all' || String(item.city || '').toLocaleLowerCase() === groundCity.toLocaleLowerCase());
-                if (!filteredGrounds.length) return <div style={{ color: '#94a3b8', textAlign: 'center', padding: '24px 10px', fontSize: '.85rem' }}>No grounds saved for this city yet. Add a ground to get started.</div>;
+                if (!filteredGrounds.length) return <div style={{ color: 'var(--text-secondary)', textAlign: 'center', padding: '24px 10px', fontSize: '.85rem' }}>No grounds saved for this city yet. Add a ground to get started.</div>;
                 return <div style={{ display: 'grid', gap: 10 }}>{filteredGrounds.map(ground => {
                   const groundKey = ground.id || `${ground.name}|${ground.city}`;
                   const isOpen = openedGroundId === groundKey;
@@ -1905,11 +1930,19 @@ export const SideMenu = ({
                         cursor: 'pointer',
                         display: 'flex',
                         alignItems: 'center',
-                        justifyContent: 'space-between'
+                        justifyContent: 'space-between',
+                        gap: 10
                       }}
                     >
-                      <span style={{ fontWeight: 800, fontSize: '.95rem', color: '#111827' }}>{ground.name}</span>
-                      <span aria-hidden="true" style={{ color: '#64748B', fontWeight: 700 }}>›</span>
+                      <span style={{ minWidth: 0 }}>
+                        <span style={{ display: 'block', fontWeight: 800, fontSize: '.95rem', color: 'var(--text-primary)' }}>{ground.name}</span>
+                        {(ground.city || ground.village) && (
+                          <span style={{ display: 'block', fontSize: '.78rem', color: 'var(--text-secondary)', marginTop: 2 }}>
+                            {[ground.village, ground.city].filter(Boolean).join(' · ')}
+                          </span>
+                        )}
+                      </span>
+                      <span aria-hidden="true" style={{ color: 'var(--text-secondary)', fontWeight: 700, fontSize: '1.1rem' }}>›</span>
                     </button>;
                   }
                   return <article key={groundKey} className="glass-card" style={{ padding: 12 }}>
@@ -1929,25 +1962,25 @@ export const SideMenu = ({
                       }}
                     >
                       {ground.image && <img src={ground.image} alt={ground.name} loading="lazy" style={{ display: 'block', width: '100%', maxHeight: 200, objectFit: 'cover', borderRadius: 8, marginBottom: 10 }} />}
-                      <div style={{ fontWeight: 800, fontSize: '1rem', color: '#111827' }}>{ground.name}</div>
-                      {ground.village && <div style={{ color: '#64748B', fontSize: '.85rem', fontWeight: 500, marginTop: 4 }}>Village: {ground.village}</div>}
-                      <div style={{ color: '#15803D', fontSize: '.85rem', fontWeight: 700, marginTop: 4 }}>{ground.city}</div>
-                      {ground.groundType && <div style={{ color: '#64748B', fontSize: '.8rem', fontWeight: 500, marginTop: 5 }}>Ground type: {ground.groundType}</div>}
-                      {ground.pitchType && <div style={{ color: '#64748B', fontSize: '.8rem', fontWeight: 500, marginTop: 4 }}>Pitch type: {ground.pitchType}</div>}
+                      <div style={{ fontWeight: 800, fontSize: '1rem', color: 'var(--text-primary)' }}>{ground.name}</div>
+                      {ground.village && <div style={{ color: 'var(--text-secondary)', fontSize: '.85rem', fontWeight: 500, marginTop: 4 }}>Village: {ground.village}</div>}
+                      <div style={{ color: 'var(--selected-text)', fontSize: '.85rem', fontWeight: 700, marginTop: 4 }}>{ground.city}</div>
+                      {ground.groundType && <div style={{ color: 'var(--text-secondary)', fontSize: '.8rem', fontWeight: 500, marginTop: 5 }}>Ground type: {ground.groundType}</div>}
+                      {ground.pitchType && <div style={{ color: 'var(--text-secondary)', fontSize: '.8rem', fontWeight: 500, marginTop: 4 }}>Pitch type: {ground.pitchType}</div>}
                     </button>
                     {canManage && (
-                      <div style={{ display: 'flex', gap: 8, marginTop: 12, paddingTop: 10, borderTop: '1px solid #E5E7EB' }}>
+                      <div style={{ display: 'flex', gap: 8, marginTop: 12, paddingTop: 10, borderTop: '1px solid var(--border-subtle)' }}>
                         <button
                           type="button"
                           onClick={() => handleEditGround(ground)}
-                          style={{ flex: 1, padding: '8px 12px', borderRadius: 8, border: '1px solid #15803D', background: '#EAFCE8', color: '#15803D', fontWeight: 700, fontSize: '.85rem', cursor: 'pointer' }}
+                          style={{ flex: 1, padding: '8px 12px', borderRadius: 8, border: '1px solid var(--primary)', background: 'var(--selected-bg)', color: 'var(--selected-text)', fontWeight: 700, fontSize: '.85rem', cursor: 'pointer' }}
                         >
                           Edit
                         </button>
                         <button
                           type="button"
                           onClick={() => handleDeleteGround(ground)}
-                          style={{ flex: 1, padding: '8px 12px', borderRadius: 8, border: '1px solid #fca5a5', background: '#fef2f2', color: '#EF4444', fontWeight: 700, fontSize: '.85rem', cursor: 'pointer' }}
+                          style={{ flex: 1, padding: '8px 12px', borderRadius: 8, border: '1px solid rgba(239, 68, 68, 0.45)', background: 'var(--danger-surface)', color: '#EF4444', fontWeight: 700, fontSize: '.85rem', cursor: 'pointer' }}
                         >
                           Delete
                         </button>
@@ -1973,14 +2006,14 @@ export const SideMenu = ({
               <div style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
                 <div className="glass-card" style={{ padding: '12px' }}>
                   <div style={{ fontSize: '0.75rem', color: '#f59e0b', fontWeight: 'bold' }}>HIGHEST TEAM TOTAL</div>
-                  <div style={{ fontSize: '1.1rem', fontWeight: 'bold', color: '#111827' }}>184 / 2 (10.0 ov)</div>
-                  <div style={{ fontSize: '0.8rem', color: '#64748B' }}>Mumbai Strikers vs Delhi Titans</div>
+                  <div style={{ fontSize: '1.1rem', fontWeight: 'bold', color: 'var(--text-primary)' }}>184 / 2 (10.0 ov)</div>
+                  <div style={{ fontSize: '0.8rem', color: 'var(--text-secondary)' }}>Mumbai Strikers vs Delhi Titans</div>
                 </div>
 
                 <div className="glass-card" style={{ padding: '12px' }}>
                   <div style={{ fontSize: '0.75rem', color: '#10B981', fontWeight: 'bold' }}>HIGHEST INDIVIDUAL SCORE</div>
-                  <div style={{ fontSize: '1.1rem', fontWeight: 'bold', color: '#111827' }}>94* (32 balls)</div>
-                  <div style={{ fontSize: '0.8rem', color: '#64748B' }}>Dhruv Patel • 9 Fours, 7 Sixes</div>
+                  <div style={{ fontSize: '1.1rem', fontWeight: 'bold', color: 'var(--text-primary)' }}>94* (32 balls)</div>
+                  <div style={{ fontSize: '0.8rem', color: 'var(--text-secondary)' }}>Dhruv Patel • 9 Fours, 7 Sixes</div>
                 </div>
               </div>
             </div>

@@ -8,9 +8,14 @@ import { playersDB } from '../utils/db';
 import { generateId } from '../utils/utils';
 import { fetchPlayerById, fetchPlayerByUserUid, syncPlayer } from '../utils/syncService';
 import { validateUsername, isUsernameAvailable, claimUsernameAndPublishPublicPlayer } from '../utils/playerDirectory';
+import { useBackHandler } from '../utils/backNavigation';
 
 export const PlayerProfileSetup = ({ user, initialData, onComplete, onSkip }) => {
     const [step, setStep] = useState(1);
+    useBackHandler(step > 1, () => {
+        setStep(1);
+        return true;
+    });
     const [loading, setLoading] = useState(false);
     const [uploadingImage, setUploadingImage] = useState(false);
     const [formError, setFormError] = useState('');

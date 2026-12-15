@@ -3,6 +3,7 @@ import { useScoreboard } from '../hooks/useScoreboard';
 import { Button, ConfirmDialog } from '../components/Common';
 import { usePlayerMap } from '../hooks/usePlayers';
 import { calculateWinProbability } from '../utils/matchInsights';
+import { useBackHandler } from '../utils/backNavigation';
 
 const WICKET_OPTIONS = [
     { label: 'Bowled', value: 'BOWLED' },
@@ -49,6 +50,45 @@ export const ScoringDashboard = ({ initialMatch, onUpdateMatch }) => {
     const [wicketExtraPrompt, setWicketExtraPrompt] = React.useState(null);
     const [abandonConfirmOpen, setAbandonConfirmOpen] = React.useState(false);
     const [isAbandoning, setIsAbandoning] = React.useState(false);
+
+    const inningsForBack = match?.innings?.[match?.currentInningsIndex ?? 0];
+    const hasDismissibleModal = Boolean(
+        pendingWicketPrompt
+        || pendingNbPrompt
+        || wicketExtraPrompt
+        || wicketPickerOpen
+        || (batsmanSelector && inningsForBack?.strikerId && inningsForBack?.nonStrikerId)
+        || (bowlerSelector && inningsForBack?.currentBowlerId)
+    );
+
+    useBackHandler(hasDismissibleModal, () => {
+        if (wicketExtraPrompt) {
+            setWicketExtraPrompt(null);
+            return true;
+        }
+        if (wicketPickerOpen) {
+            setWicketPickerOpen(false);
+            setWicketTrigger(null);
+            return true;
+        }
+        if (pendingWicketPrompt) {
+            setPendingWicketPrompt(null);
+            return true;
+        }
+        if (pendingNbPrompt) {
+            setPendingNbPrompt(null);
+            return true;
+        }
+        if (batsmanSelector && inningsForBack?.strikerId && inningsForBack?.nonStrikerId) {
+            setBatsmanSelector(null);
+            return true;
+        }
+        if (bowlerSelector && inningsForBack?.currentBowlerId) {
+            setBowlerSelector(false);
+            return true;
+        }
+        return false;
+    });
 
     const { resolvePlayer, resolvePlayers, ensurePlayersLoaded } = usePlayerMap();
     const lastActionTime = React.useRef(0);

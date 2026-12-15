@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { useBackHandler } from '../../utils/backNavigation';
 import { matchesDB, playersDB } from '../../utils/db';
 import { fetchPublicMatches } from '../../utils/syncService';
 import { computeCareerStatsFromMatches } from '../../utils/playerStats';
@@ -46,6 +47,10 @@ export const AuctionLive = ({ auction, onUpdate, onUndo, onFinish, syncInfo = nu
 
     // Mid-auction quick player registration drawer
     const [showAddPlayer, setShowAddPlayer] = useState(false);
+    useBackHandler(showAddPlayer, () => {
+        setShowAddPlayer(false);
+        return true;
+    });
     const [newPlayerName, setNewPlayerName] = useState('');
     const [newPlayerBasePrice, setNewPlayerBasePrice] = useState(String(config.basePrice || 100));
     const [openedTeamId, setOpenedTeamId] = useState(null);

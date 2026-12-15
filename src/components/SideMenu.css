@@ -1481,7 +1481,7 @@
 
 .achievement-card.is-locked {
   border: 1px solid var(--glass-border, #E5E7EB);
-  background: #F8FAFC;
+  background: var(--bg-surface-muted, #F8FAFC);
 }
 
 .achievement-card.is-unlocked {
@@ -1545,8 +1545,8 @@
 }
 
 .achievement-badge-icon.is-locked {
-  background: #EEF2F7;
-  border: 1px solid #E2E8F0;
+  background: var(--surface-subtle, #EEF2F7);
+  border: 1px solid var(--border-subtle, #E2E8F0);
   color: var(--text-secondary, #64748B);
 }
 

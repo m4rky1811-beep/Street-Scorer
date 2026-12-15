@@ -1,4 +1,5 @@
 import React, { useEffect, useId, useState } from 'react';
+import { useBackHandler } from '../utils/backNavigation';
 
 export const StreetScorerLogoMark = ({ size = 22 }) => {
     const uid = useId();
@@ -130,13 +131,11 @@ export const ConfirmDialog = ({
     onConfirm,
     onCancel
 }) => {
-    const [typedValue, setTypedValue] = useState('');
+    const scopeKey = `${Boolean(isOpen)}:${requiredText}`;
+    const [typedState, setTypedState] = useState({ scopeKey, value: '' });
+    const typedValue = typedState.scopeKey === scopeKey ? typedState.value : '';
     const titleId = useId();
     const descId = useId();
-
-    useEffect(() => {
-        setTypedValue('');
-    }, [isOpen, requiredText]);
 
     useEffect(() => {
         if (!isOpen) return undefined;
@@ -148,6 +147,13 @@ export const ConfirmDialog = ({
         window.addEventListener('keydown', handleKeyDown);
         return () => window.removeEventListener('keydown', handleKeyDown);
     }, [isOpen, isProcessing, onCancel]);
+
+    useBackHandler(isOpen, () => {
+        if (!isProcessing) {
+            onCancel?.();
+        }
+        return true;
+    });
 
     if (!isOpen) return null;
 
@@ -188,7 +194,7 @@ export const ConfirmDialog = ({
                             <Input
                                 label={inputLabel || `Type ${requiredText} to confirm`}
                                 value={typedValue}
-                                onChange={(event) => setTypedValue(event.target.value)}
+                                onChange={(event) => setTypedState({ scopeKey, value: event.target.value })}
                                 placeholder={inputPlaceholder || requiredText}
                                 disabled={isProcessing}
                                 autoFocus

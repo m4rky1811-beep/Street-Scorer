@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import { createEmailAccount, saveSignupDetails, sendPasswordReset, signInWithEmail, signInWithGoogle } from '../utils/authService';
+import { useBackHandler } from '../utils/backNavigation';
 
 export const SignIn = ({ onComplete, onJoinWithCode, onContinueAsGuest, fullScreen = false }) => {
     const [isCreatingAccount, setIsCreatingAccount] = useState(false);
@@ -19,6 +20,18 @@ export const SignIn = ({ onComplete, onJoinWithCode, onContinueAsGuest, fullScre
     const [notice, setNotice] = useState('');
     const [showJoinCode, setShowJoinCode] = useState(false);
     const [joinCode, setJoinCode] = useState('');
+
+    useBackHandler(Boolean(showJoinCode || isCreatingAccount), () => {
+        if (showJoinCode) {
+            setShowJoinCode(false);
+            return true;
+        }
+        if (isCreatingAccount) {
+            setIsCreatingAccount(false);
+            return true;
+        }
+        return false;
+    });
 
     const handleSubmit = async (event) => {
         event.preventDefault();

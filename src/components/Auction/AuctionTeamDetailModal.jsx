@@ -1,5 +1,6 @@
 import React, { useMemo } from 'react';
 import { computeCareerStatsFromMatches } from '../../utils/playerStats';
+import { useBackHandler } from '../../utils/backNavigation';
 import { Card, TeamAvatar } from '../Common';
 import './AuctionTeamDetailModal.css';
 
@@ -18,6 +19,11 @@ export const AuctionTeamDetailModal = ({
     isLeading = false,
     onClose
 }) => {
+    useBackHandler(Boolean(team), () => {
+        onClose?.();
+        return true;
+    });
+
     const auctionPlayersById = useMemo(() => {
         const map = new Map();
         (auction?.players || []).forEach((p) => {

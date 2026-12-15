@@ -6,6 +6,7 @@ import { Button, Card, Input, EmptyState, TeamAvatar, ConfirmDialog } from '../c
 import { useToast } from '../components/Feedback';
 import { generateId } from '../utils/utils';
 import { uploadImage } from '../utils/uploadImage';
+import { useBackHandler } from '../utils/backNavigation';
 import './Tournaments.css';
 
 const normalizeArea = (value) => String(value || '').trim().toLocaleLowerCase();
@@ -17,6 +18,10 @@ export const Tournaments = ({ onSelectTournament, user, userProfile, initialCrea
     const [areaCity, setAreaCity] = useState(userProfile?.city || '');
     const [activeStatusTab, setActiveStatusTab] = useState('LIVE');
     const [showCreateForm, setShowCreateForm] = useState(false);
+    useBackHandler(showCreateForm && !initialCreate, () => {
+        setShowCreateForm(false);
+        return true;
+    });
     const [availableTeams, setAvailableTeams] = useState([]);
     const [quickTeamName, setQuickTeamName] = useState('');
     const [isAddingQuickTeam, setIsAddingQuickTeam] = useState(false);

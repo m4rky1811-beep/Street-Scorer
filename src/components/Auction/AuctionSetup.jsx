@@ -18,6 +18,7 @@ import { computeCareerStatsFromMatches } from '../../utils/playerStats';
 import { generateId } from '../../utils/utils';
 import { uploadImage } from '../../utils/uploadImage';
 import { Button, Card, Input, TeamAvatar } from '../Common';
+import { useBackHandler } from '../../utils/backNavigation';
 import './AuctionSetup.css';
 
 const PAGE_SIZE = 10;
@@ -1081,6 +1082,11 @@ export const AuctionSetup = ({
         setError('');
         setCurrentStep((prev) => Math.max(0, prev - 1));
     };
+
+    useBackHandler(!isFirstStep, () => {
+        handleBackStep();
+        return true;
+    });
 
     const mergePendingIndependentTeams = () => {
         const pendingDraft = teamDraft

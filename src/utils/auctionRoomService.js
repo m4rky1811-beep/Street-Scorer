@@ -194,6 +194,18 @@ const writeLocalRoom = (auction) => {
     }
 };
 
+const syncLocalOrganizerAuctionIfMatch = async (updatedAuction) => {
+    if (!updatedAuction?.id) return;
+    try {
+        const dbSaved = await auctionsDB.get().catch(() => null);
+        if (dbSaved?.id === updatedAuction.id) {
+            await auctionsDB.save(updatedAuction).catch(() => null);
+        }
+    } catch {
+        // Ignore IDB sync errors
+    }
+};
+
 export const readLocalRoom = (auctionId) => {
     if (!auctionId) return null;
     try {
@@ -251,11 +263,14 @@ export const publishAuctionRoom = async (auction, { saveToLocalOrganizerDB = fal
         const { history: _omitHeavyHistory, ...cloudPayload } = enriched;
         // Keep only the last 3 snapshots in cloud history to keep Firestore doc well below 1MB
         const trimmedHistory = Array.isArray(enriched.history) ? enriched.history.slice(-3) : [];
-        await setDoc(
-            doc(db, AUCTIONS_COLLECTION, enriched.id),
-            sanitizeForFirestore({ ...cloudPayload, history: trimmedHistory }),
-            { merge: true }
-        );
+        await Promise.race([
+            setDoc(
+                doc(db, AUCTIONS_COLLECTION, enriched.id),
+                sanitizeForFirestore({ ...cloudPayload, history: trimmedHistory }),
+                { merge: true }
+            ),
+            new Promise((_, reject) => setTimeout(() => reject(new Error('Cloud sync timed out')), 4000))
+        ]);
         return { auction: enriched, cloudSynced: true };
     } catch (err) {
         console.warn('[AuctionRoom] Cloud sync skipped/failed, local room sync active:', err?.message || err);
@@ -544,6 +559,7 @@ export const placeTeamOwnerBid = async ({
                 return mutated;
             });
             writeLocalRoom(updatedAuction);
+            await syncLocalOrganizerAuctionIfMatch(updatedAuction);
             return updatedAuction;
         }
     } catch (err) {
@@ -563,6 +579,7 @@ export const placeTeamOwnerBid = async ({
     }
     updatedAuction = applyTeamBidMutation(localCurrent, { teamId, amount, atBasePrice, ownerName });
     writeLocalRoom(updatedAuction);
+    await syncLocalOrganizerAuctionIfMatch(updatedAuction);
     return updatedAuction;
 };
 
@@ -605,6 +622,7 @@ export const claimAuctionTeam = async ({ auctionId, teamId, pin = '', ownerUid =
                 return mutated;
             });
             writeLocalRoom(updated);
+            await syncLocalOrganizerAuctionIfMatch(updated);
             return updated;
         }
     } catch (err) {
@@ -615,6 +633,7 @@ export const claimAuctionTeam = async ({ auctionId, teamId, pin = '', ownerUid =
     if (!local) throw new Error('Auction room not found.');
     const updated = mutateClaim(local);
     writeLocalRoom(updated);
+    await syncLocalOrganizerAuctionIfMatch(updated);
     return updated;
 };
 
@@ -651,6 +670,7 @@ export const updateTeamSquadManagement = async ({ auctionId, teamId, squadRoles 
                 return mutated;
             });
             writeLocalRoom(updated);
+            await syncLocalOrganizerAuctionIfMatch(updated);
             return updated;
         }
     } catch {
@@ -661,5 +681,6 @@ export const updateTeamSquadManagement = async ({ auctionId, teamId, squadRoles 
     if (!local) throw new Error('Auction room not found.');
     const updated = mutateSquad(local);
     writeLocalRoom(updated);
+    await syncLocalOrganizerAuctionIfMatch(updated);
     return updated;
 };

@@ -7,6 +7,7 @@ import { useToast } from '../components/Feedback';
 import { TeamForm } from './Teams';
 import { usePlayerMap } from '../hooks/usePlayers';
 import { formatStageLabel } from '../utils/utils';
+import { useBackHandler } from '../utils/backNavigation';
 import './Tournaments.css';
 
 const normalizeAreaText = (value) => String(value || '').trim().toLocaleLowerCase();
@@ -39,6 +40,43 @@ export const TournamentDetail = ({ tournamentId, user, userProfile, onBack, onSt
     const [registryTeams, setRegistryTeams] = useState([]);
     const [selectedTeamForPlayers, setSelectedTeamForPlayers] = useState(null);
     const { playerMap, loading: playersLoading, refreshPlayerMap, resolvePlayers, ensurePlayersLoaded } = usePlayerMap();
+
+    const hasOpenModal = Boolean(
+        selectedTeamForPlayers
+        || showEditTeamModal
+        || showAddTeamModal
+        || showAddFixture
+        || showTieResolver
+        || showScheduleMenu
+    );
+
+    useBackHandler(hasOpenModal, () => {
+        if (showEditTeamModal) {
+            setShowEditTeamModal(false);
+            return true;
+        }
+        if (showAddTeamModal) {
+            setShowAddTeamModal(false);
+            return true;
+        }
+        if (selectedTeamForPlayers) {
+            setSelectedTeamForPlayers(null);
+            return true;
+        }
+        if (showAddFixture) {
+            setShowAddFixture(false);
+            return true;
+        }
+        if (showTieResolver) {
+            setShowTieResolver(false);
+            return true;
+        }
+        if (showScheduleMenu) {
+            setShowScheduleMenu(false);
+            return true;
+        }
+        return false;
+    });
 
     useEffect(() => {
         loadData();

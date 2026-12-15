@@ -12,11 +12,13 @@ import {
     findAuctionByRoomCodeOrId,
     generateRoomCode,
     publishAuctionRoom,
+    readLocalRoom,
     subscribeToAuctionRoom
 } from '../utils/auctionRoomService';
 import { splitTeamsIntoGroups } from '../utils/tournamentUtils';
 import { Button, ConfirmDialog } from '../components/Common';
 import { useToast } from '../components/Feedback';
+import { useBackHandler } from '../utils/backNavigation';
 import { AuctionRoleHub } from '../components/Auction/AuctionRoleHub';
 import { AuctionSetup } from '../components/Auction/AuctionSetup';
 import { AuctionLive } from '../components/Auction/AuctionLive';
@@ -135,9 +137,20 @@ export const Auction = ({
                 ownerUid: auction.ownerUid || auth.currentUser?.uid || null,
                 liveState: createInitialLiveState(auction)
             };
-            await saveAuction(upgraded);
-        } else if (auction && auction.status !== 'DRAFT') {
-            await saveAuction(auction);
+            setAuction(upgraded);
+            setActiveRole('organizer');
+            saveAuction(upgraded).catch(() => null);
+            return;
+        }
+        if (auction && auction.status !== 'DRAFT') {
+            const latestRoom = readLocalRoom(auction.id);
+            const freshest = (latestRoom && (latestRoom.updatedAt || 0) > (auction.updatedAt || 0))
+                ? latestRoom
+                : auction;
+            setAuction(freshest);
+            setActiveRole('organizer');
+            saveAuction(freshest).catch(() => null);
+            return;
         }
         setActiveRole('organizer');
     };
@@ -158,6 +171,11 @@ export const Auction = ({
             window.history.replaceState({}, '', cleanUrl.toString());
         }
     };
+
+    useBackHandler(Boolean(activeRole), () => {
+        handleBackToRoles();
+        return true;
+    });
 
     const handleSetupComplete = async (setupData) => {
         const { generateId } = await import('../utils/utils');

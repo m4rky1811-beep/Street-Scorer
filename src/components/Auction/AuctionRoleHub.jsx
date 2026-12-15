@@ -5,6 +5,7 @@ import {
     normalizeRoomCode
 } from '../../utils/auctionRoomService';
 import { Button, Card, Input } from '../Common';
+import { useBackHandler } from '../../utils/backNavigation';
 import './AuctionRoleHub.css';
 
 const RoleShieldIcon = () => (
@@ -45,6 +46,12 @@ export const AuctionRoleHub = ({
     const [joinError, setJoinError] = useState('');
     const [publicRooms, setPublicRooms] = useState([]);
     const [roomsLoading, setRoomsLoading] = useState(false);
+
+    useBackHandler(Boolean(joinRole), () => {
+        setJoinRole(null);
+        setJoinError('');
+        return true;
+    });
 
     useEffect(() => {
         if (!joinRole) return undefined;

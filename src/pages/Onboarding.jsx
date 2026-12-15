@@ -2,9 +2,14 @@ import React, { useState } from 'react';
 import { Button } from '../components/Common';
 import { PhoneLoginModal } from '../components/PhoneLoginModal';
 import { signInWithGoogle } from '../utils/authService';
+import { useBackHandler } from '../utils/backNavigation';
 
 export const Onboarding = ({ onComplete }) => {
     const [phoneLoginOpen, setPhoneLoginOpen] = useState(false);
+    useBackHandler(phoneLoginOpen, () => {
+        setPhoneLoginOpen(false);
+        return true;
+    });
     const handleGoogleLogin = async () => {
         try {
             await signInWithGoogle();

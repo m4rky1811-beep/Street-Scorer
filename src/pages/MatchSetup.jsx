@@ -5,6 +5,7 @@ import { Button, Input } from '../components/Common';
 import { generateId } from '../utils/utils';
 import { usePlayerMap } from '../hooks/usePlayers';
 import { useToast } from '../components/Feedback';
+import { useBackHandler } from '../utils/backNavigation';
 
 const getManualPlayerNames = (value) =>
     value
@@ -70,6 +71,19 @@ export const MatchSetup = ({ onStartMatch, onNavigate, initialData, user, userPr
     const [stepError, setStepError] = useState('');
     const { showToast } = useToast();
     const { resolvePlayers, ensurePlayersLoaded } = usePlayerMap();
+
+    useBackHandler(
+        isTournamentSetup ? tournamentSetupStep === 'toss' : currentStep > 0,
+        () => {
+            setStepError('');
+            if (isTournamentSetup) {
+                setTournamentSetupStep('xi');
+            } else {
+                setCurrentStep((step) => Math.max(0, step - 1));
+            }
+            return true;
+        }
+    );
 
     useEffect(() => {
         if (!user && setupMode !== 'quick') {
