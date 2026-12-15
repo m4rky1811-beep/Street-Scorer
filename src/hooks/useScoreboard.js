@@ -1,5 +1,5 @@
 import { useState, useCallback, useRef, useEffect } from 'react';
-import { matchesDB } from '../utils/db';
+import { matchesDB, matchHistoryDB } from '../utils/db';
 
 const NON_BOWLER_WICKET_TYPES = new Set(['RUN_OUT', 'OBSTRUCTING_FIELD']);
 
@@ -30,6 +30,7 @@ export const useScoreboard = (initialMatch, onUpdate) => {
     const [history, setHistory] = useState([]);
     const matchRef = useRef(initialMatch);
     const historyRef = useRef([]);
+    const activeMatchId = initialMatch?.id || null;
 
     useEffect(() => {
         matchRef.current = match;
@@ -39,12 +40,41 @@ export const useScoreboard = (initialMatch, onUpdate) => {
         historyRef.current = history;
     }, [history]);
 
+    // Hydrate persisted per-match undo history from IndexedDB on mount or match switch
+    useEffect(() => {
+        let cancelled = false;
+        historyRef.current = [];
+        setHistory([]);
+
+        if (!activeMatchId) return undefined;
+
+        matchHistoryDB.get(activeMatchId).then((storedSnapshots) => {
+            if (cancelled || !Array.isArray(storedSnapshots) || storedSnapshots.length === 0) return;
+            const validSnapshots = storedSnapshots.filter((snap) => snap && snap.id === activeMatchId);
+            if (validSnapshots.length === 0) return;
+
+            const merged = historyRef.current.length > 0
+                ? [...validSnapshots, ...historyRef.current].slice(-50)
+                : validSnapshots.slice(-50);
+            historyRef.current = merged;
+            setHistory(merged);
+        }).catch(() => { });
+
+        return () => {
+            cancelled = true;
+        };
+    }, [activeMatchId]);
+
     const commitMatchUpdate = useCallback((nextMatch, nextHistory = historyRef.current) => {
+        const boundedHistory = Array.isArray(nextHistory) ? nextHistory.slice(-50) : [];
         matchRef.current = nextMatch;
-        historyRef.current = nextHistory;
+        historyRef.current = boundedHistory;
         setMatch(nextMatch);
-        setHistory(nextHistory);
+        setHistory(boundedHistory);
         matchesDB.save(nextMatch);
+        if (nextMatch?.id) {
+            matchHistoryDB.save(nextMatch.id, boundedHistory);
+        }
         if (onUpdate) onUpdate(nextMatch);
     }, [onUpdate]);
 
@@ -132,6 +162,8 @@ export const useScoreboard = (initialMatch, onUpdate) => {
         const newMatch = JSON.parse(JSON.stringify(prev));
         const innings = newMatch.innings[newMatch.currentInningsIndex];
         const battingTeam = innings.battingTeamId === newMatch.teamA?.id ? newMatch.teamA : newMatch.teamB;
+        const effectiveLineupSize = getEffectiveLineupSize(battingTeam);
+        if (effectiveLineupSize < 2) return;
 
         const isIllegal = extraType === 'WD' || extraType === 'NB';
         const isByeOrLB = extraType === 'BY' || extraType === 'LB';
@@ -241,9 +273,8 @@ export const useScoreboard = (initialMatch, onUpdate) => {
 
         // A team is All Out if they have no more batsmen left to bat.
         // totalWickets count should be effectiveLineupSize - 1 (capped at 10 wickets for 11+ squad rosters).
-        const effectiveLineupSize = getEffectiveLineupSize(battingTeam);
         const totalWicketsPossible = Math.max(0, effectiveLineupSize - 1);
-        const isAllOut = innings.totalWickets >= totalWicketsPossible || (effectiveLineupSize > 0 && innings.totalWickets === effectiveLineupSize);
+        const isAllOut = effectiveLineupSize >= 2 && (innings.totalWickets >= totalWicketsPossible || innings.totalWickets === effectiveLineupSize);
 
         if (newMatch.currentInningsIndex === 1) {
             const target = newMatch.innings[0].totalRuns + 1;
@@ -307,7 +338,7 @@ export const useScoreboard = (initialMatch, onUpdate) => {
         match,
         addBall,
         undoLastBall,
-        canUndo: history.length > 0 && match.status !== 'COMPLETED',
+        canUndo: history.length > 0,
         startSecondInnings,
         setBatsman,
         setBowler,

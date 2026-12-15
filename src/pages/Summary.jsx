@@ -1,9 +1,30 @@
-import React from 'react';
+import React, { useEffect, useState } from 'react';
 import { Card, Button } from '../components/Common';
 import { calculateMatchAward } from '../utils/tournamentUtils';
+import { matchHistoryDB } from '../utils/db';
 
-export const MatchSummary = ({ match, onHome, onViewScorecard, onDownloadScorecard, onBack, onBackToTournament }) => {
+export const MatchSummary = ({ match, onHome, onViewScorecard, onDownloadScorecard, onBack, onBackToTournament, onUndoFinalBall }) => {
     const summaryRef = React.useRef(null);
+    const [hasUndoHistory, setHasUndoHistory] = useState(false);
+    const [isUndoing, setIsUndoing] = useState(false);
+
+    const isLockedTournamentMatch = Boolean(match?.tournamentId && match?.fixtureId && match?.cloudSynced !== false);
+
+    useEffect(() => {
+        let active = true;
+        if (!match?.id || !onUndoFinalBall || isLockedTournamentMatch) {
+            setHasUndoHistory(false);
+            return undefined;
+        }
+        matchHistoryDB.get(match.id).then((snapshots) => {
+            if (active) {
+                setHasUndoHistory(Array.isArray(snapshots) && snapshots.length > 0);
+            }
+        }).catch(() => {
+            if (active) setHasUndoHistory(false);
+        });
+        return () => { active = false; };
+    }, [match?.id, match?.status, onUndoFinalBall, isLockedTournamentMatch]);
     if (!match || !match.teamA || !match.teamB) {
         return (
             <div style={{ textAlign: 'center', padding: '3rem 1rem' }}>
@@ -157,6 +178,23 @@ export const MatchSummary = ({ match, onHome, onViewScorecard, onDownloadScoreca
                         Main Menu
                     </Button>
                 </div>
+                {!isLockedTournamentMatch && onUndoFinalBall && hasUndoHistory && (
+                    <Button
+                        variant="secondary"
+                        disabled={isUndoing}
+                        onClick={async () => {
+                            if (isUndoing) return;
+                            setIsUndoing(true);
+                            try {
+                                await onUndoFinalBall(match);
+                            } finally {
+                                setIsUndoing(false);
+                            }
+                        }}
+                    >
+                        {isUndoing ? 'Restoring...' : '↩ Undo Final Ball'}
+                    </Button>
+                )}
             </div>
         </div>
     );

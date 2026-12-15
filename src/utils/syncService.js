@@ -1,4 +1,4 @@
-import { doc, setDoc, getDoc, updateDoc, deleteDoc, arrayUnion, collection, query, where, getDocs, limit, startAfter, runTransaction, serverTimestamp } from "firebase/firestore";
+import { doc, setDoc, getDoc, updateDoc, deleteDoc, deleteField, arrayUnion, collection, query, where, getDocs, limit, startAfter, runTransaction, serverTimestamp } from "firebase/firestore";
 import { db, auth } from "../firebase";
 
 const PUBLIC_QUERY_LIMIT = 250;
@@ -465,7 +465,17 @@ export const syncMatch = async (match) => {
     if (!canSync(match, "match")) return false;
     try {
         const participantPlayerIds = extractMatchParticipantIds(match);
-        await setDoc(doc(db, "matches", match.id), { ...match, participantPlayerIds }, { merge: true });
+        const payload = {
+            ...match,
+            participantPlayerIds,
+            ...(match.status !== "COMPLETED" ? {
+                completedAt: deleteField(),
+                result: deleteField(),
+                winnerId: deleteField(),
+                winnerName: deleteField()
+            } : {})
+        };
+        await setDoc(doc(db, "matches", match.id), payload, { merge: true });
         if (match.tournamentId && match.fixtureId && (match.status === "LIVE" || match.status === "COMPLETED")) {
             const lockRef = doc(db, "tournaments", match.tournamentId, "fixtureLocks", match.fixtureId);
             await setDoc(lockRef, {

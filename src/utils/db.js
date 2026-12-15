@@ -875,6 +875,7 @@ export const matchesDB = {
             const uid = auth.currentUser?.uid || null;
 
             await db.delete('matches', id);
+            await db.delete('history', id).catch(() => { });
             const publicDb = await openPublicTournamentsDB();
             if (publicDb) {
                 await publicDb.delete('matches', id).catch(() => { });
@@ -1085,6 +1086,50 @@ export const tournamentsDB = {
         } catch (err) {
             console.error("DB Delete Tournament Error:", err);
             throw err;
+        }
+    }
+};
+
+export const matchHistoryDB = {
+    async get(matchId) {
+        if (!matchId) return [];
+        try {
+            const db = await initDB();
+            if (!db.objectStoreNames.contains('history')) return [];
+            const record = await db.get('history', matchId);
+            return Array.isArray(record?.snapshots) ? record.snapshots : [];
+        } catch (err) {
+            console.error("DB Get Match History Error:", err);
+            return [];
+        }
+    },
+    async save(matchId, snapshots = []) {
+        if (!matchId) return;
+        try {
+            const db = await initDB();
+            if (!db.objectStoreNames.contains('history')) return;
+            const trimmed = Array.isArray(snapshots) ? snapshots.slice(-50) : [];
+            if (trimmed.length === 0) {
+                await db.delete('history', matchId).catch(() => { });
+                return;
+            }
+            await db.put('history', {
+                id: matchId,
+                snapshots: trimmed,
+                updatedAt: Date.now()
+            });
+        } catch (err) {
+            console.error("DB Save Match History Error:", err);
+        }
+    },
+    async delete(matchId) {
+        if (!matchId) return;
+        try {
+            const db = await initDB();
+            if (!db.objectStoreNames.contains('history')) return;
+            await db.delete('history', matchId);
+        } catch (err) {
+            console.error("DB Delete Match History Error:", err);
         }
     }
 };

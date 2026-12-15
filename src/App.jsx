@@ -24,7 +24,7 @@ import { ConfirmDialog, StreetScorerLogoMark } from './components/Common';
 import { useToast } from './components/Feedback';
 import { useTheme } from './context/ThemeContext';
 import { SideMenu } from './components/SideMenu';
-import { matchesDB, playersDB, teamsDB, tournamentsDB, mergeUserData, initDB, setDatabaseScope, recoverLegacyAccountData, getGuestUnlinkedData } from './utils/db';
+import { matchesDB, matchHistoryDB, playersDB, teamsDB, tournamentsDB, mergeUserData, initDB, setDatabaseScope, recoverLegacyAccountData, getGuestUnlinkedData } from './utils/db';
 import { playerParticipatedInMatch } from './utils/playerStats';
 import { subscribeToAuthChanges } from './utils/authService';
 import { pullUserData, fetchMatchById, fetchPublicTournaments, fetchPublicMatchesByPlayerId, extractMatchParticipantIds } from './utils/syncService';
@@ -807,6 +807,32 @@ function App() {
     setCurrentScreen(joinData ? 'join-team' : 'welcome');
   };
 
+  const handleUndoFinalBall = async (completedMatch) => {
+    if (!completedMatch?.id) return;
+    if (completedMatch.tournamentId && completedMatch.fixtureId && completedMatch.cloudSynced !== false) {
+      showToast('Completed tournament fixture matches cannot be reverted once synced to cloud.', 'warning');
+      return;
+    }
+    const snapshots = await matchHistoryDB.get(completedMatch.id);
+    if (!Array.isArray(snapshots) || snapshots.length === 0) {
+      showToast('No undo history is available for this match.', 'info');
+      return;
+    }
+
+    const previousMatch = snapshots[snapshots.length - 1];
+    if (!previousMatch || previousMatch.id !== completedMatch.id) {
+      showToast('Could not restore the previous match state safely.', 'error');
+      return;
+    }
+
+    const nextSnapshots = snapshots.slice(0, -1);
+    await matchHistoryDB.save(completedMatch.id, nextSnapshots);
+    await matchesDB.save(previousMatch);
+    setActiveMatch(previousMatch);
+    setViewedMatch(previousMatch);
+    setCurrentScreen('scoring');
+  };
+
   const renderScreen = () => {
     const effectiveScreen = (!user && RESTRICTED_SCREEN_LABELS[currentScreen]) ? 'welcome' : currentScreen;
     switch (effectiveScreen) {
@@ -966,6 +992,7 @@ function App() {
                 setCurrentScreen('scorecard');
               }}
               onDownloadScorecard={() => { setShouldDownloadScorecard(true); setCurrentScreen('scorecard'); }}
+              onUndoFinalBall={handleUndoFinalBall}
               onBackToTournament={activeMatch.tournamentId ? () => {
                 setActiveMatch(null);
                 setViewedMatch(null);
@@ -987,6 +1014,7 @@ function App() {
               setCurrentScreen('scorecard');
             }}
             onDownloadScorecard={() => { setShouldDownloadScorecard(true); setCurrentScreen('scorecard'); }}
+            onUndoFinalBall={viewedMatch?.status === 'COMPLETED' ? handleUndoFinalBall : null}
             onBack={() => { setViewedMatch(null); setSelectedTeamId(null); setCurrentScreen(matchesReturnScreen); }}
             onBackToTournament={viewedMatch.tournamentId ? () => {
               setCurrentScreen('tournament-detail');
