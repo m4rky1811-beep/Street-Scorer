@@ -1,0 +1,285 @@
+.auction-hub-wrap {
+    max-width: 760px;
+    margin: 0 auto;
+    display: flex;
+    flex-direction: column;
+    gap: 1.15rem;
+    padding-bottom: 1.5rem;
+}
+
+.auction-hub-header {
+    display: flex;
+    align-items: flex-start;
+    gap: 0.85rem;
+}
+
+.auction-hub-back-btn {
+    background: none;
+    border: none;
+    color: var(--primary);
+    font-size: 1.3rem;
+    cursor: pointer;
+    padding: 0.15rem 0.25rem;
+    line-height: 1.2;
+}
+
+.auction-hub-title {
+    margin: 0;
+    font-size: 1.35rem;
+    font-weight: 800;
+    color: var(--text-primary);
+}
+
+.auction-hub-subtitle {
+    margin: 0.25rem 0 0;
+    font-size: 0.86rem;
+    color: var(--text-secondary);
+    line-height: 1.4;
+}
+
+.auction-roles-panel {
+    padding: 0.35rem 0;
+    border: 1.5px solid var(--glass-border);
+    overflow: hidden;
+}
+
+.auction-role-row {
+    width: 100%;
+    display: flex;
+    align-items: flex-start;
+    gap: 1rem;
+    padding: 1.2rem 1.25rem;
+    background: transparent;
+    border: none;
+    text-align: left;
+    cursor: pointer;
+    color: var(--text-primary);
+    transition: background 0.18s ease, transform 0.12s ease;
+}
+
+.auction-role-row:hover {
+    background: rgba(255, 255, 255, 0.04);
+}
+
+[data-theme="light"] .auction-role-row:hover {
+    background: rgba(15, 23, 42, 0.035);
+}
+
+.auction-role-row:active {
+    transform: scale(0.995);
+}
+
+.auction-role-divider {
+    height: 1px;
+    margin: 0 1.25rem;
+    background: var(--glass-border);
+}
+
+.auction-role-icon {
+    width: 40px;
+    height: 40px;
+    border-radius: 12px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+    margin-top: 0.1rem;
+    border: 1px solid var(--glass-border);
+    background: var(--card-bg);
+    color: var(--text-primary);
+}
+
+.auction-role-icon.organizer {
+    color: var(--primary);
+    border-color: rgba(57, 255, 20, 0.3);
+    background: rgba(57, 255, 20, 0.08);
+}
+
+[data-theme="light"] .auction-role-icon.organizer {
+    color: #15803d;
+    border-color: rgba(22, 163, 74, 0.28);
+    background: rgba(22, 163, 74, 0.09);
+}
+
+.auction-role-icon.owner {
+    color: #f59e0b;
+    border-color: rgba(245, 158, 11, 0.32);
+    background: rgba(245, 158, 11, 0.09);
+}
+
+.auction-role-icon.viewer {
+    color: #38bdf8;
+    border-color: rgba(56, 189, 248, 0.32);
+    background: rgba(56, 189, 248, 0.09);
+}
+
+.auction-role-body {
+    flex: 1;
+    min-width: 0;
+}
+
+.auction-role-title-row {
+    display: flex;
+    align-items: center;
+    gap: 0.55rem;
+    flex-wrap: wrap;
+}
+
+.auction-role-title {
+    font-size: 1.05rem;
+    font-weight: 800;
+    color: var(--text-primary);
+}
+
+.auction-role-badge {
+    font-size: 0.7rem;
+    font-weight: 700;
+    padding: 0.18rem 0.55rem;
+    border-radius: 999px;
+    background: rgba(57, 255, 20, 0.14);
+    color: var(--primary);
+    border: 1px solid rgba(57, 255, 20, 0.32);
+}
+
+[data-theme="light"] .auction-role-badge {
+    background: rgba(22, 163, 74, 0.12);
+    color: #15803d;
+    border-color: rgba(22, 163, 74, 0.28);
+}
+
+.auction-role-desc {
+    margin: 0.35rem 0 0;
+    font-size: 0.87rem;
+    color: var(--text-secondary);
+    line-height: 1.48;
+}
+
+.auction-role-chevron {
+    font-size: 1.4rem;
+    color: var(--text-secondary);
+    align-self: center;
+    line-height: 1;
+}
+
+.auction-join-card {
+    padding: 1.15rem;
+}
+
+.auction-join-form {
+    display: flex;
+    flex-direction: column;
+    gap: 0.85rem;
+}
+
+.auction-hub-error {
+    font-size: 0.84rem;
+    font-weight: 600;
+    color: #ef4444;
+    padding: 0.55rem 0.75rem;
+    border-radius: 10px;
+    background: rgba(239, 68, 68, 0.1);
+    border: 1px solid rgba(239, 68, 68, 0.3);
+}
+
+.auction-rooms-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    margin-bottom: 0.75rem;
+}
+
+.auction-rooms-title {
+    margin: 0;
+    font-size: 0.95rem;
+    font-weight: 700;
+    color: var(--text-primary);
+}
+
+.auction-rooms-refresh {
+    background: none;
+    border: 1px solid var(--glass-border);
+    border-radius: 8px;
+    padding: 0.28rem 0.6rem;
+    font-size: 0.75rem;
+    font-weight: 700;
+    color: var(--text-secondary);
+    cursor: pointer;
+}
+
+.auction-rooms-refresh:hover {
+    border-color: var(--primary);
+    color: var(--text-primary);
+}
+
+.auction-rooms-empty {
+    font-size: 0.85rem;
+    color: var(--text-secondary);
+    padding: 0.75rem;
+    border-radius: 10px;
+    border: 1px dashed var(--glass-border);
+    text-align: center;
+}
+
+.auction-rooms-list {
+    display: flex;
+    flex-direction: column;
+    gap: 0.55rem;
+}
+
+.auction-room-item {
+    width: 100%;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.75rem;
+    padding: 0.8rem 0.95rem;
+    border-radius: 12px;
+    border: 1px solid var(--glass-border);
+    background: var(--card-bg);
+    color: var(--text-primary);
+    cursor: pointer;
+    text-align: left;
+    transition: border-color 0.18s ease, transform 0.12s ease;
+}
+
+.auction-room-item:hover {
+    border-color: var(--primary);
+    transform: translateY(-1px);
+}
+
+.auction-room-item-main {
+    min-width: 0;
+}
+
+.auction-room-item-name {
+    font-size: 0.94rem;
+    font-weight: 700;
+    color: var(--text-primary);
+}
+
+.auction-room-item-meta {
+    margin-top: 0.18rem;
+    font-size: 0.76rem;
+    color: var(--text-secondary);
+}
+
+.auction-room-status {
+    font-size: 0.68rem;
+    font-weight: 800;
+    letter-spacing: 0.04em;
+    padding: 0.22rem 0.55rem;
+    border-radius: 999px;
+    flex-shrink: 0;
+}
+
+.auction-room-status.live {
+    background: rgba(34, 197, 94, 0.16);
+    color: #22c55e;
+    border: 1px solid rgba(34, 197, 94, 0.35);
+}
+
+.auction-room-status.results {
+    background: rgba(56, 189, 248, 0.14);
+    color: #38bdf8;
+    border: 1px solid rgba(56, 189, 248, 0.35);
+}

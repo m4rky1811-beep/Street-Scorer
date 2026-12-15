@@ -368,5 +368,26 @@ service cloud.firestore {
       allow delete: if isSignedIn()
         && resource.data.get('ownerUid', null) == request.auth.uid;
     }
+
+    // Live Auctions: public viewer read, organizer full control, team owner live bidding & squad updates.
+    match /auctions/{auctionId} {
+      allow read: if resource.data.get('isPublic', true) == true
+        || isOwner(resource.data.get('ownerUid', null));
+      allow create: if isSignedIn()
+        && request.resource.data.get('ownerUid', null) == request.auth.uid;
+      allow update: if isSignedIn() && (
+        (
+          resource.data.get('ownerUid', null) == request.auth.uid
+          && request.resource.data.get('ownerUid', null) == resource.data.get('ownerUid', null)
+        )
+        || (
+          request.resource.data.get('ownerUid', null) == resource.data.get('ownerUid', null)
+          && request.resource.data.get('isPublic', true) == resource.data.get('isPublic', true)
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['liveState', 'teams', 'updatedAt'])
+        )
+      );
+      allow delete: if isSignedIn()
+        && resource.data.get('ownerUid', null) == request.auth.uid;
+    }
   }
 }

@@ -1,0 +1,362 @@
+.auction-owner-wrap {
+    max-width: 820px;
+    margin: 0 auto;
+    display: flex;
+    flex-direction: column;
+    gap: 1rem;
+    padding-bottom: 1.5rem;
+}
+
+.auction-owner-gate-card {
+    padding: 1.25rem;
+}
+
+.auction-owner-gate-head {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    flex-wrap: wrap;
+    margin-bottom: 0.6rem;
+}
+
+.auction-role-tag.owner {
+    font-size: 0.68rem;
+    font-weight: 800;
+    letter-spacing: 0.04em;
+    padding: 0.22rem 0.55rem;
+    border-radius: 999px;
+    background: rgba(245, 158, 11, 0.16);
+    color: #f59e0b;
+    border: 1px solid rgba(245, 158, 11, 0.35);
+}
+
+.auction-owner-gate-title {
+    margin: 0 0 0.25rem;
+    font-size: 1.15rem;
+    font-weight: 800;
+    color: var(--text-primary);
+}
+
+.auction-owner-gate-sub {
+    margin: 0 0 1rem;
+    font-size: 0.85rem;
+    color: var(--text-secondary);
+}
+
+.auction-owner-team-picker {
+    display: flex;
+    flex-direction: column;
+    gap: 0.65rem;
+}
+
+.auction-owner-pick-card {
+    padding: 0.85rem 0.95rem;
+    border-radius: 12px;
+    border: 1px solid var(--glass-border);
+    background: var(--card-bg);
+}
+
+.auction-owner-pick-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.75rem;
+    flex-wrap: wrap;
+}
+
+.auction-owner-pin-row {
+    margin-top: 0.75rem;
+    padding-top: 0.75rem;
+    border-top: 1px solid var(--glass-border);
+    display: flex;
+    gap: 0.65rem;
+    flex-wrap: wrap;
+}
+
+.auction-owner-purse-card {
+    padding: 1.05rem 1.15rem;
+    display: flex;
+    flex-direction: column;
+    gap: 0.85rem;
+}
+
+.auction-owner-purse-top {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.75rem;
+    flex-wrap: wrap;
+}
+
+.auction-owner-name-row {
+    display: flex;
+    align-items: center;
+    gap: 0.45rem;
+    flex-wrap: wrap;
+}
+
+.auction-owner-team-name {
+    margin: 0;
+    font-size: 1.08rem;
+    font-weight: 800;
+    color: var(--text-primary);
+}
+
+.auction-owner-metrics {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 0.6rem;
+}
+
+.auction-owner-metric {
+    padding: 0.6rem 0.7rem;
+    border-radius: 10px;
+    border: 1px solid var(--glass-border);
+    background: rgba(255, 255, 255, 0.02);
+    display: flex;
+    flex-direction: column;
+    gap: 0.18rem;
+}
+
+.auction-owner-metric-lbl {
+    font-size: 0.7rem;
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+    color: var(--text-secondary);
+    font-weight: 700;
+}
+
+.auction-owner-metric-val {
+    font-size: 1.05rem;
+    font-weight: 800;
+    color: var(--text-primary);
+}
+
+.auction-owner-metric-val.purse {
+    color: #22c55e;
+}
+
+.auction-subtabs {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(120px, 1fr));
+    gap: 0.5rem;
+}
+
+.auction-subtab {
+    padding: 0.68rem 0.85rem;
+    border-radius: 11px;
+    border: 1px solid var(--glass-border);
+    background: var(--card-bg);
+    color: var(--text-secondary);
+    font-size: 0.84rem;
+    font-weight: 700;
+    cursor: pointer;
+    transition: border-color 0.16s ease, color 0.16s ease, background 0.16s ease;
+}
+
+.auction-subtab.active {
+    border-color: var(--primary);
+    color: var(--primary);
+    background: rgba(57, 255, 20, 0.08);
+}
+
+[data-theme="light"] .auction-subtab.active {
+    color: #15803d;
+    background: rgba(22, 163, 74, 0.1);
+}
+
+.auction-bid-banner.owner-leading {
+    border-color: #22c55e;
+    box-shadow: 0 0 0 1px rgba(34, 197, 94, 0.25);
+}
+
+.auction-owner-notice {
+    padding: 0.55rem 0.8rem;
+    border-radius: 9px;
+    border: 1px solid rgba(245, 158, 11, 0.35);
+    background: rgba(245, 158, 11, 0.1);
+    color: #f59e0b;
+    font-size: 0.82rem;
+    font-weight: 700;
+}
+
+.auction-owner-notice.leading {
+    border-color: rgba(34, 197, 94, 0.38);
+    background: rgba(34, 197, 94, 0.12);
+    color: #22c55e;
+}
+
+.auction-owner-feed-head {
+    margin-top: 0.35rem;
+    font-size: 0.76rem;
+    font-weight: 800;
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+    color: var(--text-secondary);
+}
+
+.auction-bid-feed-list {
+    display: flex;
+    flex-direction: column;
+    gap: 0.45rem;
+    max-height: 260px;
+    overflow-y: auto;
+}
+
+.auction-bid-feed-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.6rem;
+    padding: 0.55rem 0.75rem;
+    border-radius: 9px;
+    border: 1px solid var(--glass-border);
+    background: var(--card-bg);
+    font-size: 0.84rem;
+}
+
+.auction-bid-feed-row.mine {
+    border-color: rgba(34, 197, 94, 0.4);
+    background: rgba(34, 197, 94, 0.08);
+}
+
+.auction-bid-feed-left {
+    display: flex;
+    align-items: center;
+    gap: 0.45rem;
+    flex-wrap: wrap;
+}
+
+.auction-you-pill {
+    font-size: 0.64rem;
+    font-weight: 800;
+    padding: 0.12rem 0.4rem;
+    border-radius: 999px;
+    background: rgba(34, 197, 94, 0.2);
+    color: #22c55e;
+}
+
+.auction-bid-delta {
+    font-size: 0.74rem;
+    font-weight: 700;
+    color: var(--text-secondary);
+}
+
+.auction-bid-feed-amount {
+    font-weight: 800;
+    color: var(--text-primary);
+}
+
+.auction-owner-inspect-stack {
+    display: flex;
+    flex-direction: column;
+    gap: 0.9rem;
+}
+
+.auction-owner-teams-list {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 0.75rem;
+}
+
+.auction-owner-inspect-team {
+    padding: 0.9rem;
+    display: flex;
+    flex-direction: column;
+    gap: 0.65rem;
+}
+
+.auction-owner-inspect-team.mine {
+    border-color: var(--primary);
+}
+
+.auction-mini-squad-list {
+    display: flex;
+    flex-direction: column;
+    gap: 0.32rem;
+    border-top: 1px solid var(--glass-border);
+    padding-top: 0.55rem;
+}
+
+.auction-mini-squad-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    font-size: 0.8rem;
+    color: var(--text-primary);
+}
+
+.auction-mini-squad-empty {
+    font-size: 0.78rem;
+    color: var(--text-secondary);
+    font-style: italic;
+}
+
+.auction-owner-squad-card {
+    padding: 1.1rem;
+}
+
+.auction-owner-squad-list {
+    display: flex;
+    flex-direction: column;
+    gap: 0.55rem;
+    margin-bottom: 1rem;
+}
+
+.auction-owner-squad-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.75rem;
+    padding: 0.68rem 0.85rem;
+    border-radius: 10px;
+    border: 1px solid var(--glass-border);
+    background: var(--card-bg);
+    flex-wrap: wrap;
+}
+
+.auction-owner-squad-player {
+    display: flex;
+    align-items: center;
+    gap: 0.65rem;
+}
+
+.auction-squad-index {
+    font-size: 0.76rem;
+    font-weight: 800;
+    color: var(--text-secondary);
+}
+
+.auction-owner-notes-box {
+    display: flex;
+    flex-direction: column;
+    gap: 0.4rem;
+}
+
+.auction-owner-notes-lbl {
+    font-size: 0.82rem;
+    font-weight: 700;
+    color: var(--text-secondary);
+}
+
+.auction-owner-notes-input {
+    width: 100%;
+    padding: 0.7rem 0.85rem;
+    border-radius: 10px;
+    border: 1px solid var(--glass-border);
+    background: var(--card-bg);
+    color: var(--text-primary);
+    font-family: inherit;
+    font-size: 0.88rem;
+    resize: vertical;
+}
+
+@media (max-width: 640px) {
+    .auction-owner-metrics {
+        grid-template-columns: 1fr;
+    }
+
+    .auction-owner-teams-list {
+        grid-template-columns: 1fr;
+    }
+}

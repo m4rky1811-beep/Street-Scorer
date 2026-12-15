@@ -544,3 +544,100 @@
         font-size: 1.2rem;
     }
 }
+
+/* Organizer Room & Share Bar */
+.auction-room-bar {
+    padding: 0.85rem 1rem;
+    display: flex;
+    flex-direction: column;
+    gap: 0.75rem;
+}
+
+.auction-room-bar-top {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.65rem;
+    flex-wrap: wrap;
+}
+
+.auction-room-code-group {
+    display: flex;
+    align-items: center;
+    gap: 0.45rem;
+    flex-wrap: wrap;
+}
+
+.auction-role-tag {
+    font-size: 0.68rem;
+    font-weight: 800;
+    letter-spacing: 0.04em;
+    padding: 0.22rem 0.55rem;
+    border-radius: 999px;
+}
+
+.auction-role-tag.organizer {
+    background: rgba(57, 255, 20, 0.14);
+    color: var(--primary);
+    border: 1px solid rgba(57, 255, 20, 0.32);
+}
+
+[data-theme="light"] .auction-role-tag.organizer {
+    background: rgba(22, 163, 74, 0.12);
+    color: #15803d;
+    border-color: rgba(22, 163, 74, 0.28);
+}
+
+.auction-room-code-pill {
+    font-size: 0.78rem;
+    padding: 0.25rem 0.6rem;
+    border-radius: 8px;
+    border: 1px solid var(--glass-border);
+    background: var(--card-bg);
+    color: var(--text-primary);
+    cursor: pointer;
+}
+
+.auction-room-code-pill:hover {
+    border-color: var(--primary);
+}
+
+.auction-sync-pill {
+    font-size: 0.7rem;
+    font-weight: 700;
+    padding: 0.2rem 0.5rem;
+    border-radius: 999px;
+}
+
+.auction-sync-pill.cloud {
+    background: rgba(34, 197, 94, 0.14);
+    color: #22c55e;
+    border: 1px solid rgba(34, 197, 94, 0.3);
+}
+
+.auction-sync-pill.local {
+    background: rgba(56, 189, 248, 0.14);
+    color: #38bdf8;
+    border: 1px solid rgba(56, 189, 248, 0.3);
+}
+
+.auction-room-share-actions {
+    display: flex;
+    align-items: center;
+    gap: 0.45rem;
+    flex-wrap: wrap;
+}
+
+.auction-quick-register-form {
+    display: grid;
+    grid-template-columns: 1.4fr 1fr auto;
+    gap: 0.65rem;
+    padding-top: 0.65rem;
+    border-top: 1px solid var(--glass-border);
+}
+
+@media (max-width: 620px) {
+    .auction-quick-register-form {
+        grid-template-columns: 1fr;
+    }
+}

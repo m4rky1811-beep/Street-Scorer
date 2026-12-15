@@ -722,6 +722,8 @@ export const fetchPublicPlayersByIds = async (playerIds = []) => {
                 name: data.displayName || data.username || 'Player',
                 displayName: data.displayName || null,
                 username: data.username || null,
+                city: data.city || data.cityName || null,
+                village: data.village || null,
                 profilePhotoUrl: data.profilePhotoUrl || null,
                 stats: data.stats || null,
                 badges: Array.isArray(data.badges) ? data.badges : [],
