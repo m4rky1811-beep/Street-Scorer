@@ -1,4 +1,5 @@
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect, useRef, useCallback } from 'react';
+import { Capacitor } from '@capacitor/core';
 import './App.css';
 import { TeamList, TeamForm } from './pages/Teams';
 import { MatchSetup } from './pages/MatchSetup';
@@ -17,6 +18,7 @@ import { PlayerProfileSetup } from './pages/PlayerProfileSetup';
 import { JoinTeam } from './pages/JoinTeam';
 import { SignIn } from './pages/SignIn';
 import { AppTour } from './components/AppTour';
+import { SplashIntro } from './components/SplashIntro';
 import { MigrationPrompt } from './components/MigrationPrompt';
 import { ConfirmDialog, StreetScorerLogoMark } from './components/Common';
 import { useToast } from './components/Feedback';
@@ -30,6 +32,8 @@ import { initSyncQueue, processSyncQueue } from './utils/syncQueue';
 import { subscribeToPwaUpdate, applyPwaUpdate } from './utils/pwaUpdate';
 import { doc, getDoc } from 'firebase/firestore';
 import { db } from './firebase';
+
+let hasPlayedColdLaunchIntro = false;
 
 function App() {
   // 1. EARLY EXIT: Detection for Live Viewer Mode
@@ -54,6 +58,24 @@ function App() {
   };
 
   const viewerId = getViewerId();
+  const [showSplashIntro, setShowSplashIntro] = useState(
+    () => !viewerId && !hasPlayedColdLaunchIntro && Capacitor.isNativePlatform()
+  );
+
+  const handleSplashComplete = useCallback(() => {
+    hasPlayedColdLaunchIntro = true;
+    setShowSplashIntro(false);
+  }, []);
+
+  useEffect(() => {
+    if (!showSplashIntro) {
+      try {
+        window.StreetScorerNativeSplash?.hide?.();
+      } catch {
+        // Ignore when running outside Android WebView
+      }
+    }
+  }, [showSplashIntro]);
 
   // 2. Detection for Join Team Link
   const getJoinData = () => {
@@ -1180,6 +1202,9 @@ function App() {
 
   return (
     <div className={`app-container ${!animationsEnabled ? 'animations-disabled' : ''} ${(currentScreen === 'scoring' && activeMatch?.status === 'LIVE') ? 'scoring-active' : ''}`}>
+      {showSplashIntro && (
+        <SplashIntro src="/splash-intro.mp4" onComplete={handleSplashComplete} />
+      )}
       {authInitialized && !user && !isGuestMode && (
         <SignIn fullScreen onComplete={() => {
           setCurrentScreen(joinData ? 'join-team' : 'welcome');
@@ -1189,7 +1214,7 @@ function App() {
         }} onContinueAsGuest={enterGuestMode} />
       )}
 
-      {user && !localStorage.getItem('appTourCompleted') && currentScreen === 'welcome' && (
+      {!showSplashIntro && user && !localStorage.getItem('appTourCompleted') && currentScreen === 'welcome' && (
         <AppTour 
           currentScreen={currentScreen}
           onNavigate={setCurrentScreen}
@@ -1235,7 +1260,6 @@ function App() {
 
       {!(currentScreen === 'scoring' && activeMatch?.status === 'LIVE') && (
         <>
-          <div style={{ background: 'var(--accent)', color: 'black', textAlign: 'center', fontSize: '0.6rem', fontWeight: 'bold' }}>VERSION 1.3.0 - INVITE SYSTEM RELEASE</div>
           <header className="main-header">
         <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
           <button
