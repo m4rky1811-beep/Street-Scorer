@@ -1,4 +1,6 @@
 import { initializeApp } from "firebase/app";
+import { initializeAppCheck, ReCaptchaV3Provider } from "firebase/app-check";
+import { Capacitor } from "@capacitor/core";
 import { getFirestore } from "firebase/firestore";
 import { getAuth, GoogleAuthProvider } from "firebase/auth";
 import { getStorage } from "firebase/storage";
@@ -17,6 +19,25 @@ const firebaseConfig = {
 
 // Initialize Firebase
 const app = initializeApp(firebaseConfig);
+
+// Initialize Web App Check (browser only; skipped on native Capacitor Android) before services are used
+const appCheckSiteKey = import.meta.env.VITE_FIREBASE_APPCHECK_SITE_KEY;
+if (typeof window !== "undefined" && !Capacitor.isNativePlatform() && appCheckSiteKey) {
+    try {
+        if (import.meta.env.DEV && import.meta.env.VITE_FIREBASE_APPCHECK_DEBUG_TOKEN) {
+            self.FIREBASE_APPCHECK_DEBUG_TOKEN =
+                import.meta.env.VITE_FIREBASE_APPCHECK_DEBUG_TOKEN === "true"
+                    ? true
+                    : import.meta.env.VITE_FIREBASE_APPCHECK_DEBUG_TOKEN;
+        }
+        initializeAppCheck(app, {
+            provider: new ReCaptchaV3Provider(appCheckSiteKey),
+            isTokenAutoRefreshEnabled: true
+        });
+    } catch (error) {
+        console.warn("[AppCheck] Web initialization skipped:", error?.message || error);
+    }
+}
 
 // Initialize Services
 export const db = getFirestore(app);
