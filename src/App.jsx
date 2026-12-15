@@ -86,6 +86,22 @@ function App() {
   };
 
   const initialJoinData = getJoinData();
+  const getAuctionLinkData = () => {
+    if (typeof window === 'undefined') return null;
+    try {
+      const params = new URLSearchParams(window.location.search);
+      const auctionId = params.get('auctionId');
+      const role = params.get('role');
+      if (!auctionId) return null;
+      return {
+        auctionId,
+        role: role === 'owner' || role === 'viewer' ? role : 'viewer'
+      };
+    } catch {
+      return null;
+    }
+  };
+  const initialAuctionLink = getAuctionLinkData();
   const getSharedMatchId = () => {
     if (typeof window === 'undefined') return null;
     try {
@@ -318,7 +334,9 @@ function App() {
     }
   };
   const [joinData, setJoinData] = useState(initialJoinData);
-  const [currentScreen, setCurrentScreen] = useState(initialJoinData ? 'join-team' : 'welcome');
+  const [currentScreen, setCurrentScreen] = useState(
+    initialJoinData ? 'join-team' : initialAuctionLink ? 'auction' : 'welcome'
+  );
   const [pendingSharedMatchId, setPendingSharedMatchId] = useState(sharedMatchIdFromUrl);
   const [activeMatch, setActiveMatch] = useState(null);
   const [viewedMatch, setViewedMatch] = useState(null);
@@ -776,8 +794,7 @@ function App() {
     'my-profile': 'Player Profiles & Stats',
     'player-profile-setup': 'Player Profiles & Stats',
     'player-profile': 'Player Profiles & Stats',
-    'my-matches': 'My Matches',
-    auction: 'Auction'
+    'my-matches': 'My Matches'
   };
 
   const requireAuth = (featureName, action) => {
@@ -1050,6 +1067,9 @@ function App() {
         return renderMatchesPage('player');
       case 'auction':
         return <Auction
+          initialAuctionId={initialAuctionLink?.auctionId || null}
+          initialRole={initialAuctionLink?.role || null}
+          onRequireSignIn={() => setAuthPromptFeature('Auction')}
           onHome={() => setCurrentScreen('welcome')}
           onOpenTournament={(tour) => {
             setTournamentReturnScreen('tournaments');
@@ -1223,6 +1243,23 @@ function App() {
             window.location.href = window.location.origin;
           }}
         />
+        {renderPwaUpdateBanner()}
+      </div>
+    );
+  }
+
+  if (initialAuctionLink?.role === 'viewer' && !user && !isGuestMode) {
+    return (
+      <div className="app-container">
+        <main className="main-content">
+          <Auction
+            initialAuctionId={initialAuctionLink.auctionId}
+            initialRole="viewer"
+            onHome={() => {
+              window.location.href = window.location.origin;
+            }}
+          />
+        </main>
         {renderPwaUpdateBanner()}
       </div>
     );

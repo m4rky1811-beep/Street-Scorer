@@ -1,8 +1,14 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { onAuthStateChanged } from 'firebase/auth';
-import { auth } from '../../firebase';
-import { matchesDB, tournamentsDB } from '../../utils/db';
-import { fetchPublicMatches, fetchPublicTournaments } from '../../utils/syncService';
+import { doc, getDoc } from 'firebase/firestore';
+import { auth, db } from '../../firebase';
+import { matchesDB, playersDB, teamsDB, tournamentsDB } from '../../utils/db';
+import {
+    extractMatchParticipantIds,
+    fetchPublicMatches,
+    fetchPublicPlayersByIds,
+    fetchPublicTournaments
+} from '../../utils/syncService';
 import {
     fetchPublicPlayersPage,
     normalizeUsername,
@@ -77,12 +83,202 @@ const getDirectoryErrorMessage = (err) => {
     const code = err?.code || '';
     const message = String(err?.message || '').toLowerCase();
     if (code === 'permission-denied' || message.includes('permission')) {
-        return 'Permission denied while loading registered players. Please sign in again and retry.';
+        return 'Full cloud directory listing is blocked until firestore.rules is deployed. Showing registered players found across public tournaments, matches & exact @username search.';
     }
     if (code === 'unavailable' || message.includes('network') || message.includes('offline')) {
-        return 'Network unavailable. Could not load registered players right now.';
+        return 'Network unavailable. Showing cached registered players only.';
     }
-    return 'Failed to load registered players. Please try again.';
+    return 'Could not load full cloud directory. Showing cached registered players only.';
+};
+
+const isGenuineRegisteredPlayer = (player) => Boolean(
+    player &&
+    player.id &&
+    (
+        player.isPublicProfile === true ||
+        Boolean(player.userUid) ||
+        (player.username && String(player.username).trim().length > 0)
+    )
+);
+
+const matchesPlayerQuery = (player, rawQuery) => {
+    const cleaned = String(rawQuery || '').trim().replace(/^@+/, '').toLowerCase();
+    if (!cleaned) return true;
+    const tokens = cleaned.split(/\s+/).filter(Boolean);
+    const haystack = [
+        player?.name,
+        player?.displayName,
+        player?.username,
+        player?.village,
+        player?.city,
+        player?.cityName,
+        player?.area,
+        player?.location,
+        ...(Array.isArray(player?.searchLocations) ? player.searchLocations : [])
+    ]
+        .filter(Boolean)
+        .join(' ')
+        .toLowerCase();
+    return tokens.every((token) => haystack.includes(token));
+};
+
+const collectTeamPlayerIds = (teams = [], candidateIds, metaHintsById = null, fallbackLocation = '') => {
+    (Array.isArray(teams) ? teams : []).forEach((team) => {
+        (team?.memberPlayerIds || []).forEach((pid) => {
+            if (!pid) return;
+            candidateIds.add(pid);
+            if (metaHintsById && fallbackLocation) {
+                const prev = metaHintsById.get(pid) || { searchLocations: [] };
+                if (!prev.searchLocations.includes(fallbackLocation)) {
+                    prev.searchLocations.push(fallbackLocation);
+                }
+                metaHintsById.set(pid, prev);
+            }
+        });
+        (team?.players || []).forEach((ref) => {
+            const pid = typeof ref === 'string' ? ref : ref?.id || ref?.resolvedPlayer?.id;
+            if (!pid) return;
+            candidateIds.add(pid);
+            if (metaHintsById) {
+                const refObj = typeof ref === 'object' && ref ? ref : {};
+                const prev = metaHintsById.get(pid) || { searchLocations: [] };
+                const city = refObj.city || refObj.cityName || refObj.resolvedPlayer?.city || prev.city || null;
+                const village = refObj.village || refObj.resolvedPlayer?.village || prev.village || null;
+                const area = refObj.area || refObj.resolvedPlayer?.area || prev.area || null;
+                const locs = [...prev.searchLocations];
+                [city, village, area, fallbackLocation].forEach((loc) => {
+                    const cleanLoc = String(loc || '').trim();
+                    if (cleanLoc && !locs.includes(cleanLoc)) locs.push(cleanLoc);
+                });
+                metaHintsById.set(pid, {
+                    ...prev,
+                    ...(city ? { city } : {}),
+                    ...(village ? { village } : {}),
+                    ...(area ? { area } : {}),
+                    searchLocations: locs
+                });
+            }
+        });
+    });
+};
+
+const loadRegisteredFallbackPlayers = async (prefix = '', isSignedIn = false) => {
+    const [allLocalPlayers, allTeams, allLocalTournaments, allLocalMatches, publicTournaments, publicMatches, userDoc] = await Promise.all([
+        playersDB.getAll().catch(() => []),
+        teamsDB.getAll().catch(() => []),
+        tournamentsDB.getAll().catch(() => []),
+        matchesDB.getAll().catch(() => []),
+        isSignedIn ? fetchPublicTournaments().catch(() => []) : Promise.resolve([]),
+        isSignedIn ? fetchPublicMatches().catch(() => []) : Promise.resolve([]),
+        isSignedIn && auth.currentUser?.uid
+            ? getDoc(doc(db, 'users', auth.currentUser.uid)).catch(() => null)
+            : Promise.resolve(null)
+    ]);
+
+    const byId = new Map();
+    const candidateIds = new Set();
+    const metaHintsById = new Map();
+
+    const userData = userDoc?.exists?.() ? userDoc.data() : null;
+    if (userData?.linkedPlayerId) {
+        const lid = userData.linkedPlayerId;
+        candidateIds.add(lid);
+        metaHintsById.set(lid, {
+            city: userData.city || null,
+            village: userData.village || null,
+            area: userData.area || null,
+            searchLocations: [userData.city, userData.village, userData.area].filter(Boolean)
+        });
+    }
+
+    (Array.isArray(allLocalPlayers) ? allLocalPlayers : []).forEach((p) => {
+        if (!p?.id) return;
+        candidateIds.add(p.id);
+        const pCity = p.city || p.cityName || null;
+        const pVillage = p.village || null;
+        const pArea = p.area || null;
+        if (pCity || pVillage || pArea) {
+            const prev = metaHintsById.get(p.id) || { searchLocations: [] };
+            metaHintsById.set(p.id, {
+                city: prev.city || pCity,
+                village: prev.village || pVillage,
+                area: prev.area || pArea,
+                searchLocations: Array.from(new Set([...(prev.searchLocations || []), pCity, pVillage, pArea].filter(Boolean)))
+            });
+        }
+        if (isGenuineRegisteredPlayer(p)) {
+            const hints = metaHintsById.get(p.id) || {};
+            byId.set(p.id, {
+                id: p.id,
+                name: p.fullName || p.name || p.username || 'Player',
+                displayName: p.fullName || p.name || p.username || 'Player',
+                username: p.username || null,
+                city: pCity || hints.city || null,
+                village: pVillage || hints.village || null,
+                area: pArea || hints.area || null,
+                searchLocations: hints.searchLocations || [],
+                profilePhotoUrl: p.profilePhotoUrl || p.photoUrl || null,
+                isRegistered: true,
+                isPublicProfile: Boolean(p.isPublicProfile),
+                stats: p.stats || null
+            });
+        }
+    });
+
+    collectTeamPlayerIds(allTeams, candidateIds, metaHintsById);
+
+    [...(Array.isArray(allLocalTournaments) ? allLocalTournaments : []), ...(Array.isArray(publicTournaments) ? publicTournaments : [])]
+        .forEach((tour) => {
+            const tourLoc = [tour?.groundLocation, tour?.venue, tour?.city, tour?.groundName].filter(Boolean).join(' ');
+            collectTeamPlayerIds(tour?.teams, candidateIds, metaHintsById, tourLoc);
+        });
+
+    [...(Array.isArray(allLocalMatches) ? allLocalMatches : []), ...(Array.isArray(publicMatches) ? publicMatches : [])]
+        .forEach((match) => {
+            if (!match) return;
+            const matchLoc = [match?.city, match?.groundLocation, match?.venue].filter(Boolean).join(' ');
+            collectTeamPlayerIds([match.teamA, match.teamB].filter(Boolean), candidateIds, metaHintsById, matchLoc);
+            extractMatchParticipantIds(match).forEach((pid) => {
+                if (!pid) return;
+                candidateIds.add(pid);
+                if (matchLoc) {
+                    const prev = metaHintsById.get(pid) || { searchLocations: [] };
+                    if (!prev.searchLocations.includes(matchLoc)) {
+                        prev.searchLocations.push(matchLoc);
+                    }
+                    metaHintsById.set(pid, prev);
+                }
+            });
+        });
+
+    if (isSignedIn && candidateIds.size > 0) {
+        const idsToFetch = Array.from(candidateIds);
+        const publicMap = await fetchPublicPlayersByIds(idsToFetch).catch(() => ({}));
+        Object.values(publicMap || {}).forEach((pub) => {
+            if (!pub?.id) return;
+            const prev = byId.get(pub.id);
+            const hints = metaHintsById.get(pub.id) || {};
+            byId.set(pub.id, {
+                ...(prev || {}),
+                ...pub,
+                city: pub.city || prev?.city || hints.city || null,
+                village: pub.village || prev?.village || hints.village || null,
+                area: pub.area || prev?.area || hints.area || null,
+                searchLocations: Array.from(new Set([
+                    ...(prev?.searchLocations || []),
+                    ...(hints.searchLocations || []),
+                    pub.city,
+                    pub.village
+                ].filter(Boolean))),
+                isRegistered: true
+            });
+        });
+    }
+
+    const registeredList = Array.from(byId.values()).sort((a, b) =>
+        String(a.name || '').localeCompare(String(b.name || ''))
+    );
+    return registeredList.filter((p) => matchesPlayerQuery(p, prefix));
 };
 
 const PRESET_TEAM_COLORS = [
@@ -118,6 +314,7 @@ export const AuctionSetup = ({
     ));
     const [teamFormName, setTeamFormName] = useState('');
     const [teamFormPurse, setTeamFormPurse] = useState('');
+    const [teamFormPin, setTeamFormPin] = useState('');
     const [teamFormColor, setTeamFormColor] = useState(PRESET_TEAM_COLORS[0]);
     const [teamFormLogoUrl, setTeamFormLogoUrl] = useState('');
     const [isUploadingLogo, setIsUploadingLogo] = useState(false);
@@ -166,6 +363,7 @@ export const AuctionSetup = ({
     const [directoryLoading, setDirectoryLoading] = useState(false);
     const [loadingMore, setLoadingMore] = useState(false);
     const [directoryError, setDirectoryError] = useState('');
+    const [directoryNotice, setDirectoryNotice] = useState('');
 
     // Selected auction pool
     const [selectedPlayers, setSelectedPlayers] = useState(() => (
@@ -276,7 +474,8 @@ export const AuctionSetup = ({
                         name: trimmedName,
                         logoUrl: teamFormLogoUrl || '',
                         color: teamFormColor || PRESET_TEAM_COLORS[0],
-                        purse: Math.round(resolvedPurse)
+                        purse: Math.round(resolvedPurse),
+                        ownerPin: teamFormPin.trim()
                     }
                     : t
             )));
@@ -291,6 +490,7 @@ export const AuctionSetup = ({
                     logoUrl: teamFormLogoUrl || '',
                     color: nextColor,
                     purse: Math.round(resolvedPurse),
+                    ownerPin: teamFormPin.trim(),
                     players: []
                 }
             ]);
@@ -298,6 +498,7 @@ export const AuctionSetup = ({
 
         setTeamFormName('');
         setTeamFormPurse('');
+        setTeamFormPin('');
         setTeamFormLogoUrl('');
         setTeamFormColor(PRESET_TEAM_COLORS[(newTournamentTeams.length + 1) % PRESET_TEAM_COLORS.length]);
     };
@@ -307,6 +508,7 @@ export const AuctionSetup = ({
         setEditingNewTeamId(team.id);
         setTeamFormName(team.name || '');
         setTeamFormPurse(String(team.purse ?? budget));
+        setTeamFormPin(team.ownerPin || '');
         setTeamFormColor(team.color || PRESET_TEAM_COLORS[0]);
         setTeamFormLogoUrl(team.logoUrl || '');
     };
@@ -315,6 +517,7 @@ export const AuctionSetup = ({
         setEditingNewTeamId(null);
         setTeamFormName('');
         setTeamFormPurse('');
+        setTeamFormPin('');
         setTeamFormLogoUrl('');
         setTeamFormColor(PRESET_TEAM_COLORS[0]);
         setNewTeamError('');
@@ -429,21 +632,28 @@ export const AuctionSetup = ({
     }, [currentUser, selectedTournamentId]);
 
     const loadDirectoryPage = useCallback(async ({ prefix = '', cursor = null, append = false } = {}) => {
+        const seq = ++requestSeqRef.current;
         if (!currentUser?.uid) {
-            setDirectoryPlayers([]);
+            setDirectoryLoading(true);
+            const registeredLocal = await loadRegisteredFallbackPlayers(prefix, false);
+            if (seq !== requestSeqRef.current) return;
+            setDirectoryPlayers(registeredLocal);
             setNextCursor(null);
             setHasMore(false);
+            setActivePrefix(prefix);
             setDirectoryError('');
+            setDirectoryNotice('Sign in to search and browse all registered StreetScorer players.');
+            setDirectoryLoading(false);
             return;
         }
 
-        const seq = ++requestSeqRef.current;
         if (append) {
             setLoadingMore(true);
         } else {
             setDirectoryLoading(true);
         }
         setDirectoryError('');
+        setDirectoryNotice('');
 
         try {
             const result = await fetchPublicPlayersPage({
@@ -457,13 +667,21 @@ export const AuctionSetup = ({
             let pagePlayers = result.players;
             const normalized = normalizeUsername(prefix);
 
-            // Exact username fallback when prefix scan yields no searchable docs
-            if (!append && pagePlayers.length === 0 && normalized.length >= 3) {
+            // Exact username + name/village/city fallback when usernameLower prefix scan yields no docs
+            if (!append && pagePlayers.length === 0 && prefix.trim().length > 0) {
                 try {
-                    const exact = await searchRegisteredPlayerByUsername(normalized);
-                    if (seq !== requestSeqRef.current) return;
-                    if (exact?.id) {
-                        pagePlayers = [exact];
+                    if (normalized.length >= 3) {
+                        const exact = await searchRegisteredPlayerByUsername(normalized);
+                        if (seq !== requestSeqRef.current) return;
+                        const exactPlayer = exact?.found ? exact.player : (exact?.id ? exact : null);
+                        if (exactPlayer?.id) {
+                            pagePlayers = [exactPlayer];
+                        }
+                    }
+                    if (pagePlayers.length === 0) {
+                        const fallbackMatches = await loadRegisteredFallbackPlayers(prefix, true);
+                        if (seq !== requestSeqRef.current) return;
+                        pagePlayers = fallbackMatches;
                     }
                 } catch {
                     // Ignore fallback errors if primary page succeeded
@@ -491,11 +709,47 @@ export const AuctionSetup = ({
             setActivePrefix(prefix);
         } catch (err) {
             if (seq !== requestSeqRef.current) return;
-            setDirectoryError(getDirectoryErrorMessage(err));
+            const normalized = normalizeUsername(prefix);
+            const fallbackPlayers = [];
+            const seenFallback = new Set();
+
+            if (!append && normalized.length >= 3) {
+                try {
+                    const exact = await searchRegisteredPlayerByUsername(normalized);
+                    if (seq !== requestSeqRef.current) return;
+                    const exactPlayer = exact?.found ? exact.player : (exact?.id ? exact : null);
+                    if (exactPlayer?.id) {
+                        seenFallback.add(exactPlayer.id);
+                        fallbackPlayers.push(exactPlayer);
+                    }
+                } catch {
+                    // Ignore exact username lookup error during fallback
+                }
+            }
+
+            const registeredFallback = await loadRegisteredFallbackPlayers(prefix, true);
+            if (seq !== requestSeqRef.current) return;
+            registeredFallback.forEach((p) => {
+                if (!seenFallback.has(p.id)) {
+                    seenFallback.add(p.id);
+                    fallbackPlayers.push(p);
+                }
+            });
+
             if (!append) {
-                setDirectoryPlayers([]);
+                setDirectoryPlayers(fallbackPlayers);
                 setNextCursor(null);
                 setHasMore(false);
+                setActivePrefix(prefix);
+            }
+
+            const msg = getDirectoryErrorMessage(err);
+            if (fallbackPlayers.length > 0) {
+                setDirectoryError('');
+                setDirectoryNotice(msg);
+            } else {
+                setDirectoryNotice('');
+                setDirectoryError(msg);
             }
         } finally {
             if (seq === requestSeqRef.current) {
@@ -1422,6 +1676,12 @@ export const AuctionSetup = ({
                                         onChange={(e) => setTeamFormPurse(e.target.value)}
                                         placeholder={String(budget)}
                                     />
+                                    <Input
+                                        label="Owner PIN (Optional)"
+                                        value={teamFormPin}
+                                        onChange={(e) => setTeamFormPin(e.target.value)}
+                                        placeholder="e.g. 1234 (blank = open)"
+                                    />
                                 </div>
                             </div>
 
@@ -1508,7 +1768,7 @@ export const AuctionSetup = ({
                                             <div className="auction-player-meta">
                                                 <div className="auction-player-name">{team.name}</div>
                                                 <div className="auction-player-sub">
-                                                    Purse: ₹{team.purse} • 0 players (filled in auction)
+                                                    Purse: ₹{team.purse} • 0 players{team.ownerPin ? ` • PIN: ${team.ownerPin}` : ''}
                                                 </div>
                                             </div>
                                         </div>
@@ -1623,7 +1883,7 @@ export const AuctionSetup = ({
                         className="auction-search-input"
                         value={searchQuery}
                         onChange={(e) => setSearchQuery(e.target.value)}
-                        placeholder="Search registered players by @username..."
+                        placeholder="Search by name, @username, village or city..."
                         aria-label="Search registered players"
                     />
                     {searchQuery && (
@@ -1637,11 +1897,13 @@ export const AuctionSetup = ({
                     )}
                 </div>
 
-                {!currentUser?.uid ? (
-                    <div className="auction-state-box">
-                        Sign in to browse and select registered StreetScorer players.
+                {directoryNotice && !directoryLoading && !directoryError && (
+                    <div className="auction-state-box" style={{ marginBottom: '0.75rem' }}>
+                        {directoryNotice}
                     </div>
-                ) : directoryLoading ? (
+                )}
+
+                {directoryLoading ? (
                     <div className="auction-state-box">Loading registered players...</div>
                 ) : directoryError ? (
                     <div className="auction-state-box error">
@@ -1658,7 +1920,7 @@ export const AuctionSetup = ({
                 ) : directoryPlayers.length === 0 ? (
                     <div className="auction-state-box">
                         {activePrefix
-                            ? `No registered players found matching "@${normalizeUsername(activePrefix)}".`
+                            ? `No registered players found matching "${activePrefix.trim()}".`
                             : 'No searchable registered players found.'}
                     </div>
                 ) : (
@@ -1682,7 +1944,10 @@ export const AuctionSetup = ({
                                             <div className="auction-player-meta">
                                                 <div className="auction-player-name">{player.name}</div>
                                                 <div className="auction-player-sub">
-                                                    {player.username ? `@${player.username}` : 'Registered Player'}
+                                                    {[
+                                                        player.username ? `@${player.username}` : 'Registered Player',
+                                                        player.village || player.city || null
+                                                    ].filter(Boolean).join(' • ')}
                                                 </div>
                                                 <div className="auction-player-stats">
                                                     <span>{stats.matches} M</span>

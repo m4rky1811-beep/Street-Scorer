@@ -1,30 +1,55 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { matchesDB } from '../../utils/db';
+import { matchesDB, playersDB } from '../../utils/db';
 import { fetchPublicMatches } from '../../utils/syncService';
 import { computeCareerStatsFromMatches } from '../../utils/playerStats';
-import { Button, Card, TeamAvatar } from '../Common';
+import {
+    buildFloorBidEntry,
+    buildNextLiveState,
+    buildShareUrl,
+    commitOrganizerSale,
+    computeSecondsLeft,
+    createInitialLiveState,
+    startLiveCountdownPatch
+} from '../../utils/auctionRoomService';
+import { generateId } from '../../utils/utils';
+import { Button, Card, Input, TeamAvatar } from '../Common';
 import { useToast } from '../Feedback';
+import { AuctionTeamDetailModal } from './AuctionTeamDetailModal';
 import './AuctionLive.css';
 
 const INCREMENT_OPTIONS = [100, 250, 500, 1000];
 const TIMER_PRESETS = [15, 30, 45, 60];
 
-export const AuctionLive = ({ auction, onUpdate, onUndo, onFinish }) => {
+export const AuctionLive = ({ auction, onUpdate, onSaleCommitted = null, onUndo, onFinish, syncInfo = null }) => {
     const { teams = [], players = [], currentPlayerIndex = 0, config = {} } = auction;
     const currentPlayer = players[currentPlayerIndex];
     const playerBasePrice = Number(currentPlayer?.basePrice ?? config.basePrice ?? 0) || 0;
 
-    const [currentBid, setCurrentBid] = useState(playerBasePrice);
-    const [highestBidderIndex, setHighestBidderIndex] = useState(null);
-    const [selectedTeamIndex, setSelectedTeamIndex] = useState(teams.length > 0 ? 0 : null);
-    const [bidStack, setBidStack] = useState([]);
-    const [showConfetti, setShowConfetti] = useState(false);
-    const [isCommitting, setIsCommitting] = useState(false);
+    const liveState = useMemo(() => createInitialLiveState(auction), [auction]);
+    const currentBid = liveState.currentBid;
+    const highestBidderIndex = liveState.highestBidderIndex;
+    const bidStack = liveState.bidStack || [];
+    const biddingOpen = Boolean(liveState.biddingOpen);
+    const timerDuration = liveState.timerDuration || 30;
+    const timerRunning = Boolean(liveState.timerRunning);
 
-    // Optional countdown timer
-    const [timerDuration, setTimerDuration] = useState(30);
-    const [secondsLeft, setSecondsLeft] = useState(30);
-    const [timerRunning, setTimerRunning] = useState(false);
+    const [selectedTeamIndex, setSelectedTeamIndex] = useState(teams.length > 0 ? 0 : null);
+    const [nowMs, setNowMs] = useState(() => Date.now());
+    const [showConfetti, setShowConfetti] = useState(false);
+    const [committingPlayerId, setCommittingPlayerId] = useState(null);
+
+    const effectiveSelectedTeamIndex = (
+        selectedTeamIndex !== null && selectedTeamIndex < teams.length
+            ? selectedTeamIndex
+            : (teams.length > 0 ? 0 : null)
+    );
+    const isCommitting = Boolean(currentPlayer?.id && committingPlayerId === currentPlayer.id);
+
+    // Mid-auction quick player registration drawer
+    const [showAddPlayer, setShowAddPlayer] = useState(false);
+    const [newPlayerName, setNewPlayerName] = useState('');
+    const [newPlayerBasePrice, setNewPlayerBasePrice] = useState(String(config.basePrice || 100));
+    const [openedTeamId, setOpenedTeamId] = useState(null);
 
     // Career stats from eligible matches
     const [allMatches, setAllMatches] = useState([]);
@@ -33,11 +58,6 @@ export const AuctionLive = ({ auction, onUpdate, onUndo, onFinish }) => {
     const soldTimeoutRef = useRef(null);
     const confettiTimeoutRef = useRef(null);
     const isCommittingRef = useRef(false);
-    const timerDurationRef = useRef(timerDuration);
-
-    useEffect(() => {
-        timerDurationRef.current = timerDuration;
-    }, [timerDuration]);
 
     // Load eligible matches once for accurate career stats on registered players
     useEffect(() => {
@@ -75,33 +95,49 @@ export const AuctionLive = ({ auction, onUpdate, onUndo, onFinish }) => {
         };
     }, []);
 
-    // Reset per-player local bidding & timer state when active player changes (including Undo/Nav)
-    useEffect(() => {
-        const nextBase = Number(players[currentPlayerIndex]?.basePrice ?? config.basePrice ?? 0) || 0;
-        setCurrentBid(nextBase);
-        setHighestBidderIndex(null);
-        setSelectedTeamIndex(teams.length > 0 ? 0 : null);
-        setBidStack([]);
-        setIsCommitting(false);
-        isCommittingRef.current = false;
-        setTimerRunning(false);
-        setSecondsLeft(timerDurationRef.current);
-    }, [currentPlayerIndex, currentPlayer?.id, config.basePrice, teams.length, players]);
+    const secondsLeft = computeSecondsLeft(liveState, nowMs);
 
-    // Client-side countdown interval (expiry never auto-sells)
+    // Synchronized countdown ticker derived from liveState.timerEndsAt
     useEffect(() => {
-        if (!timerRunning) return undefined;
+        if (!liveState.timerRunning || !liveState.timerEndsAt) return undefined;
+
         const interval = setInterval(() => {
-            setSecondsLeft((prev) => {
-                if (prev <= 1) {
-                    setTimerRunning(false);
-                    return 0;
-                }
-                return prev - 1;
-            });
-        }, 1000);
+            const tickNow = Date.now();
+            setNowMs(tickNow);
+            if (computeSecondsLeft(liveState, tickNow) <= 0) {
+                clearInterval(interval);
+                onUpdate({
+                    ...auction,
+                    liveState: buildNextLiveState(liveState, {
+                        timerRunning: false,
+                        timerEndsAt: null,
+                        pausedSecondsLeft: 0
+                    })
+                });
+            }
+        }, 500);
         return () => clearInterval(interval);
-    }, [timerRunning]);
+    }, [liveState, auction, onUpdate]);
+
+    const pushLiveState = (patch) => {
+        onUpdate({
+            ...auction,
+            liveState: buildNextLiveState(liveState, patch)
+        });
+    };
+
+    const handleCopyText = async (text, label) => {
+        try {
+            if (navigator?.clipboard?.writeText) {
+                await navigator.clipboard.writeText(text);
+                showToast(`${label} copied!`, 'success');
+                return;
+            }
+        } catch {
+            // Fall through to prompt
+        }
+        window.prompt(`Copy ${label}:`, text);
+    };
 
     const playerStats = useMemo(() => {
         if (!currentPlayer) return { matches: 0, runs: 0, wickets: 0 };
@@ -148,6 +184,57 @@ export const AuctionLive = ({ auction, onUpdate, onUndo, onFinish }) => {
         setSelectedTeamIndex(teamIndex);
     };
 
+    const handleToggleBidding = () => {
+        if (isCommitting || isAlreadySold) return;
+        const nextOpen = !biddingOpen;
+        if (nextOpen && !timerRunning) {
+            const startFrom = secondsLeft > 0 ? secondsLeft : timerDuration;
+            pushLiveState({
+                biddingOpen: true,
+                ...startLiveCountdownPatch(startFrom)
+            });
+            showToast('Bidding is now OPEN for Team Owners!', 'success');
+        } else {
+            pushLiveState({
+                biddingOpen: nextOpen,
+                timerRunning: false,
+                timerEndsAt: null,
+                pausedSecondsLeft: secondsLeft
+            });
+            showToast(nextOpen ? 'Bidding resumed.' : 'Bidding paused.', 'info');
+        }
+    };
+
+    const handleSelectTimerPreset = (preset) => {
+        pushLiveState({
+            timerDuration: preset,
+            timerRunning: false,
+            timerEndsAt: null,
+            pausedSecondsLeft: preset
+        });
+    };
+
+    const handleToggleTimer = () => {
+        if (isAlreadySold) return;
+        if (timerRunning) {
+            pushLiveState({
+                timerRunning: false,
+                timerEndsAt: null,
+                pausedSecondsLeft: secondsLeft
+            });
+        } else if (secondsLeft > 0) {
+            pushLiveState(startLiveCountdownPatch(secondsLeft));
+        }
+    };
+
+    const handleResetTimer = () => {
+        pushLiveState({
+            timerRunning: false,
+            timerEndsAt: null,
+            pausedSecondsLeft: timerDuration
+        });
+    };
+
     const handleBid = (teamIndex, amount, { atBasePrice = false } = {}) => {
         if (isCommitting || isAlreadySold) return;
         const team = teams[teamIndex];
@@ -168,42 +255,73 @@ export const AuctionLive = ({ auction, onUpdate, onUndo, onFinish }) => {
             return;
         }
 
-        setBidStack((prev) => [
-            ...prev,
-            {
-                bidderIndex: highestBidderIndex,
-                selectedTeamIndex,
-                bidAmount: currentBid,
-                resultingBid: newBid,
-                teamName: team.name,
-                delta: atBasePrice ? playerBasePrice : amount
-            }
-        ]);
+        const bidEntry = buildFloorBidEntry({
+            highestBidderIndex,
+            selectedTeamIndex: effectiveSelectedTeamIndex,
+            team,
+            currentBid,
+            newBid,
+            delta: atBasePrice ? playerBasePrice : amount
+        });
 
-        setCurrentBid(newBid);
-        setHighestBidderIndex(teamIndex);
         setSelectedTeamIndex(teamIndex);
+        pushLiveState({
+            biddingOpen: true,
+            currentBid: newBid,
+            highestBidderIndex: teamIndex,
+            highestBidderTeamId: team.id,
+            highestBidderTeamName: team.name,
+            bidStack: [...bidStack, bidEntry].slice(-40)
+        });
     };
 
     const handleUndoBid = () => {
         if (isCommitting || bidStack.length === 0) return;
         const newStack = [...bidStack];
         const lastBid = newStack.pop();
+        const prevTeam = lastBid.bidderIndex !== null && lastBid.bidderIndex !== undefined
+            ? teams[lastBid.bidderIndex]
+            : null;
 
-        setCurrentBid(lastBid.bidAmount);
-        setHighestBidderIndex(lastBid.bidderIndex);
         if (lastBid.selectedTeamIndex !== undefined && lastBid.selectedTeamIndex !== null) {
             setSelectedTeamIndex(lastBid.selectedTeamIndex);
         }
-        setBidStack(newStack);
+
+        pushLiveState({
+            currentBid: lastBid.bidAmount,
+            highestBidderIndex: lastBid.bidderIndex ?? null,
+            highestBidderTeamId: prevTeam?.id || null,
+            highestBidderTeamName: prevTeam?.name || null,
+            bidStack: newStack
+        });
     };
 
     const buildHistorySnapshot = () => {
-        const { history: _ignored, ...snapshot } = auction;
+        const { history: _ignored, liveState: _ignoredLive, ...snapshot } = auction;
         return [...(auction.history || []), snapshot];
     };
 
-    const handleSold = () => {
+    const buildResetLiveStateForIndex = (targetIdx, targetPlayers = players) => {
+        const nextPlayer = targetPlayers[targetIdx] || null;
+        const nextBase = Number(nextPlayer?.basePrice ?? config.basePrice ?? 0) || 0;
+        return {
+            playerIndex: targetIdx,
+            playerId: nextPlayer?.id || null,
+            currentBid: nextBase,
+            highestBidderIndex: null,
+            highestBidderTeamId: null,
+            highestBidderTeamName: null,
+            bidStack: [],
+            biddingOpen: false,
+            timerDuration,
+            timerRunning: false,
+            timerEndsAt: null,
+            pausedSecondsLeft: timerDuration,
+            updatedAt: Date.now()
+        };
+    };
+
+    const handleSold = async () => {
         if (isCommittingRef.current || isAlreadySold) return;
         if (highestBidderIndex === null) {
             showToast("No bids yet! Place a bid or mark 'Unsold'.", 'warning');
@@ -217,54 +335,40 @@ export const AuctionLive = ({ auction, onUpdate, onUndo, onFinish }) => {
         }
 
         isCommittingRef.current = true;
-        setIsCommitting(true);
-        setTimerRunning(false);
-        setShowConfetti(true);
-        confettiTimeoutRef.current = setTimeout(() => setShowConfetti(false), 2600);
+        setCommittingPlayerId(currentPlayer?.id || '__committing__');
 
-        const updatedTeams = teams.map((t, idx) => (
-            idx === highestBidderIndex
-                ? {
-                    ...t,
-                    purse: t.purse - currentBid,
-                    players: [...(t.players || []), { id: currentPlayer.id, name: currentPlayer.name, price: currentBid }]
+        try {
+            const result = await commitOrganizerSale(auction, {
+                playerId: currentPlayer?.id,
+                timerDuration
+            });
+            setShowConfetti(true);
+            confettiTimeoutRef.current = setTimeout(() => setShowConfetti(false), 2600);
+
+            if (result.isFinished) {
+                if (onSaleCommitted) {
+                    onSaleCommitted(result.auction, result);
+                } else {
+                    onFinish(result.auction);
                 }
-                : t
-        ));
-
-        const updatedPlayers = [...players];
-        updatedPlayers[currentPlayerIndex] = {
-            ...currentPlayer,
-            status: 'SOLD',
-            bid: currentBid,
-            soldTo: winningTeam.name,
-            soldToTeamId: winningTeam.id || null
-        };
-
-        const nextIndex = currentPlayerIndex + 1;
-        const newAuction = {
-            ...auction,
-            teams: updatedTeams,
-            players: updatedPlayers,
-            currentPlayerIndex: nextIndex,
-            history: buildHistorySnapshot()
-        };
-
-        soldTimeoutRef.current = setTimeout(() => {
-            if (nextIndex >= players.length) {
-                onFinish(newAuction);
+            } else if (onSaleCommitted) {
+                onSaleCommitted(result.auction, result);
             } else {
-                onUpdate(newAuction);
+                onUpdate(result.auction);
             }
-        }, 700);
+        } catch (err) {
+            showToast(err?.message || 'Could not finalize sale.', 'warning');
+        } finally {
+            isCommittingRef.current = false;
+            setCommittingPlayerId(null);
+        }
     };
 
     const handleUnsold = () => {
         if (isCommittingRef.current || isAlreadySold) return;
 
         isCommittingRef.current = true;
-        setIsCommitting(true);
-        setTimerRunning(false);
+        setCommittingPlayerId(currentPlayer?.id || '__committing__');
 
         const updatedPlayers = [...players];
         updatedPlayers[currentPlayerIndex] = {
@@ -279,9 +383,12 @@ export const AuctionLive = ({ auction, onUpdate, onUndo, onFinish }) => {
             ...auction,
             players: updatedPlayers,
             currentPlayerIndex: nextIndex,
+            liveState: buildResetLiveStateForIndex(nextIndex, updatedPlayers),
             history: buildHistorySnapshot()
         };
 
+        isCommittingRef.current = false;
+        setCommittingPlayerId(null);
         if (nextIndex >= players.length) {
             onFinish(newAuction);
         } else {
@@ -298,8 +405,51 @@ export const AuctionLive = ({ auction, onUpdate, onUndo, onFinish }) => {
         }
         onUpdate({
             ...auction,
-            currentPlayerIndex: targetIndex
+            currentPlayerIndex: targetIndex,
+            liveState: buildResetLiveStateForIndex(targetIndex)
         });
+    };
+
+    const handleRegisterMidAuctionPlayer = async (e) => {
+        e.preventDefault();
+        const trimmedName = newPlayerName.trim();
+        if (!trimmedName) {
+            showToast('Enter a player name.', 'warning');
+            return;
+        }
+        const parsedBase = Math.max(0, Math.round(Number(newPlayerBasePrice) || 0));
+        const newId = generateId();
+        const playerRecord = {
+            id: newId,
+            name: trimmedName,
+            ownerUid: null,
+            createdAt: Date.now(),
+            stats: {
+                batting: { innings: 0, runs: 0, balls: 0, fours: 0, sixes: 0, notOuts: 0 },
+                bowling: { innings: 0, wickets: 0, runsConceded: 0, ballsBowled: 0, maidens: 0 }
+            },
+            badges: []
+        };
+        await playersDB.save(playerRecord).catch(() => null);
+
+        const nextPlayer = {
+            id: newId,
+            name: trimmedName,
+            isRegistered: false,
+            basePrice: parsedBase,
+            isCustomPrice: true,
+            status: 'UNSOLD',
+            bid: 0,
+            soldTo: null
+        };
+
+        onUpdate({
+            ...auction,
+            players: [...players, nextPlayer]
+        });
+        setNewPlayerName('');
+        setShowAddPlayer(false);
+        showToast(`${trimmedName} added to the auction pool!`, 'success');
     };
 
     const getPurseStyle = (purse) => {
@@ -330,21 +480,18 @@ export const AuctionLive = ({ auction, onUpdate, onUndo, onFinish }) => {
         || currentPlayer.imageUrl
         || null;
 
-    const statusBadgeClass = isAlreadySold
-        ? 'sold'
-        : currentPlayerIndex > 0 && currentPlayer.status === 'UNSOLD' && currentPlayer.bid === 0 && !isAlreadySold
-            ? 'live'
-            : 'live';
-
+    const statusBadgeClass = isAlreadySold ? 'sold' : 'live';
     const statusBadgeLabel = isAlreadySold
         ? `SOLD • ₹${currentPlayer.bid}`
-        : 'ON THE BLOCK';
+        : biddingOpen
+            ? 'BIDDING OPEN'
+            : 'WAITING TO START';
 
     const progressPct = players.length > 0
         ? Math.min(100, Math.round(((currentPlayerIndex + 1) / players.length) * 100))
         : 0;
 
-    const selectedTeam = selectedTeamIndex !== null ? teams[selectedTeamIndex] : null;
+    const selectedTeam = effectiveSelectedTeamIndex !== null ? teams[effectiveSelectedTeamIndex] : null;
     const highestTeam = highestBidderIndex !== null ? teams[highestBidderIndex] : null;
     const lastHistory = Array.isArray(auction.history) && auction.history.length > 0
         ? auction.history[auction.history.length - 1]
@@ -357,9 +504,79 @@ export const AuctionLive = ({ auction, onUpdate, onUndo, onFinish }) => {
         currentPlayerIndex === lastHistory.currentPlayerIndex
     );
 
+    const ownerShareUrl = buildShareUrl(auction.id, 'owner');
+    const viewerShareUrl = buildShareUrl(auction.id, 'viewer');
+
     return (
         <div className="auction-live-wrap">
             {showConfetti && <div className="confetti-container">SOLD!</div>}
+
+            {/* Organizer Room & Share Bar */}
+            <Card className="auction-room-bar">
+                <div className="auction-room-bar-top">
+                    <div className="auction-room-code-group">
+                        <span className="auction-role-tag organizer">ORGANIZER / ADMIN</span>
+                        {auction.roomCode && (
+                            <button
+                                type="button"
+                                className="auction-room-code-pill"
+                                onClick={() => handleCopyText(auction.roomCode, 'Room Code')}
+                                title="Click to copy Room Code"
+                            >
+                                Room: <strong>{auction.roomCode}</strong> ⧉
+                            </button>
+                        )}
+                        <span className={`auction-sync-pill ${syncInfo?.cloudSynced ? 'cloud' : 'local'}`}>
+                            {syncInfo?.cloudSynced ? 'Cloud Live' : 'Local Multi-Tab Live'}
+                        </span>
+                    </div>
+
+                    <div className="auction-room-share-actions">
+                        <button
+                            type="button"
+                            className="auction-mini-btn"
+                            onClick={() => handleCopyText(ownerShareUrl, 'Team Owner Link')}
+                        >
+                            Share Team Owner Link
+                        </button>
+                        <button
+                            type="button"
+                            className="auction-mini-btn"
+                            onClick={() => handleCopyText(viewerShareUrl, 'Public Viewer Link')}
+                        >
+                            Share Viewer Link
+                        </button>
+                        <button
+                            type="button"
+                            className="auction-mini-btn"
+                            onClick={() => setShowAddPlayer((prev) => !prev)}
+                        >
+                            {showAddPlayer ? 'Close' : '+ Register Player'}
+                        </button>
+                    </div>
+                </div>
+
+                {showAddPlayer && (
+                    <form onSubmit={handleRegisterMidAuctionPlayer} className="auction-quick-register-form">
+                        <Input
+                            label="Player Name"
+                            placeholder="e.g. Rohit Sharma"
+                            value={newPlayerName}
+                            onChange={(e) => setNewPlayerName(e.target.value)}
+                        />
+                        <Input
+                            label="Base Price (₹)"
+                            type="number"
+                            min="0"
+                            value={newPlayerBasePrice}
+                            onChange={(e) => setNewPlayerBasePrice(e.target.value)}
+                        />
+                        <Button type="submit" style={{ alignSelf: 'flex-end' }}>
+                            Add to Pool
+                        </Button>
+                    </form>
+                )}
+            </Card>
 
             {/* Progress & Counts Header */}
             <Card className="auction-progress-card">
@@ -446,7 +663,7 @@ export const AuctionLive = ({ auction, onUpdate, onUndo, onFinish }) => {
                 </div>
             )}
 
-            {/* Highest Bid & Optional Timer */}
+            {/* Highest Bid & Synchronized Timer */}
             <div className="auction-bid-timer-grid">
                 <Card className="auction-bid-banner">
                     <div className="auction-bid-label">
@@ -467,7 +684,7 @@ export const AuctionLive = ({ auction, onUpdate, onUndo, onFinish }) => {
                             </>
                         ) : (
                             <span style={{ color: 'var(--text-secondary)', fontWeight: 600 }}>
-                                No bids placed yet
+                                {biddingOpen ? 'Bidding open — awaiting first bid' : 'Click "Start Bidding" below'}
                             </span>
                         )}
                     </div>
@@ -483,11 +700,7 @@ export const AuctionLive = ({ auction, onUpdate, onUndo, onFinish }) => {
                                     type="button"
                                     className={`auction-mini-btn ${timerDuration === preset ? 'active' : ''}`}
                                     style={{ minHeight: '26px', padding: '0.15rem 0.45rem', fontSize: '0.7rem' }}
-                                    onClick={() => {
-                                        setTimerRunning(false);
-                                        setTimerDuration(preset);
-                                        setSecondsLeft(preset);
-                                    }}
+                                    onClick={() => handleSelectTimerPreset(preset)}
                                 >
                                     {preset}s
                                 </button>
@@ -502,19 +715,24 @@ export const AuctionLive = ({ auction, onUpdate, onUndo, onFinish }) => {
                     <div className="auction-timer-controls">
                         <button
                             type="button"
-                            className="auction-mini-btn"
-                            onClick={() => setTimerRunning((prev) => !prev)}
-                            disabled={secondsLeft === 0 || isAlreadySold}
+                            className={`auction-mini-btn ${biddingOpen ? 'active' : ''}`}
+                            onClick={handleToggleBidding}
+                            disabled={isCommitting || isAlreadySold}
                         >
-                            {timerRunning ? 'Pause' : 'Start'}
+                            {biddingOpen ? 'Pause Bidding' : 'Start Bidding'}
                         </button>
                         <button
                             type="button"
                             className="auction-mini-btn"
-                            onClick={() => {
-                                setTimerRunning(false);
-                                setSecondsLeft(timerDuration);
-                            }}
+                            onClick={handleToggleTimer}
+                            disabled={secondsLeft === 0 || isAlreadySold}
+                        >
+                            {timerRunning ? 'Pause Timer' : 'Start Timer'}
+                        </button>
+                        <button
+                            type="button"
+                            className="auction-mini-btn"
+                            onClick={handleResetTimer}
                         >
                             Reset
                         </button>
@@ -522,11 +740,11 @@ export const AuctionLive = ({ auction, onUpdate, onUndo, onFinish }) => {
                 </Card>
             </div>
 
-            {/* Selected Team Increment Controls */}
+            {/* Organizer Floor Bidding & Live Bid Feed */}
             <Card className="auction-increment-card">
                 <div className="auction-increment-header">
                     <span className="auction-bid-label">
-                        Raise Bid {selectedTeam ? `for ${selectedTeam.name} (Purse: ₹${selectedTeam.purse})` : '— Select a team below'}
+                        Floor Bid {selectedTeam ? `for ${selectedTeam.name} (Purse: ₹${selectedTeam.purse})` : '— Select a team below'}
                     </span>
                     {bidStack.length > 0 && (
                         <button
@@ -546,7 +764,7 @@ export const AuctionLive = ({ auction, onUpdate, onUndo, onFinish }) => {
                             type="button"
                             className="auction-inc-btn"
                             disabled={isCommitting || isAlreadySold || !selectedTeam || selectedTeam.purse < playerBasePrice}
-                            onClick={() => handleBid(selectedTeamIndex, 0, { atBasePrice: true })}
+                            onClick={() => handleBid(effectiveSelectedTeamIndex, 0, { atBasePrice: true })}
                         >
                             Base ₹{playerBasePrice}
                         </button>
@@ -557,7 +775,7 @@ export const AuctionLive = ({ auction, onUpdate, onUndo, onFinish }) => {
                             type="button"
                             className="auction-inc-btn"
                             disabled={isCommitting || isAlreadySold || !selectedTeam || selectedTeam.purse < currentBid + inc}
-                            onClick={() => handleBid(selectedTeamIndex, inc)}
+                            onClick={() => handleBid(effectiveSelectedTeamIndex, inc)}
                         >
                             +{inc}
                         </button>
@@ -571,8 +789,8 @@ export const AuctionLive = ({ auction, onUpdate, onUndo, onFinish }) => {
                             No bids yet for {currentPlayer.name}.
                         </span>
                     ) : (
-                        bidStack.slice(-6).map((entry, i) => (
-                            <span key={i} className="auction-bid-chip">
+                        bidStack.slice(-8).map((entry, i) => (
+                            <span key={entry.id || i} className="auction-bid-chip">
                                 {entry.teamName} → ₹{entry.resultingBid ?? (entry.delta === 0 ? currentBid : entry.bidAmount + entry.delta)}
                             </span>
                         ))
@@ -583,7 +801,7 @@ export const AuctionLive = ({ auction, onUpdate, onUndo, onFinish }) => {
             {/* Participating Teams & Purses */}
             <div className="auction-teams-grid">
                 {teams.map((team, idx) => {
-                    const isSelected = selectedTeamIndex === idx;
+                    const isSelected = effectiveSelectedTeamIndex === idx;
                     const isHighest = highestBidderIndex === idx;
                     return (
                         <Card
@@ -607,7 +825,20 @@ export const AuctionLive = ({ auction, onUpdate, onUndo, onFinish }) => {
                                         </div>
                                     </div>
                                 </div>
-                                {isHighest && <span className="auction-leading-tag">LEADING</span>}
+                                <div style={{ display: 'flex', alignItems: 'center', gap: '0.35rem', flexShrink: 0 }}>
+                                    {isHighest && <span className="auction-leading-tag">LEADING</span>}
+                                    <button
+                                        type="button"
+                                        className="auction-mini-btn"
+                                        style={{ minHeight: '26px', padding: '0.15rem 0.5rem', fontSize: '0.7rem' }}
+                                        onClick={(e) => {
+                                            e.stopPropagation();
+                                            setOpenedTeamId(team.id);
+                                        }}
+                                    >
+                                        View
+                                    </button>
+                                </div>
                             </div>
 
                             <div className="auction-team-quick-bids" onClick={(e) => e.stopPropagation()}>
@@ -681,6 +912,16 @@ export const AuctionLive = ({ auction, onUpdate, onUndo, onFinish }) => {
                     </button>
                 </div>
             </Card>
+
+            {openedTeamId && (
+                <AuctionTeamDetailModal
+                    team={teams.find((t) => t.id === openedTeamId) || null}
+                    auction={auction}
+                    allMatches={allMatches}
+                    isLeading={highestTeam?.id === openedTeamId}
+                    onClose={() => setOpenedTeamId(null)}
+                />
+            )}
 
             <style>{`
                 .confetti-container {

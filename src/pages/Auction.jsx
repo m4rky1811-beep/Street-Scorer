@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
 import { auth } from '../firebase';
 import { auctionsDB, playersDB, teamsDB, tournamentsDB } from '../utils/db';
 import {
@@ -7,39 +7,162 @@ import {
     syncTeam,
     syncTournament
 } from '../utils/syncService';
+import {
+    createInitialLiveState,
+    findAuctionByRoomCodeOrId,
+    generateRoomCode,
+    hydrateAuctionRoom,
+    publishAuctionRoom,
+    subscribeToAuctionRoom
+} from '../utils/auctionRoomService';
 import { splitTeamsIntoGroups } from '../utils/tournamentUtils';
-import { Button, Card, ConfirmDialog } from '../components/Common';
+import { Button, ConfirmDialog } from '../components/Common';
 import { useToast } from '../components/Feedback';
+import { AuctionRoleHub } from '../components/Auction/AuctionRoleHub';
 import { AuctionSetup } from '../components/Auction/AuctionSetup';
 import { AuctionLive } from '../components/Auction/AuctionLive';
 import { AuctionResults } from '../components/Auction/AuctionResults';
+import { AuctionTeamOwner } from '../components/Auction/AuctionTeamOwner';
+import { AuctionPublicViewer } from '../components/Auction/AuctionPublicViewer';
 
-export const Auction = ({ onHome, onOpenTournament }) => {
+export const Auction = ({
+    initialAuctionId = null,
+    initialRole = null,
+    onHome,
+    onOpenTournament,
+    onRequireSignIn = null
+}) => {
+    const [activeRole, setActiveRole] = useState(() => {
+        if (initialAuctionId && (initialRole === 'owner' || initialRole === 'viewer')) {
+            return initialRole;
+        }
+        return null;
+    });
     const [auction, setAuction] = useState(null);
+    const [joinedAuction, setJoinedAuction] = useState(null);
     const [loading, setLoading] = useState(true);
+    const [deepLinkError, setDeepLinkError] = useState('');
+    const [syncInfo, setSyncInfo] = useState(null);
     const [resetConfirmOpen, setResetConfirmOpen] = useState(false);
     const [isResetting, setIsResetting] = useState(false);
     const { showToast } = useToast();
 
+    // Load Organizer's local auction and handle deep links (?auctionId=...&role=...)
     useEffect(() => {
-        const loadAuction = async () => {
-            const saved = await auctionsDB.get();
-            if (saved) {
-                setAuction(saved);
+        let active = true;
+        const init = async () => {
+            try {
+                const saved = await auctionsDB.get().catch(() => null);
+                if (active && saved) {
+                    setAuction(saved);
+                }
+
+                if (initialAuctionId && (initialRole === 'owner' || initialRole === 'viewer')) {
+                    const found = await findAuctionByRoomCodeOrId(initialAuctionId);
+                    if (active) {
+                        if (found) {
+                            setJoinedAuction(found);
+                            setActiveRole(initialRole);
+                            setDeepLinkError('');
+                        } else {
+                            setDeepLinkError('Auction room not found or no longer active.');
+                            setActiveRole(null);
+                        }
+                    }
+                }
+            } finally {
+                if (active) setLoading(false);
             }
-            setLoading(false);
         };
-        loadAuction();
+        init();
+        return () => { active = false; };
+    }, [initialAuctionId, initialRole]);
+
+    // Subscribe to live room updates for Team Owner / Public Viewer
+    const joinedAuctionId = (activeRole === 'owner' || activeRole === 'viewer') ? joinedAuction?.id : null;
+    useEffect(() => {
+        if (!joinedAuctionId) return undefined;
+        return subscribeToAuctionRoom(
+            joinedAuctionId,
+            (nextAuction) => {
+                setJoinedAuction(nextAuction);
+            },
+            (err) => {
+                console.warn('[Auction] Room subscription warning:', err?.message || err);
+            }
+        );
+    }, [joinedAuctionId]);
+
+    // Subscribe to incoming Team Owner bids & squad updates when Organizer is LIVE
+    const organizerLiveId = activeRole === 'organizer' && auction?.status === 'LIVE' ? auction?.id : null;
+    useEffect(() => {
+        if (!organizerLiveId) return undefined;
+        return subscribeToAuctionRoom(organizerLiveId, (nextAuction) => {
+            setAuction((prev) => {
+                if (!prev || prev.id !== nextAuction.id) return prev;
+                if ((nextAuction.updatedAt || 0) <= (prev.updatedAt || 0)) return prev;
+                const merged = hydrateAuctionRoom({
+                    ...prev,
+                    claimedOwners: nextAuction.claimedOwners || prev.claimedOwners,
+                    teamSquads: nextAuction.teamSquads || prev.teamSquads,
+                    liveState: nextAuction.liveState || prev.liveState,
+                    updatedAt: nextAuction.updatedAt
+                });
+                auctionsDB.save(merged).catch(() => null);
+                return merged;
+            });
+        });
+    }, [organizerLiveId]);
+
+    const saveAuction = useCallback(async (newAuction) => {
+        setAuction(newAuction);
+        if (newAuction?.status === 'DRAFT') {
+            await auctionsDB.save(newAuction);
+            return;
+        }
+        const result = await publishAuctionRoom(newAuction, { saveToLocalOrganizerDB: true });
+        setAuction(result.auction);
+        setSyncInfo({ cloudSynced: result.cloudSynced, cloudError: result.cloudError || null });
     }, []);
 
-    const saveAuction = async (newAuction) => {
-        setAuction(newAuction);
-        await auctionsDB.save(newAuction);
+    // Ensure legacy single-device 'current-auction' gets a unique room ID & code when Organizer opens it
+    const handleEnterOrganizer = async () => {
+        if (auction && auction.status !== 'DRAFT' && (!auction.roomCode || auction.id === 'current-auction')) {
+            const { generateId } = await import('../utils/utils');
+            const upgraded = {
+                ...auction,
+                id: auction.id === 'current-auction' ? `auction-${generateId()}` : auction.id,
+                roomCode: auction.roomCode || generateRoomCode(),
+                isPublic: true,
+                ownerUid: auction.ownerUid || auth.currentUser?.uid || null,
+                liveState: createInitialLiveState(auction)
+            };
+            await saveAuction(upgraded);
+        } else if (auction && auction.status !== 'DRAFT') {
+            await saveAuction(auction);
+        }
+        setActiveRole('organizer');
+    };
+
+    const handleJoinAsRole = (targetAuction, role) => {
+        setJoinedAuction(targetAuction);
+        setActiveRole(role);
+    };
+
+    const handleBackToRoles = () => {
+        setActiveRole(null);
+        setJoinedAuction(null);
+        setDeepLinkError('');
+        if (typeof window !== 'undefined' && window.location.search.includes('auctionId=')) {
+            const cleanUrl = new URL(window.location.href);
+            cleanUrl.searchParams.delete('auctionId');
+            cleanUrl.searchParams.delete('role');
+            window.history.replaceState({}, '', cleanUrl.toString());
+        }
     };
 
     const handleSetupComplete = async (setupData) => {
         const { generateId } = await import('../utils/utils');
-        const { playersDB } = await import('../utils/db');
 
         const auctionPlayers = [];
         for (const entry of setupData.players) {
@@ -49,7 +172,6 @@ export const Auction = ({ onHome, onOpenTournament }) => {
             if (!trimmedName) continue;
 
             if (isObjectEntry && entry.id) {
-                // Canonical registered (or pre-existing) player: preserve ID without duplicating playersDB
                 const resolvedBase = Number(entry.basePrice);
                 auctionPlayers.push({
                     id: entry.id,
@@ -94,14 +216,17 @@ export const Auction = ({ onHome, onOpenTournament }) => {
             || (setupData.tournamentName ? `${setupData.tournamentName} Auction` : 'Player Auction');
 
         const newAuction = {
-            id: 'current-auction',
+            id: `auction-${generateId()}`,
+            roomCode: generateRoomCode(),
+            isPublic: true,
+            ownerUid: auth.currentUser?.uid || null,
             name: resolvedAuctionName,
             mode: setupData.mode || 'independent',
             tournamentId: setupData.tournamentId || null,
             tournamentName: setupData.tournamentName || null,
             ...(setupData.tournamentMeta ? { tournamentMeta: setupData.tournamentMeta } : {}),
             status: 'LIVE',
-            teams: setupData.teams.map(teamEntry => {
+            teams: setupData.teams.map((teamEntry) => {
                 const isTeamObj = Boolean(teamEntry && typeof teamEntry === 'object');
                 const customPurse = isTeamObj && Number(teamEntry.purse) > 0
                     ? Number(teamEntry.purse)
@@ -111,7 +236,9 @@ export const Auction = ({ onHome, onOpenTournament }) => {
                     name: String(isTeamObj ? teamEntry.name : teamEntry).trim(),
                     ...(isTeamObj && teamEntry.logoUrl ? { logoUrl: teamEntry.logoUrl } : {}),
                     ...(isTeamObj && teamEntry.color ? { color: teamEntry.color } : {}),
+                    ...(isTeamObj && teamEntry.ownerPin ? { ownerPin: String(teamEntry.ownerPin).trim() } : {}),
                     purse: customPurse,
+                    initialPurse: customPurse,
                     players: []
                 };
             }),
@@ -124,6 +251,7 @@ export const Auction = ({ onHome, onOpenTournament }) => {
             },
             history: []
         };
+        newAuction.liveState = createInitialLiveState(newAuction);
         await saveAuction(newAuction);
     };
 
@@ -156,9 +284,9 @@ export const Auction = ({ onHome, onOpenTournament }) => {
         setAuction(null);
     };
 
-    const handleAuctionUpdate = (updatedAuction) => {
+    const handleAuctionUpdate = useCallback((updatedAuction) => {
         saveAuction(updatedAuction);
-    };
+    }, [saveAuction]);
 
     const handleUndoPlayer = () => {
         if (auction?.convertedTournamentId) {
@@ -170,10 +298,12 @@ export const Auction = ({ onHome, onOpenTournament }) => {
         const newHistory = [...auction.history];
         const lastState = newHistory.pop();
 
-        saveAuction({
+        const restored = {
             ...lastState,
             history: newHistory
-        });
+        };
+        restored.liveState = createInitialLiveState({ ...restored, liveState: null });
+        saveAuction(restored);
     };
 
     const handleReAuction = (selectedIds = null) => {
@@ -182,14 +312,14 @@ export const Auction = ({ onHome, onOpenTournament }) => {
             return;
         }
         const soldPlayerIds = new Set();
-        (auction.teams || []).forEach(team => {
-            (team.players || []).forEach(p => {
+        (auction.teams || []).forEach((team) => {
+            (team.players || []).forEach((p) => {
                 if (p?.id) soldPlayerIds.add(p.id);
             });
         });
 
         const allUnsold = (auction.players || []).filter(
-            p => p && p.status !== 'SOLD' && !soldPlayerIds.has(p.id)
+            (p) => p && p.status !== 'SOLD' && !soldPlayerIds.has(p.id)
         );
 
         const targetIdSet = Array.isArray(selectedIds) && selectedIds.length > 0
@@ -197,7 +327,7 @@ export const Auction = ({ onHome, onOpenTournament }) => {
             : null;
 
         const selectedUnsold = targetIdSet
-            ? allUnsold.filter(p => targetIdSet.has(p.id))
+            ? allUnsold.filter((p) => targetIdSet.has(p.id))
             : allUnsold;
 
         if (selectedUnsold.length === 0) {
@@ -205,9 +335,9 @@ export const Auction = ({ onHome, onOpenTournament }) => {
             return;
         }
 
-        const selectedIdsSet = new Set(selectedUnsold.map(p => p.id));
-        const untouchedPlayers = (auction.players || []).filter(p => p && !selectedIdsSet.has(p.id));
-        const resetReAuctionPlayers = selectedUnsold.map(p => ({
+        const selectedIdsSet = new Set(selectedUnsold.map((p) => p.id));
+        const untouchedPlayers = (auction.players || []).filter((p) => p && !selectedIdsSet.has(p.id));
+        const resetReAuctionPlayers = selectedUnsold.map((p) => ({
             ...p,
             status: 'UNSOLD',
             bid: 0,
@@ -215,12 +345,16 @@ export const Auction = ({ onHome, onOpenTournament }) => {
             soldToTeamId: null
         }));
 
-        saveAuction({
+        const nextPlayers = [...untouchedPlayers, ...resetReAuctionPlayers];
+        const nextIndex = untouchedPlayers.length;
+        const updated = {
             ...auction,
             status: 'LIVE',
-            players: [...untouchedPlayers, ...resetReAuctionPlayers],
-            currentPlayerIndex: untouchedPlayers.length
-        });
+            players: nextPlayers,
+            currentPlayerIndex: nextIndex
+        };
+        updated.liveState = createInitialLiveState({ ...updated, liveState: null });
+        saveAuction(updated);
     };
 
     const handleOpenConvertedTournament = async () => {
@@ -240,7 +374,6 @@ export const Auction = ({ onHome, onOpenTournament }) => {
     const handleConvertToTournament = async (tourConfig) => {
         if (!auction || auction.mode !== 'new-tournament') return null;
 
-        // Idempotency: if already converted, open the existing tournament instead of creating a duplicate
         if (auction.convertedTournamentId) {
             await handleOpenConvertedTournament();
             return null;
@@ -250,7 +383,6 @@ export const Auction = ({ onHome, onOpenTournament }) => {
         const targetTournamentId = auction.pendingConversion?.tournamentId || `tour-${Date.now()}`;
         const pendingCreatedAt = auction.pendingConversion?.createdAt || new Date().toISOString();
 
-        // Persist pendingConversion first so retries reuse the exact same tournament ID
         let workingAuction = {
             ...auction,
             pendingConversion: {
@@ -266,15 +398,14 @@ export const Auction = ({ onHome, onOpenTournament }) => {
             playersDB.getAll().catch(() => [])
         ]);
 
-        const existingTeamsById = new Map((existingTeams || []).map(t => [t?.id, t]));
-        const auctionPlayersById = new Map((workingAuction.players || []).map(p => [p?.id, p]));
-        const localPlayersById = new Map((localPlayers || []).map(p => [p?.id, p]));
+        const existingTeamsById = new Map((existingTeams || []).map((t) => [t?.id, t]));
+        const auctionPlayersById = new Map((workingAuction.players || []).map((p) => [p?.id, p]));
+        const localPlayersById = new Map((localPlayers || []).map((p) => [p?.id, p]));
 
         const nowMs = Date.now();
         const convertedTeams = [];
         let allTeamsSyncedOnCloud = Boolean(currentUid);
 
-        // Step A: Create or update actual teamsDB records using the auction team IDs
         for (const aTeam of workingAuction.teams || []) {
             const existing = existingTeamsById.get(aTeam.id);
             const seenPlayerIds = new Set();
@@ -303,7 +434,7 @@ export const Auction = ({ onHome, onOpenTournament }) => {
                 color: aTeam.color || existing?.color || '#4f46e5',
                 ownerUid: existing?.ownerUid || currentUid || null,
                 players: rosterPlayers,
-                memberPlayerIds: rosterPlayers.map(p => p.id),
+                memberPlayerIds: rosterPlayers.map((p) => p.id),
                 playerNames,
                 memberUids: Array.from(new Set([
                     ...(Array.isArray(existing?.memberUids) ? existing.memberUids : []),
@@ -333,7 +464,6 @@ export const Auction = ({ onHome, onOpenTournament }) => {
             convertedTeams.push(teamRecord);
         }
 
-        // Step B: Build & validate the tournament record
         const formatChoice = tourConfig.format || 'LEAGUE';
         const isGroupLeague = formatChoice === 'LEAGUE_KNOCKOUT';
         const numGroups = Math.max(2, Number(tourConfig.numGroups) || 2);
@@ -369,7 +499,6 @@ export const Auction = ({ onHome, onOpenTournament }) => {
 
         await assertUniqueRegisteredTournamentPlayers(tournament, localPlayers);
 
-        // Step C: Sync & save tournament, then mark auction converted
         let tournamentSyncedOnCloud = false;
         if (currentUid) {
             try {
@@ -429,12 +558,92 @@ export const Auction = ({ onHome, onOpenTournament }) => {
 
     if (loading) return <div className="loading">Loading Auction...</div>;
 
+    // Role Selection Hub
+    if (!activeRole) {
+        return (
+            <div className="auction-page">
+                {deepLinkError && (
+                    <div className="auction-hub-error" style={{ maxWidth: '760px', margin: '0 auto 1rem' }}>
+                        {deepLinkError}
+                    </div>
+                )}
+                <AuctionRoleHub
+                    localOrganizerAuction={auction}
+                    onSelectOrganizer={handleEnterOrganizer}
+                    onJoinAuctionAsRole={handleJoinAsRole}
+                    onRequireSignIn={onRequireSignIn}
+                    onBack={onHome}
+                />
+            </div>
+        );
+    }
+
+    // Team Owner View
+    if (activeRole === 'owner' && joinedAuction) {
+        return (
+            <div className="auction-page">
+                <header style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1.25rem', gap: '0.75rem' }}>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '0.85rem' }}>
+                        <button
+                            type="button"
+                            onClick={handleBackToRoles}
+                            className="back-btn"
+                            style={{ background: 'none', border: 'none', color: 'var(--primary)', fontSize: '1.2rem', cursor: 'pointer' }}
+                            aria-label="Back to auction roles"
+                        >
+                            ←
+                        </button>
+                        <h2 style={{ margin: 0 }}>Team Owner Console</h2>
+                    </div>
+                    <Button variant="secondary" onClick={handleBackToRoles} style={{ padding: '0.45rem 0.9rem', fontSize: '0.8rem' }}>
+                        Roles
+                    </Button>
+                </header>
+                <AuctionTeamOwner
+                    auction={joinedAuction}
+                    onAuctionUpdated={setJoinedAuction}
+                    onRequireSignIn={onRequireSignIn}
+                    onBack={handleBackToRoles}
+                />
+            </div>
+        );
+    }
+
+    // Public Viewer View
+    if (activeRole === 'viewer' && joinedAuction) {
+        return (
+            <div className="auction-page">
+                <header style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1.25rem', gap: '0.75rem' }}>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '0.85rem' }}>
+                        <button
+                            type="button"
+                            onClick={onHome || handleBackToRoles}
+                            className="back-btn"
+                            style={{ background: 'none', border: 'none', color: 'var(--primary)', fontSize: '1.2rem', cursor: 'pointer' }}
+                            aria-label="Back"
+                        >
+                            ←
+                        </button>
+                        <h2 style={{ margin: 0 }}>Live Auction Viewer</h2>
+                    </div>
+                    <Button variant="secondary" onClick={handleBackToRoles} style={{ padding: '0.45rem 0.9rem', fontSize: '0.8rem' }}>
+                        Roles
+                    </Button>
+                </header>
+                <AuctionPublicViewer auction={joinedAuction} />
+            </div>
+        );
+    }
+
+    // Organizer / Admin Setup & Draft
     if (!auction || auction.status === 'DRAFT') {
         return (
             <div className="auction-page">
-                <header style={{ display: 'flex', alignItems: 'center', marginBottom: '1.5rem', gap: '1rem' }}>
-                    <button onClick={onHome} className="back-btn" style={{ background: 'none', border: 'none', color: 'var(--primary)', fontSize: '1.2rem', cursor: 'pointer' }}>←</button>
-                    <h2 style={{ margin: 0 }}>Auction Setup</h2>
+                <header style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '1.5rem', gap: '1rem' }}>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '1rem' }}>
+                        <button onClick={handleBackToRoles} className="back-btn" style={{ background: 'none', border: 'none', color: 'var(--primary)', fontSize: '1.2rem', cursor: 'pointer' }}>←</button>
+                        <h2 style={{ margin: 0 }}>Organizer • Auction Setup</h2>
+                    </div>
                 </header>
                 <AuctionSetup
                     initialDraft={auction?.status === 'DRAFT' ? auction : null}
@@ -446,29 +655,37 @@ export const Auction = ({ onHome, onOpenTournament }) => {
         );
     }
 
+    // Organizer / Admin Live & Results
     return (
         <div className="auction-page">
-            <header style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1.5rem' }}>
+            <header style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1.5rem', gap: '0.75rem', flexWrap: 'wrap' }}>
                 <div style={{ display: 'flex', alignItems: 'center', gap: '1rem' }}>
-                    {auction.status === 'RESULTS' && (
-                        <button onClick={onHome} className="back-btn" style={{ background: 'none', border: 'none', color: 'var(--primary)', fontSize: '1.2rem', cursor: 'pointer' }}>←</button>
-                    )}
+                    <button onClick={handleBackToRoles} className="back-btn" style={{ background: 'none', border: 'none', color: 'var(--primary)', fontSize: '1.2rem', cursor: 'pointer' }}>←</button>
                     <h2 style={{ margin: 0 }}>
                         {auction.status === 'LIVE' ? 'Live Auction' : 'Auction Results'}
                     </h2>
                 </div>
-                {auction.status === 'LIVE' && (
-                    <Button variant="secondary" onClick={handleReset} style={{ padding: '0.5rem 1rem', fontSize: '0.8rem' }}>Reset</Button>
-                )}
-                {auction.status === 'RESULTS' && (
-                    <Button onClick={onHome}>Done</Button>
-                )}
+                <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+                    {auction.status === 'LIVE' && (
+                        <Button variant="secondary" onClick={handleReset} style={{ padding: '0.5rem 1rem', fontSize: '0.8rem' }}>Reset</Button>
+                    )}
+                    {auction.status === 'RESULTS' && (
+                        <Button onClick={onHome}>Done</Button>
+                    )}
+                </div>
             </header>
 
             {auction.status === 'LIVE' ? (
                 <AuctionLive
                     auction={auction}
+                    syncInfo={syncInfo}
                     onUpdate={handleAuctionUpdate}
+                    onSaleCommitted={(soldAuction, info) => {
+                        setAuction(soldAuction);
+                        if (info) {
+                            setSyncInfo({ cloudSynced: Boolean(info.cloudSynced), cloudError: null });
+                        }
+                    }}
                     onUndo={handleUndoPlayer}
                     onFinish={(finalAuction = auction) => handleAuctionUpdate({ ...finalAuction, status: 'RESULTS' })}
                 />

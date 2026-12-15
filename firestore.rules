@@ -369,5 +369,45 @@ service cloud.firestore {
       allow delete: if isSignedIn()
         && resource.data.get('ownerUid', null) == request.auth.uid;
     }
+
+    // Live Auctions: public viewer read, organizer full control, claimed team owner live bidding & squad updates.
+    match /auctions/{auctionId} {
+      allow read: if resource.data.get('isPublic', true) == true
+        || isOwner(resource.data.get('ownerUid', null));
+      allow create: if isSignedIn()
+        && request.resource.data.get('ownerUid', null) == request.auth.uid;
+      allow update: if isSignedIn() && (
+        (
+          resource.data.get('ownerUid', null) == request.auth.uid
+          && request.resource.data.get('ownerUid', null) == resource.data.get('ownerUid', null)
+        )
+        || (
+          request.resource.data.diff(resource.data).affectedKeys().hasOnly(['claimedOwners', 'teamSquads', 'updatedAt'])
+          && request.resource.data.get('claimedOwners', {}).diff(resource.data.get('claimedOwners', {})).removedKeys().size() == 0
+          && request.resource.data.get('claimedOwners', {}).diff(resource.data.get('claimedOwners', {})).changedKeys().size() == 0
+          && request.resource.data.get('claimedOwners', {}).diff(resource.data.get('claimedOwners', {})).addedKeys().size() <= 1
+          && request.resource.data.get('teamSquads', {}).diff(resource.data.get('teamSquads', {})).removedKeys().size() == 0
+          && request.resource.data.get('teamSquads', {}).diff(resource.data.get('teamSquads', {})).affectedKeys().size() <= 1
+          && request.auth.uid in request.resource.data.get('claimedOwners', {}).values()
+        )
+        || (
+          resource.data.get('status', '') == 'LIVE'
+          && resource.data.get('liveState', {}).get('biddingOpen', false) == true
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['liveState', 'updatedAt'])
+          && request.resource.data.liveState.get('highestBidderTeamId', null) != null
+          && resource.data.get('claimedOwners', {}).get(request.resource.data.liveState.highestBidderTeamId, null) == request.auth.uid
+          && request.resource.data.liveState.get('biddingOpen', false) == true
+          && request.resource.data.liveState.get('playerIndex', -1) == resource.data.get('liveState', {}).get('playerIndex', -2)
+          && request.resource.data.liveState.get('currentBid', 0) >= resource.data.get('liveState', {}).get('currentBid', 0)
+        )
+        || (
+          request.resource.data.diff(resource.data).affectedKeys().hasOnly(['teamSquads', 'updatedAt'])
+          && request.auth.uid in resource.data.get('claimedOwners', {}).values()
+          && request.resource.data.get('teamSquads', {}).diff(resource.data.get('teamSquads', {})).affectedKeys().size() <= 1
+        )
+      );
+      allow delete: if isSignedIn()
+        && resource.data.get('ownerUid', null) == request.auth.uid;
+    }
   }
 }

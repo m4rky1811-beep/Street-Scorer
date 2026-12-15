@@ -152,6 +152,8 @@ export const searchRegisteredPlayerByUsername = async (rawUsername) => {
             name: data.displayName || data.username || 'Player',
             displayName: data.displayName || null,
             username: data.username || null,
+            city: data.city || data.cityName || null,
+            village: data.village || null,
             profilePhotoUrl: data.profilePhotoUrl || null,
             isVerified: true,
             isPublicProfile: true
@@ -189,6 +191,8 @@ export const searchRegisteredPlayersByPrefix = async (rawPrefix, maxResults = 8)
             name: data.displayName || data.username || 'Player',
             displayName: data.displayName || null,
             username: data.username || null,
+            city: data.city || data.cityName || null,
+            village: data.village || null,
             profilePhotoUrl: data.profilePhotoUrl || null,
             isVerified: true,
             isPublicProfile: true
@@ -236,6 +240,8 @@ export const fetchPublicPlayersPage = async ({ pageSize = 10, cursor = null, pre
             name: data.displayName || data.username || 'Player',
             displayName: data.displayName || null,
             username: data.username || null,
+            city: data.city || data.cityName || null,
+            village: data.village || null,
             profilePhotoUrl: data.profilePhotoUrl || null,
             isVerified: true,
             isPublicProfile: true
