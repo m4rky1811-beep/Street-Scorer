@@ -162,7 +162,8 @@ service cloud.firestore {
       allow get: if isSignedIn() && resource.data.get('searchable', false) == true;
       allow list: if isSignedIn()
         && request.query.limit != null
-        && request.query.limit <= 10;
+        && request.query.limit <= 10
+        && resource.data.get('searchable', false) == true;
       allow create: if ownsPlayer(playerId)
         && request.resource.data.playerId == playerId
         && request.resource.data.searchable == true

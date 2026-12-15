@@ -3,6 +3,7 @@ import { storage } from '../firebase';
 
 const STORAGE_UPLOAD_TIMEOUT_MS = 8000;
 const MAX_INLINE_DATA_URL_CHARS = 240000;
+const USE_FIREBASE_STORAGE = import.meta.env.VITE_ENABLE_FIREBASE_STORAGE === 'true';
 
 const getFileExtension = (file) => {
     const rawName = String(file?.name || '');
@@ -138,6 +139,10 @@ export const uploadImage = async (file, path) => {
 
     const maxDimension = path === 'tournamentBanners' ? 960 : 480;
     const { blob, dataUrl, mimeType } = await compressImage(file, maxDimension);
+
+    if (!USE_FIREBASE_STORAGE && dataUrl) {
+        return dataUrl;
+    }
 
     const timestamp = Date.now();
     const extension = mimeType === 'image/webp' ? 'webp' : mimeType === 'image/jpeg' ? 'jpg' : getFileExtension(file);

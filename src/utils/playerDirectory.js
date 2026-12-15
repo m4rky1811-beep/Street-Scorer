@@ -1,4 +1,4 @@
-import { collection, doc, endAt, getDoc, getDocs, limit, orderBy, query, runTransaction, serverTimestamp, startAfter, startAt } from 'firebase/firestore';
+import { collection, doc, endAt, getDoc, getDocs, limit, orderBy, query, runTransaction, serverTimestamp, startAfter, startAt, where } from 'firebase/firestore';
 import { httpsCallable } from 'firebase/functions';
 import { auth, db, functions } from '../firebase';
 
@@ -171,6 +171,7 @@ export const searchRegisteredPlayersByPrefix = async (rawPrefix, maxResults = 8)
     const safeLimit = Math.min(Math.max(1, Number(maxResults) || 8), 10);
     const q = query(
         collection(db, 'publicPlayers'),
+        where('searchable', '==', true),
         orderBy('usernameLower'),
         startAt(prefix),
         endAt(`${prefix}\uf8ff`),
@@ -207,7 +208,7 @@ export const fetchPublicPlayersPage = async ({ pageSize = 10, cursor = null, pre
 
     const safeLimit = Math.min(Math.max(1, Number(pageSize) || 10), 10);
     const normalizedPrefix = normalizeUsername(prefix);
-    const constraints = [orderBy('usernameLower')];
+    const constraints = [where('searchable', '==', true), orderBy('usernameLower')];
 
     if (normalizedPrefix) {
         if (cursor) {
