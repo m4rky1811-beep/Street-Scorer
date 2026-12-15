@@ -520,8 +520,10 @@ export const AuctionLive = ({ auction, onUpdate, onSaleCommitted = null, onUndo,
                             <button
                                 type="button"
                                 className="auction-room-code-pill"
+                                disabled={!syncInfo?.cloudSynced}
                                 onClick={() => handleCopyText(auction.roomCode, 'Room Code')}
-                                title="Click to copy Room Code"
+                                title={syncInfo?.cloudSynced ? 'Click to copy Room Code' : 'Cloud sync required before sharing Room Code'}
+                                style={!syncInfo?.cloudSynced ? { opacity: 0.55, cursor: 'not-allowed' } : undefined}
                             >
                                 Room: <strong>{auction.roomCode}</strong> ⧉
                             </button>
@@ -535,14 +537,20 @@ export const AuctionLive = ({ auction, onUpdate, onSaleCommitted = null, onUndo,
                         <button
                             type="button"
                             className="auction-mini-btn"
+                            disabled={!syncInfo?.cloudSynced}
                             onClick={() => handleCopyText(ownerShareUrl, 'Team Owner Link')}
+                            title={syncInfo?.cloudSynced ? 'Copy Team Owner link' : 'Cloud sync required before sharing'}
+                            style={!syncInfo?.cloudSynced ? { opacity: 0.55, cursor: 'not-allowed' } : undefined}
                         >
                             Share Team Owner Link
                         </button>
                         <button
                             type="button"
                             className="auction-mini-btn"
+                            disabled={!syncInfo?.cloudSynced}
                             onClick={() => handleCopyText(viewerShareUrl, 'Public Viewer Link')}
+                            title={syncInfo?.cloudSynced ? 'Copy Public Viewer link' : 'Cloud sync required before sharing'}
+                            style={!syncInfo?.cloudSynced ? { opacity: 0.55, cursor: 'not-allowed' } : undefined}
                         >
                             Share Viewer Link
                         </button>
@@ -555,6 +563,29 @@ export const AuctionLive = ({ auction, onUpdate, onSaleCommitted = null, onUndo,
                         </button>
                     </div>
                 </div>
+
+                {syncInfo?.cloudSynced === false && (
+                    <div
+                        role="alert"
+                        style={{
+                            marginTop: '0.75rem',
+                            padding: '0.75rem 0.9rem',
+                            borderRadius: '10px',
+                            border: '1px solid rgba(245, 158, 11, 0.45)',
+                            background: 'rgba(245, 158, 11, 0.12)',
+                            color: '#f59e0b',
+                            fontSize: '0.84rem',
+                            lineHeight: 1.45
+                        }}
+                    >
+                        <strong>Cloud sync unavailable:</strong> Room links and codes will not work across devices until cloud sync succeeds.
+                        {syncInfo.cloudError ? (
+                            <div style={{ marginTop: '0.25rem', opacity: 0.9 }}>
+                                Reason: {syncInfo.cloudError}
+                            </div>
+                        ) : null}
+                    </div>
+                )}
 
                 {showAddPlayer && (
                     <form onSubmit={handleRegisterMidAuctionPlayer} className="auction-quick-register-form">
